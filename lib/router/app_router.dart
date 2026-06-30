@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
 import '../providers/providers.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
@@ -81,6 +80,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
 
+      // Create notebook
+      // IMPORTANT: this static route MUST be declared before
+      // '/notebooks/:notebookId' below. go_router matches routes in
+      // declaration order, and a dynamic segment like :notebookId will
+      // happily match the literal "new" if it comes first — sending the
+      // string "new" into Supabase queries that expect a UUID.
+      GoRoute(
+        path: '/notebooks/new',
+        name: 'create-notebook',
+        builder: (context, state) => const CreateNotebookScreen(),
+      ),
+
       // Notebook detail
       GoRoute(
         path: '/notebooks/:notebookId',
@@ -95,13 +106,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             notebookColorHex: colorHex,
           );
         },
-      ),
-
-      // Create notebook
-      GoRoute(
-        path: '/notebooks/new',
-        name: 'create-notebook',
-        builder: (context, state) => const CreateNotebookScreen(),
       ),
 
       // Page editor (view/edit structured notes)

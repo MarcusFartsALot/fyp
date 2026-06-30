@@ -1,7 +1,8 @@
 // lib/services/audio_recording_service.dart
-// Audio recording service using the `record` package.
-// Requires minSdk 26 (Android 8.0) for AudioRecord improvements.
-
+// Uses record: ^6.2.1
+// All sub-packages (record_windows, record_linux, record_platform_interface)
+// are aligned at this version — no dependency_overrides needed.
+// Requires minSdk = 26 for AudioEncoder.aacLc + noise suppression.
 import 'dart:async';
 import 'dart:io';
 import 'package:record/record.dart';
@@ -9,146 +10,134 @@ import 'package:path_provider/path_provider.dart';
 import '../config/app_config.dart';
 
 class AudioRecordingService {
-  static final AudioRecordingService _instance =
-  AudioRecordingService._internal();
-  factory AudioRecordingService() => _instance;
-  AudioRecordingService._internal();
+  static final AudioRecordingService _i = AudioRecordingService._();
+  factory AudioRecordingService() => _i;
+  AudioRecordingService._();
 
   final AudioRecorder _recorder = AudioRecorder();
 
-  bool _isRecording = false;
-  String? _currentFilePath;
-  DateTime? _recordingStartTime;
-  Timer? _durationTimer;
+  bool      _isRecording = false;
+  String?   _currentPath;
+  DateTime? _startTime;
+  Timer?    _timer;
+  StreamSubscription? _amplitudeSub;
 
-  final StreamController<Duration> _durationController =
-  StreamController<Duration>.broadcast();
-  final StreamController<double> _amplitudeController =
-  StreamController<double>.broadcast();
+  final _durationCtrl  = StreamController<Duration>.broadcast();
+  final _amplitudeCtrl = StreamController<double>.broadcast();
 
-  Stream<Duration> get durationStream => _durationController.stream;
-  Stream<double> get amplitudeStream => _amplitudeController.stream;
-  bool get isRecording => _isRecording;
+  Stream<Duration> get durationStream  => _durationCtrl.stream;
+  Stream<double>   get amplitudeStream => _amplitudeCtrl.stream;
+  bool             get isRecording     => _isRecording;
 
-  Future<bool> hasPermission() async {
-    return _recorder.hasPermission();
-  }
+  Future<bool> hasPermission() => _recorder.hasPermission();
 
   Future<void> startRecording() async {
     if (_isRecording) return;
-
-    final hasPerms = await hasPermission();
-    if (!hasPerms) {
+    if (!await hasPermission()) {
       throw AudioRecordingException('Microphone permission denied.');
     }
 
-    final dir = await getTemporaryDirectory();
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-    _currentFilePath = '${dir.path}/recording_$timestamp.m4a';
+    final dir    = await getTemporaryDirectory();
+    final ts     = DateTime.now().millisecondsSinceEpoch;
+    _currentPath = '${dir.path}/rec_$ts.m4a';
 
     await _recorder.start(
       RecordConfig(
-        encoder: AudioEncoder.aacLc,
-        sampleRate: AppConfig.audioSampleRate,
-        bitRate: AppConfig.audioBitRate,
-        numChannels: 1,
+        encoder:       AudioEncoder.aacLc,
+        sampleRate:    AppConfig.audioSampleRate,
+        bitRate:       AppConfig.audioBitRate,
+        numChannels:   1,
         noiseSuppress: true,
-        echoCancel: true,
-        autoGain: true,
+        echoCancel:    true,
+        autoGain:      true,
       ),
-      path: _currentFilePath!,
+      path: _currentPath!,
     );
 
     _isRecording = true;
-    _recordingStartTime = DateTime.now();
+    _startTime   = DateTime.now();
 
-    // Update duration every second
-    _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_recordingStartTime != null) {
-        final elapsed = DateTime.now().difference(_recordingStartTime!);
-        _durationController.add(elapsed);
+    // Tick duration every second
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_startTime != null) {
+        _durationCtrl.add(DateTime.now().difference(_startTime!));
       }
     });
 
-    // Amplitude monitoring for waveform visualization
-    _recorder.onAmplitudeChanged(const Duration(milliseconds: 100)).listen(
-          (amp) => _amplitudeController.add(amp.current),
-    );
+    // Subscribe to amplitude for waveform visualisation
+    // record 6.x: onAmplitudeChanged returns Stream<Amplitude>
+    _amplitudeSub = _recorder
+        .onAmplitudeChanged(const Duration(milliseconds: 100))
+        .listen((a) => _amplitudeCtrl.add(a.current));
   }
 
-  /// Stops recording and returns the recorded file.
   Future<RecordingResult?> stopRecording() async {
     if (!_isRecording) return null;
 
-    _durationTimer?.cancel();
-    _durationTimer = null;
+    _timer?.cancel();
+    _timer = null;
+    await _amplitudeSub?.cancel();
+    _amplitudeSub = null;
 
-    final path = await _recorder.stop();
-    _isRecording = false;
-
-    final duration = _recordingStartTime != null
-        ? DateTime.now().difference(_recordingStartTime!)
+    final path     = await _recorder.stop();
+    final duration = _startTime != null
+        ? DateTime.now().difference(_startTime!)
         : Duration.zero;
-    _recordingStartTime = null;
+
+    _isRecording = false;
+    _startTime   = null;
 
     if (path == null) return null;
-
     final file = File(path);
     if (!await file.exists()) return null;
 
-    return RecordingResult(
-      file: file,
-      duration: duration,
-      filePath: path,
-    );
+    return RecordingResult(file: file, duration: duration, filePath: path);
   }
 
   Future<void> pauseRecording() async {
     if (_isRecording) {
       await _recorder.pause();
-      _durationTimer?.cancel();
+      _timer?.cancel();
     }
   }
 
   Future<void> resumeRecording() async {
     await _recorder.resume();
-    _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_recordingStartTime != null) {
-        final elapsed = DateTime.now().difference(_recordingStartTime!);
-        _durationController.add(elapsed);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_startTime != null) {
+        _durationCtrl.add(DateTime.now().difference(_startTime!));
       }
     });
   }
 
   Future<void> cancelRecording() async {
-    _durationTimer?.cancel();
-    _durationTimer = null;
+    _timer?.cancel();
+    _timer = null;
+    await _amplitudeSub?.cancel();
+    _amplitudeSub = null;
     await _recorder.cancel();
     _isRecording = false;
-    _recordingStartTime = null;
-
-    // Clean up temp file
-    if (_currentFilePath != null) {
-      final file = File(_currentFilePath!);
-      if (await file.exists()) {
-        await file.delete();
-      }
+    _startTime   = null;
+    if (_currentPath != null) {
+      final f = File(_currentPath!);
+      if (await f.exists()) await f.delete();
     }
-    _currentFilePath = null;
+    _currentPath = null;
   }
 
   void dispose() {
-    _durationController.close();
-    _amplitudeController.close();
-    _durationTimer?.cancel();
+    _durationCtrl.close();
+    _amplitudeCtrl.close();
+    _timer?.cancel();
+    _amplitudeSub?.cancel();
     _recorder.dispose();
   }
 }
 
 class RecordingResult {
-  final File file;
+  final File     file;
   final Duration duration;
-  final String filePath;
+  final String   filePath;
 
   const RecordingResult({
     required this.file,
@@ -162,7 +151,5 @@ class RecordingResult {
 class AudioRecordingException implements Exception {
   final String message;
   const AudioRecordingException(this.message);
-
-  @override
-  String toString() => message;
+  @override String toString() => message;
 }
