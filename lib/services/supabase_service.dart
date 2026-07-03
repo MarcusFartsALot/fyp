@@ -1,8 +1,10 @@
 // lib/services/supabase_service.dart
 import 'dart:io';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../models/models.dart';
 import '../config/app_config.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 class SupabaseService {
   static final SupabaseService _i = SupabaseService._();
@@ -49,6 +51,49 @@ class SupabaseService {
   Future<void> signOut() => _db.auth.signOut();
 
   Stream<AuthState> get authStateChanges => _db.auth.onAuthStateChange;
+
+  // ── GOOGLE METHOD ──────────────────────────────────────────────────────────────────
+  Future<AuthResponse?> signInWithGoogle() async {
+    try {
+      if (kIsWeb) {
+        await _db.auth.signInWithOAuth(
+          OAuthProvider.google,
+        );
+        return null;
+      }
+
+      const webClientId = '661066219736-3b164j2ke6qh247leqqrhklsiefg7pkf.apps.googleusercontent.com';
+
+      await GoogleSignIn.instance.initialize(
+        serverClientId: webClientId,
+      );
+
+      final googleUser = await GoogleSignIn.instance.authenticate();
+      if (googleUser == null) return null; // User cancelled out of the picker
+
+      // Get the ID token from the authenticated user identity
+      final googleAuth = googleUser.authentication;
+      final idToken = googleAuth.idToken;
+
+      final clientAuth = await googleUser.authorizationClient.authorizeScopes(['email', 'profile']);
+      final accessToken = clientAuth.accessToken;
+
+      if (idToken == null || accessToken == null) {
+        throw 'Missing Google authentication tokens.';
+      }
+
+      // Securely pass tokens to Supabase Auth
+      return await _db.auth.signInWithIdToken(
+        provider: OAuthProvider.google,
+        idToken: idToken,
+        accessToken: accessToken,
+      );
+    } catch (e) {
+      // ignore: avoid_print
+      print('[SupabaseService] Google sign-in error: $e');
+      rethrow;
+    }
+  }
 
   // ── Profile ───────────────────────────────────────────────────────────────
 

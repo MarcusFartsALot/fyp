@@ -7,6 +7,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common/jm_button.dart';
 import '../../widgets/common/jm_text_field.dart';
 import '../../widgets/common/jm_logo.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -42,6 +43,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (mounted) context.go('/notebooks');
     } catch (e) {
       setState(() => _errorMessage = 'Invalid email or password. Please try again.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _loginWithGoogle() async {
+    setState(() { _isLoading = true; _errorMessage = null; });
+
+    try {
+      final res = await ref.read(supabaseServiceProvider).signInWithGoogle();
+      if (res != null && res.user != null) {
+        // Your app_router.dart listens to auth state changes,
+        // so it will automatically kick the user over to the '/notebooks' view!
+      }
+    } catch (e) {
+      setState(() => _errorMessage = 'Google Sign-In failed: $e');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -149,6 +166,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   label: 'Sign In',
                   onPressed: _isLoading ? null : _login,
                   isLoading: _isLoading,
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  icon: const FaIcon(
+                    FontAwesomeIcons.google,
+                    color: Colors.black,
+                    size: 20,
+                  ),
+                  label: const Text(
+                    'Continue with Google',
+                    style: TextStyle(fontWeight: FontWeight.w600, color: Colors.black),
+                  ),
+                  onPressed: _isLoading ? null : _loginWithGoogle,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 50),
+                    side: BorderSide(color: Colors.grey.shade300),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
                 ),
                 const SizedBox(height: 20),
 
