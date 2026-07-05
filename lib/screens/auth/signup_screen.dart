@@ -80,6 +80,19 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     }
   }
 
+  Future<void> _loginWithGoogle() async {
+    setState(() { _isLoading = true; _errorMessage = null; });
+
+    try {
+      await ref.read(supabaseServiceProvider).signInWithGoogle();
+
+    } catch (e) {
+      setState(() => _errorMessage = 'Google Sign-In failed: $e');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   /// Converts raw Supabase auth error messages into user-friendly text.
   String _friendlyAuthError(String message) {
     final m = message.toLowerCase();
@@ -257,6 +270,51 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   isLoading: _isLoading,
                 ),
                 const SizedBox(height: 20),
+
+                Row(
+                  children: [
+                    Expanded(child: Divider(color: Colors.grey.shade300, thickness: 1)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        'or',
+                        style: TextStyle(color: Colors.grey.shade500, fontSize: 14),
+                      ),
+                    ),
+                    Expanded(child: Divider(color: Colors.grey.shade300, thickness: 1)),
+                  ],
+                ),
+                const SizedBox(height: 20),
+
+                OutlinedButton(
+                  onPressed: _isLoading ? null : _loginWithGoogle,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 50),
+                    side: BorderSide(color: Colors.grey.shade300, width: 1.2),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    backgroundColor: Colors.white,
+                    foregroundColor: Colors.black87,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Image.asset(
+                        'assets/google_logo.webp',
+                        height: 22,
+                        width: 22,
+                      ),
+                      const SizedBox(width: 12),
+                      const Text(
+                        'Sign up with Google',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
 
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,

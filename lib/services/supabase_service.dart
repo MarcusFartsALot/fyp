@@ -52,7 +52,7 @@ class SupabaseService {
 
   Stream<AuthState> get authStateChanges => _db.auth.onAuthStateChange;
 
-  // ── GOOGLE METHOD ──────────────────────────────────────────────────────────────────
+  // ── GOOGLE LOGIN METHOD ───────────────────────────────────────────────────
   Future<AuthResponse?> signInWithGoogle() async {
     try {
       if (kIsWeb) {
@@ -69,30 +69,29 @@ class SupabaseService {
       );
 
       final googleUser = await GoogleSignIn.instance.authenticate();
-      if (googleUser == null) return null; // User cancelled out of the picker
 
-      // Get the ID token from the authenticated user identity
       final googleAuth = googleUser.authentication;
       final idToken = googleAuth.idToken;
 
       final clientAuth = await googleUser.authorizationClient.authorizeScopes(['email', 'profile']);
       final accessToken = clientAuth.accessToken;
 
-      if (idToken == null || accessToken == null) {
+      if (idToken == null) {
         throw 'Missing Google authentication tokens.';
       }
 
-      // Securely pass tokens to Supabase Auth
       return await _db.auth.signInWithIdToken(
         provider: OAuthProvider.google,
         idToken: idToken,
         accessToken: accessToken,
       );
     } catch (e) {
-      // ignore: avoid_print
-      print('[SupabaseService] Google sign-in error: $e');
-      rethrow;
+      final errorString = e.toString().toLowerCase();
+      if (errorString.contains('canceled') || errorString.contains('cancelled')) {
+        return null;
+      }
     }
+    return null;
   }
 
   // ── Profile ───────────────────────────────────────────────────────────────
