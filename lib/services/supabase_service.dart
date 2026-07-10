@@ -8,12 +8,16 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 
 class SupabaseService {
   static final SupabaseService _i = SupabaseService._();
+
   factory SupabaseService() => _i;
+
   SupabaseService._();
 
   SupabaseClient get _db => Supabase.instance.client;
-  User?          get currentUser => _db.auth.currentUser;
-  String         get uid => currentUser!.id;
+
+  User? get currentUser => _db.auth.currentUser;
+
+  String get uid => currentUser!.id;
 
   // ── Auth ──────────────────────────────────────────────────────────────────
 
@@ -46,7 +50,8 @@ class SupabaseService {
   Future<AuthResponse> signIn({
     required String email,
     required String password,
-  }) => _db.auth.signInWithPassword(email: email, password: password);
+  }) =>
+      _db.auth.signInWithPassword(email: email, password: password);
 
   Future<void> signOut() => _db.auth.signOut();
 
@@ -62,7 +67,8 @@ class SupabaseService {
         return null;
       }
 
-      const webClientId = '661066219736-3b164j2ke6qh247leqqrhklsiefg7pkf.apps.googleusercontent.com';
+      const webClientId =
+          '661066219736-3b164j2ke6qh247leqqrhklsiefg7pkf.apps.googleusercontent.com';
 
       await GoogleSignIn.instance.initialize(
         serverClientId: webClientId,
@@ -73,21 +79,44 @@ class SupabaseService {
       final googleAuth = googleUser.authentication;
       final idToken = googleAuth.idToken;
 
-      final clientAuth = await googleUser.authorizationClient.authorizeScopes(['email', 'profile']);
+      final clientAuth = await googleUser.authorizationClient
+          .authorizeScopes(['email', 'profile']);
       final accessToken = clientAuth.accessToken;
 
       if (idToken == null) {
         throw 'Missing Google authentication tokens.';
       }
 
-      return await _db.auth.signInWithIdToken(
+      final authRes = await _db.auth.signInWithIdToken(
         provider: OAuthProvider.google,
         idToken: idToken,
         accessToken: accessToken,
       );
+
+      if (authRes.user != null) {
+        final user = authRes.user!;
+        final existing = await _db
+            .from('profiles')
+            .select('id')
+            .eq('id', user.id)
+            .maybeSingle();
+
+        if (existing == null) {
+          await _db.from('profiles').insert({
+            'id': user.id,
+            'email': user.email ?? '',
+            'full_name': user.userMetadata?['full_name'] ??
+                user.userMetadata?['name'] ??
+                '',
+          });
+        }
+      }
+
+      return authRes;
     } catch (e) {
       final errorString = e.toString().toLowerCase();
-      if (errorString.contains('canceled') || errorString.contains('cancelled')) {
+      if (errorString.contains('canceled') ||
+          errorString.contains('cancelled')) {
         return null;
       }
     }
@@ -98,11 +127,7 @@ class SupabaseService {
 
   Future<UserProfile?> getProfile() async {
     try {
-      final d = await _db
-          .from('profiles')
-          .select()
-          .eq('id', uid)
-          .single();
+      final d = await _db.from('profiles').select().eq('id', uid).single();
       return UserProfile.fromMap(d);
     } catch (_) {
       return null;
@@ -119,13 +144,13 @@ class SupabaseService {
         .from('notebooks')
         .select('*, pages(count)')
         .eq('user_id', uid)
-        .isFilter('deleted_at', null)          // ← isFilter, not is_
+        .isFilter('deleted_at', null) // ← isFilter, not is_
         .order('updated_at', ascending: false);
 
     return (d as List<dynamic>).map((r) {
       final row = r as Map<String, dynamic>;
-      final cnt = (row['pages'] as List<dynamic>?)
-          ?.first?['count'] as int? ?? 0;
+      final cnt =
+          (row['pages'] as List<dynamic>?)?.first?['count'] as int? ?? 0;
       return Notebook.fromMap({...row, 'page_count': cnt});
     }).toList();
   }
@@ -136,23 +161,26 @@ class SupabaseService {
     String colorHex = '#4F8EF7',
     String? icon,
   }) async {
-    final d = await _db.from('notebooks').insert({
-      'user_id': uid,
-      'name': name,
-      'color_hex': colorHex,
-      if (description != null) 'description': description,
-      if (icon        != null) 'icon': icon,
-    }).select().single();
+    final d = await _db
+        .from('notebooks')
+        .insert({
+          'user_id': uid,
+          'name': name,
+          'color_hex': colorHex,
+          if (description != null) 'description': description,
+          if (icon != null) 'icon': icon,
+        })
+        .select()
+        .single();
     return Notebook.fromMap(d);
   }
 
   Future<void> updateNotebook(Notebook nb) async =>
       _db.from('notebooks').update(nb.toMap()).eq('id', nb.id);
 
-  Future<void> deleteNotebook(String id) async =>
-      _db.from('notebooks')
-          .update({'deleted_at': DateTime.now().toIso8601String()})
-          .eq('id', id);
+  Future<void> deleteNotebook(String id) async => _db
+      .from('notebooks')
+      .update({'deleted_at': DateTime.now().toIso8601String()}).eq('id', id);
 
   // ── Pages ─────────────────────────────────────────────────────────────────
 
@@ -188,28 +216,32 @@ class SupabaseService {
   }
 
   List<NotePage> _mapPages(List<dynamic> rows) => rows.map((r) {
-    final row = r as Map<String, dynamic>;
-    final nb  = row['notebooks'] as Map<String, dynamic>?;
-    return NotePage.fromMap({
-      ...row,
-      'notebook_name':      nb?['name'],
-      'notebook_color_hex': nb?['color_hex'],
-    });
-  }).toList();
+        final row = r as Map<String, dynamic>;
+        final nb = row['notebooks'] as Map<String, dynamic>?;
+        return NotePage.fromMap({
+          ...row,
+          'notebook_name': nb?['name'],
+          'notebook_color_hex': nb?['color_hex'],
+        });
+      }).toList();
 
   Future<NotePage> createPage({
     required String notebookId,
     String title = 'Untitled Session',
   }) async {
-    final d = await _db.from('pages').insert({
-      'notebook_id': notebookId,
-      'title': title,
-      'processing_status': 'pending',
-    }).select('*, notebooks(name, color_hex)').single();
+    final d = await _db
+        .from('pages')
+        .insert({
+          'notebook_id': notebookId,
+          'title': title,
+          'processing_status': 'pending',
+        })
+        .select('*, notebooks(name, color_hex)')
+        .single();
     final nb = d['notebooks'] as Map<String, dynamic>?;
     return NotePage.fromMap({
       ...d,
-      'notebook_name':      nb?['name'],
+      'notebook_name': nb?['name'],
       'notebook_color_hex': nb?['color_hex'],
     });
   }
@@ -220,10 +252,8 @@ class SupabaseService {
   Future<void> toggleBookmark(String pageId, bool value) async =>
       _db.from('pages').update({'is_bookmarked': value}).eq('id', pageId);
 
-  Future<void> deletePage(String pageId) async =>
-      _db.from('pages')
-          .update({'deleted_at': DateTime.now().toIso8601String()})
-          .eq('id', pageId);
+  Future<void> deletePage(String pageId) async => _db.from('pages').update(
+      {'deleted_at': DateTime.now().toIso8601String()}).eq('id', pageId);
 
   Future<List<NotePage>> searchPages(String query) async {
     final d = await _db
@@ -273,24 +303,27 @@ class SupabaseService {
         .order('version_number', ascending: false)
         .limit(1);
 
-    final rows    = existing as List<dynamic>;
+    final rows = existing as List<dynamic>;
     final nextVer = rows.isNotEmpty
         ? ((rows.first as Map<String, dynamic>)['version_number'] as int) + 1
         : 1;
 
-    final d = await _db.from('structured_notes').insert({
-      'page_id':        pageId,
-      'version_number': nextVer,
-      'is_current':     true,
-      'raw_ai_output':  rawAiOutput,
-      if (richTextContent != null) 'rich_text_content': richTextContent,
-      if (modelUsed       != null) 'model_used': modelUsed,
-    }).select().single();
+    final d = await _db
+        .from('structured_notes')
+        .insert({
+          'page_id': pageId,
+          'version_number': nextVer,
+          'is_current': true,
+          'raw_ai_output': rawAiOutput,
+          if (richTextContent != null) 'rich_text_content': richTextContent,
+          if (modelUsed != null) 'model_used': modelUsed,
+        })
+        .select()
+        .single();
 
     await _db
         .from('pages')
-        .update({'processing_status': 'completed'})
-        .eq('id', pageId);
+        .update({'processing_status': 'completed'}).eq('id', pageId);
 
     return StructuredNote.fromMap(d);
   }
@@ -307,15 +340,19 @@ class SupabaseService {
         '$uid/$pageId/${DateTime.now().millisecondsSinceEpoch}.m4a';
     await _db.storage.from(AppConfig.audioBucket).upload(fileName, audioFile);
     final stat = await audioFile.stat();
-    final d = await _db.from('audio_captures').insert({
-      'page_id':        pageId,
-      'storage_path':   fileName,
-      'file_size_bytes': stat.size,
-      'mime_type':      'audio/m4a',
-      'processing_status': 'pending',
-      if (durationSeconds  != null) 'duration_seconds':    durationSeconds,
-      if (captureSessionId != null) 'capture_session_id':  captureSessionId,
-    }).select().single();
+    final d = await _db
+        .from('audio_captures')
+        .insert({
+          'page_id': pageId,
+          'storage_path': fileName,
+          'file_size_bytes': stat.size,
+          'mime_type': 'audio/m4a',
+          'processing_status': 'pending',
+          if (durationSeconds != null) 'duration_seconds': durationSeconds,
+          if (captureSessionId != null) 'capture_session_id': captureSessionId,
+        })
+        .select()
+        .single();
     return AudioCapture.fromMap(d);
   }
 
@@ -326,7 +363,7 @@ class SupabaseService {
     String? whisperModel,
   }) async =>
       _db.from('audio_captures').update({
-        'transcript_text':     transcript,
+        'transcript_text': transcript,
         'transcript_language': language,
         if (whisperModel != null) 'whisper_model': whisperModel,
         'processing_status': 'completed',
@@ -353,13 +390,17 @@ class SupabaseService {
         '$uid/$pageId/${DateTime.now().millisecondsSinceEpoch}.jpg';
     await _db.storage.from(AppConfig.imageBucket).upload(fileName, imageFile);
     final stat = await imageFile.stat();
-    final d = await _db.from('image_captures').insert({
-      'page_id':        pageId,
-      'storage_path':   fileName,
-      'file_size_bytes': stat.size,
-      'mime_type':      'image/jpeg',
-      'processing_status': 'pending',
-    }).select().single();
+    final d = await _db
+        .from('image_captures')
+        .insert({
+          'page_id': pageId,
+          'storage_path': fileName,
+          'file_size_bytes': stat.size,
+          'mime_type': 'image/jpeg',
+          'processing_status': 'pending',
+        })
+        .select()
+        .single();
     return ImageCapture.fromMap(d);
   }
 
@@ -380,11 +421,7 @@ class SupabaseService {
   // ── Tags ──────────────────────────────────────────────────────────────────
 
   Future<List<Tag>> getTags() async {
-    final d = await _db
-        .from('tags')
-        .select()
-        .eq('user_id', uid)
-        .order('name');
+    final d = await _db.from('tags').select().eq('user_id', uid).order('name');
     return (d as List<dynamic>)
         .map((r) => Tag.fromMap(r as Map<String, dynamic>))
         .toList();
@@ -394,11 +431,15 @@ class SupabaseService {
     required String name,
     String colorHex = '#4F8EF7',
   }) async {
-    final d = await _db.from('tags').insert({
-      'user_id':   uid,
-      'name':      name,
-      'color_hex': colorHex,
-    }).select().single();
+    final d = await _db
+        .from('tags')
+        .insert({
+          'user_id': uid,
+          'name': name,
+          'color_hex': colorHex,
+        })
+        .select()
+        .single();
     return Tag.fromMap(d);
   }
 
@@ -406,10 +447,8 @@ class SupabaseService {
       _db.from('tags').delete().eq('id', tagId);
 
   Future<List<Tag>> getPageTags(String pageId) async {
-    final d = await _db
-        .from('page_tags')
-        .select('tags(*)')
-        .eq('page_id', pageId);
+    final d =
+        await _db.from('page_tags').select('tags(*)').eq('page_id', pageId);
     return (d as List<dynamic>).map((r) {
       final row = r as Map<String, dynamic>;
       return Tag.fromMap(row['tags'] as Map<String, dynamic>);
@@ -420,10 +459,7 @@ class SupabaseService {
       _db.from('page_tags').upsert({'page_id': pageId, 'tag_id': tagId});
 
   Future<void> removeTagFromPage(String pageId, String tagId) async =>
-      _db.from('page_tags')
-          .delete()
-          .eq('page_id', pageId)
-          .eq('tag_id', tagId);
+      _db.from('page_tags').delete().eq('page_id', pageId).eq('tag_id', tagId);
 
   // ── Sharing ───────────────────────────────────────────────────────────────
 
@@ -433,9 +469,9 @@ class SupabaseService {
     required ExportFormat exportFormat,
   }) async =>
       _db.from('sharing_history').insert({
-        'page_id':         pageId,
-        'sender_id':       uid,
+        'page_id': pageId,
+        'sender_id': uid,
         'recipient_email': recipientEmail,
-        'export_format':   exportFormat.name,
+        'export_format': exportFormat.name,
       });
 }

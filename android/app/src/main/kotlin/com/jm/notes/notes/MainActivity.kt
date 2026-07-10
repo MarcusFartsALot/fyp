@@ -1,4 +1,4 @@
-package com.example.fyp
+package com.jm.notes
 
 import io.flutter.embedding.android.FlutterActivity
 

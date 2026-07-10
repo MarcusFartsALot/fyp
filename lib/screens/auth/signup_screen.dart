@@ -17,13 +17,13 @@ class SignUpScreen extends ConsumerStatefulWidget {
 }
 
 class _SignUpScreenState extends ConsumerState<SignUpScreen> {
-  final _formKey        = GlobalKey<FormState>();
-  final _nameCtrl       = TextEditingController();
-  final _emailCtrl      = TextEditingController();
-  final _passwordCtrl   = TextEditingController();
-  final _confirmCtrl    = TextEditingController();
-  bool  _isLoading      = false;
-  bool  _obscurePass    = true;
+  final _formKey = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
+  bool _isLoading = false;
+  bool _obscurePass = true;
   String? _errorMessage;
 
   @override
@@ -37,14 +37,17 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
   Future<void> _signUp() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() { _isLoading = true; _errorMessage = null; });
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
     try {
       final res = await ref.read(supabaseServiceProvider).signUp(
-        email:    _emailCtrl.text.trim(),
-        password: _passwordCtrl.text,
-        fullName: _nameCtrl.text.trim(),
-      );
+            email: _emailCtrl.text.trim(),
+            password: _passwordCtrl.text,
+            fullName: _nameCtrl.text.trim(),
+          );
 
       if (!mounted) return;
 
@@ -81,11 +84,13 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   }
 
   Future<void> _loginWithGoogle() async {
-    setState(() { _isLoading = true; _errorMessage = null; });
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
     try {
       await ref.read(supabaseServiceProvider).signInWithGoogle();
-
     } catch (e) {
       setState(() => _errorMessage = 'Google Sign-In failed: $e');
     } finally {
@@ -96,7 +101,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   /// Converts raw Supabase auth error messages into user-friendly text.
   String _friendlyAuthError(String message) {
     final m = message.toLowerCase();
-    if (m.contains('already registered') || m.contains('already been registered')) {
+    if (m.contains('already registered') ||
+        m.contains('already been registered')) {
       return 'An account with this email already exists. Please sign in instead.';
     }
     if (m.contains('invalid email')) {
@@ -123,7 +129,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         title: const Text('Check your email'),
         content: Text(
           'We sent a confirmation link to ${_emailCtrl.text.trim()}.\n\n'
-              'Click the link in the email, then come back and sign in.',
+          'Click the link in the email, then come back and sign in.',
         ),
         actions: [
           TextButton(
@@ -156,16 +162,16 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                 Text(
                   'Create your account',
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                        fontWeight: FontWeight.w700,
+                      ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Start capturing smart notes today',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
+                        color: AppColors.textSecondary,
+                      ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 32),
@@ -177,7 +183,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                     decoration: BoxDecoration(
                       color: AppColors.error.withOpacity(0.08),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.error.withOpacity(0.3)),
+                      border:
+                          Border.all(color: AppColors.error.withOpacity(0.3)),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -205,7 +212,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   prefixIcon: Icons.person_outline,
                   textCapitalization: TextCapitalization.words,
                   validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? 'Name is required' : null,
+                      (v?.trim().isEmpty ?? true) ? 'Name is required' : null,
                 ),
                 const SizedBox(height: 14),
 
@@ -216,7 +223,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   keyboardType: TextInputType.emailAddress,
                   prefixIcon: Icons.email_outlined,
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Email is required';
+                    if (v == null || v.trim().isEmpty) {
+                      return 'Email is required';
+                    }
                     if (!v.contains('@') || !v.contains('.')) {
                       return 'Enter a valid email';
                     }
@@ -273,15 +282,20 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
                 Row(
                   children: [
-                    Expanded(child: Divider(color: Colors.grey.shade300, thickness: 1)),
+                    Expanded(
+                        child:
+                            Divider(color: Colors.grey.shade300, thickness: 1)),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Text(
                         'or',
-                        style: TextStyle(color: Colors.grey.shade500, fontSize: 14),
+                        style: TextStyle(
+                            color: Colors.grey.shade500, fontSize: 14),
                       ),
                     ),
-                    Expanded(child: Divider(color: Colors.grey.shade300, thickness: 1)),
+                    Expanded(
+                        child:
+                            Divider(color: Colors.grey.shade300, thickness: 1)),
                   ],
                 ),
                 const SizedBox(height: 20),
@@ -291,7 +305,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(double.infinity, 50),
                     side: BorderSide(color: Colors.grey.shade300, width: 1.2),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
                     backgroundColor: Colors.white,
                     foregroundColor: Colors.black87,
                   ),
@@ -322,17 +337,17 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                     Text(
                       'Already have an account? ',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
+                            color: AppColors.textSecondary,
+                          ),
                     ),
                     GestureDetector(
                       onTap: () => context.go('/auth/login'),
                       child: Text(
                         'Sign in',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
                       ),
                     ),
                   ],

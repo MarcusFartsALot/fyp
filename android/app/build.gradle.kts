@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.fyp"
+    namespace = "com.jm.notes"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -21,6 +21,16 @@ android {
         }
     }
 
+    // ── Shared debug keystore (so all teammates use the same SHA-1) ──────────
+    signingConfigs {
+        create("sharedDebug") {
+            storeFile = file("../../debug.keystore")   // project root
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     defaultConfig {
         applicationId = "com.jm.notes"
         minSdk = 26
@@ -31,11 +41,12 @@ android {
 
     buildTypes {
         getByName("debug") {
+            signingConfig = signingConfigs.getByName("sharedDebug")
             isMinifyEnabled = false
             isShrinkResources = false
         }
         getByName("release") {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("sharedDebug")
             isMinifyEnabled = false
             isShrinkResources = false
         }
