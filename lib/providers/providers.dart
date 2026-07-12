@@ -3,16 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
 import '../services/supabase_service.dart';
-import '../services/audio_recording_service.dart';
-import '../services/whisper_service.dart';
-import '../services/ai_summarization_service.dart';
 
 // ── Core Services ─────────────────────────────────────────────────────────
 
 final supabaseServiceProvider = Provider<SupabaseService>((_) => SupabaseService());
-final whisperServiceProvider = Provider<WhisperService>((_) => WhisperService());
-final aiSummarizationServiceProvider = Provider<AiSummarizationService>((_) => AiSummarizationService());
-final audioRecordingServiceProvider = Provider<AudioRecordingService>((_) => AudioRecordingService());
 
 // ── Auth ──────────────────────────────────────────────────────────────────
 
@@ -137,59 +131,6 @@ class RecordingState {
         errorMessage: errorMessage,
       );
 }
-
-class RecordingNotifier extends StateNotifier<RecordingState> {
-  RecordingNotifier(this._recordingService) : super(const RecordingState());
-
-  final AudioRecordingService _recordingService;
-
-  Future<void> startRecording() async {
-    try {
-      await _recordingService.startRecording();
-      state = state.copyWith(isRecording: true, isPaused: false, errorMessage: null);
-
-      _recordingService.durationStream.listen((d) {
-        state = state.copyWith(duration: d);
-      });
-
-      _recordingService.amplitudeStream.listen((a) {
-        state = state.copyWith(amplitude: a.clamp(-60, 0));
-      });
-    } catch (e) {
-      state = state.copyWith(errorMessage: e.toString());
-    }
-  }
-
-  Future<RecordingResult?> stopRecording() async {
-    final result = await _recordingService.stopRecording();
-    state = const RecordingState();
-    return result;
-  }
-
-  Future<void> pauseRecording() async {
-    await _recordingService.pauseRecording();
-    state = state.copyWith(isPaused: true);
-  }
-
-  Future<void> resumeRecording() async {
-    await _recordingService.resumeRecording();
-    state = state.copyWith(isPaused: false);
-  }
-
-  Future<void> cancelRecording() async {
-    await _recordingService.cancelRecording();
-    state = const RecordingState();
-  }
-
-  void setProcessing(bool processing) {
-    state = state.copyWith(isProcessing: processing);
-  }
-}
-
-final recordingProvider =
-StateNotifierProvider<RecordingNotifier, RecordingState>((ref) {
-  return RecordingNotifier(ref.read(audioRecordingServiceProvider));
-});
 
 // ── App Theme ──────────────────────────────────────────────────────────────
 

@@ -11,10 +11,7 @@ import '../screens/home/home_shell.dart';
 import '../screens/notebooks/notebooks_screen.dart';
 import '../screens/notebooks/notebook_detail_screen.dart';
 import '../screens/notebooks/create_notebook_screen.dart';
-import '../screens/pages/page_editor_screen.dart';
-import '../screens/pages/capture_session_screen.dart';
 import '../screens/search/search_screen.dart';
-import '../screens/bookmarks/bookmarks_screen.dart';
 import '../screens/settings/settings_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -74,11 +71,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const SearchScreen(),
           ),
           GoRoute(
-            path: '/bookmarks',
-            name: 'bookmarks',
-            builder: (context, state) => const BookmarksScreen(),
-          ),
-          GoRoute(
             path: '/settings',
             name: 'settings',
             builder: (context, state) => const SettingsScreen(),
@@ -105,31 +97,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             notebookId: notebookId,
             notebookName: notebookName,
             notebookColorHex: colorHex,
-          );
-        },
-      ),
-
-      // Page editor (view/edit structured notes)
-      GoRoute(
-        path: '/pages/:pageId',
-        name: 'page-editor',
-        builder: (context, state) {
-          final pageId = state.pathParameters['pageId']!;
-          final title = state.uri.queryParameters['title'] ?? 'Note';
-          return PageEditorScreen(pageId: pageId, pageTitle: title);
-        },
-      ),
-
-      // Capture session (audio recording + image upload)
-      GoRoute(
-        path: '/pages/:pageId/capture',
-        name: 'capture-session',
-        builder: (context, state) {
-          final pageId = state.pathParameters['pageId']!;
-          final notebookId = state.uri.queryParameters['notebookId'] ?? '';
-          return CaptureSessionScreen(
-            pageId: pageId,
-            notebookId: notebookId,
           );
         },
       ),
