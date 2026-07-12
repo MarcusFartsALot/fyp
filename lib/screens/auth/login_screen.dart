@@ -1,12 +1,13 @@
-// lib/screens/auth/login_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../providers/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/jm_button.dart';
 import '../../widgets/common/jm_text_field.dart';
 import '../../widgets/common/jm_logo.dart';
+import '../../widgets/common/jm_error_banner.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -19,7 +20,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  bool _isLoading = false;
+
+  bool _isEmailLoading = false;
+  bool _isGoogleLoading = false;
   bool _obscurePassword = true;
   String? _errorMessage;
 
@@ -30,10 +33,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
+  void _clearError() {
+    if (_errorMessage != null) setState(() => _errorMessage = null);
+  }
+
+  String _parseLoginError(dynamic error) {
+    if (error is AuthException) {
+      final msg = error.message.toLowerCase();
+      if (msg.contains('invalid login credentials') ||
+          msg.contains('invalid_credentials')) {
+        return 'Invalid email or password. Please try again.';
+      }
+      if (msg.contains('rate limit')) {
+        return 'Too many attempts. Please try again shortly.';
+      }
+    }
+    final errStr = error.toString().toLowerCase();
+    if (errStr.contains('network') || errStr.contains('connection')) {
+      return 'Network connection error. Check your internet access.';
+    }
+    return 'Invalid email or password. Please try again.';
+  }
+
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
-      _isLoading = true;
+      _isEmailLoading = true;
       _errorMessage = null;
     });
 
@@ -44,31 +69,55 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           );
       if (mounted) context.go('/notebooks');
     } catch (e) {
-      setState(
-          () => _errorMessage = 'Invalid email or password. Please try again.');
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      setState(() {
+        _isEmailLoading = false;
+        _errorMessage = _parseLoginError(e);
+      });
     }
   }
 
   Future<void> _loginWithGoogle() async {
     setState(() {
-      _isLoading = true;
+      _isGoogleLoading = true;
       _errorMessage = null;
     });
-
     try {
-      await ref.read(supabaseServiceProvider).signInWithGoogle();
+      final result = await ref
+          .read(supabaseServiceProvider)
+          .signInWithGoogle(isSignUp: false);
+
+      if (!mounted) return;
+
+      if (result.isCancelled) {
+        setState(() => _isGoogleLoading = false);
+        return;
+      }
+
+      if (result.isNewUser) {
+        setState(() {
+          _isGoogleLoading = false;
+          _errorMessage =
+              'No profile found for this Google account. Please create an account first.';
+        });
+        return;
+      }
+
+      context.go('/notebooks');
     } catch (e) {
-      setState(() => _errorMessage = 'Google Sign-In failed: $e');
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isGoogleLoading = false;
+          _errorMessage =
+              'Google authentication encountered an issue. Please try again.';
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
+    final isAnyLoading = _isEmailLoading || _isGoogleLoading;
 
     return Scaffold(
       body: SafeArea(
@@ -79,9 +128,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(height: size.height * 0.06),
-
-                // Logo & Welcome
+                SizedBox(height: size.height * 0.05),
                 const JMLogoWidget(),
                 const SizedBox(height: 32),
                 Text(
@@ -99,86 +146,92 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 40),
+                const SizedBox(height: 36),
 
-                // Error message
-                if (_errorMessage != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.error.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border:
-                          Border.all(color: AppColors.error.withOpacity(0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.error_outline,
-                            color: AppColors.error, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _errorMessage!,
-                            style: const TextStyle(
-                                color: AppColors.error, fontSize: 13),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                ],
-
-                // Email
-                JMTextField(
-                  controller: _emailCtrl,
-                  label: 'Email',
-                  hint: 'you@example.com',
-                  keyboardType: TextInputType.emailAddress,
-                  prefixIcon: Icons.email_outlined,
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return 'Email is required';
-                    if (!v.contains('@')) return 'Enter a valid email';
-                    return null;
-                  },
+                JMErrorBanner(
+                  message: _errorMessage,
+                  onDismiss: () => setState(() => _errorMessage = null),
                 ),
-                const SizedBox(height: 16),
 
-                // Password
-                JMTextField(
-                  controller: _passwordCtrl,
-                  label: 'Password',
-                  hint: '••••••••',
-                  obscureText: _obscurePassword,
-                  prefixIcon: Icons.lock_outline,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      color: AppColors.textSecondary,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
+                // ── AbsorbPointer safely disables typing/taps when loading ──
+                AbsorbPointer(
+                  absorbing: isAnyLoading,
+                  child: Column(
+                    children: [
+                      JMTextField(
+                        controller: _emailCtrl,
+                        label: 'Email',
+                        hint: 'you@example.com',
+                        keyboardType: TextInputType.emailAddress,
+                        prefixIcon: Icons.email_outlined,
+                        onChanged: (_) => _clearError(),
+                        validator: (v) {
+                          if (v == null || v.isEmpty) {
+                            return 'Email is required';
+                          }
+                          if (!v.contains('@')) {
+                            return 'Enter a valid email address';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      JMTextField(
+                        controller: _passwordCtrl,
+                        label: 'Password',
+                        hint: '••••••••',
+                        obscureText: _obscurePassword,
+                        prefixIcon: Icons.lock_outline,
+                        onChanged: (_) => _clearError(),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            color: AppColors.textSecondary,
+                          ),
+                          onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword),
+                        ),
+                        validator: (v) {
+                          if (v == null || v.isEmpty) {
+                            return 'Password is required';
+                          }
+                          if (v.length < 6) {
+                            return 'Password must be at least 6 characters';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
                   ),
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return 'Password is required';
-                    if (v.length < 6) {
-                      return 'Password must be at least 6 characters';
-                    }
-                    return null;
-                  },
+                ),
+                const SizedBox(height: 10),
+
+                //Forgot Password
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: GestureDetector(
+                    onTap: isAnyLoading
+                        ? null
+                        : () => context.go('/auth/forgot-password'),
+                    child: Text(
+                      'Forgot Password?',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 28),
 
-                // Sign in button
                 JMButton(
                   label: 'Sign In',
-                  onPressed: _isLoading ? null : _login,
-                  isLoading: _isLoading,
+                  onPressed: isAnyLoading ? null : _login,
+                  isLoading: _isEmailLoading,
                 ),
-                const SizedBox(height: 16),
-
+                const SizedBox(height: 20),
                 Row(
                   children: [
                     Expanded(
@@ -186,11 +239,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             Divider(color: Colors.grey.shade300, thickness: 1)),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        'or',
-                        style: TextStyle(
-                            color: Colors.grey.shade500, fontSize: 14),
-                      ),
+                      child: Text('or',
+                          style: TextStyle(
+                              color: Colors.grey.shade500, fontSize: 14)),
                     ),
                     Expanded(
                         child:
@@ -199,9 +250,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
                 const SizedBox(height: 20),
 
-                //Google Sign In
                 OutlinedButton(
-                  onPressed: _isLoading ? null : _loginWithGoogle,
+                  onPressed: isAnyLoading ? null : _loginWithGoogle,
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(double.infinity, 50),
                     side: BorderSide(color: Colors.grey.shade300, width: 1.2),
@@ -209,49 +259,55 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         borderRadius: BorderRadius.circular(10)),
                     backgroundColor: Colors.white,
                     foregroundColor: Colors.black87,
-                    elevation: 0,
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Image.asset(
-                        'assets/google_logo.webp',
-                        height: 22,
-                        width: 22,
-                      ),
+                      _isGoogleLoading
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                    Colors.black54),
+                              ),
+                            )
+                          : Image.asset('assets/google_logo.webp',
+                              height: 22, width: 22),
                       const SizedBox(width: 12),
-                      const Text(
-                        'Continue with Google',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 15,
-                          letterSpacing: 0.2,
-                        ),
+                      Text(
+                        _isGoogleLoading
+                            ? 'Connecting...'
+                            : 'Continue with Google',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                            letterSpacing: 0.2),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
-
-                // Sign up link
+                const SizedBox(height: 32),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(
-                      "Don't have an account? ",
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                    ),
+                    Text("Don't have an account? ",
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(color: AppColors.textSecondary)),
                     GestureDetector(
-                      onTap: () => context.go('/auth/signup'),
-                      child: Text(
-                        'Create one',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                      ),
+                      onTap: isAnyLoading
+                          ? null
+                          : () => context.go('/auth/signup'),
+                      child: Text('Create one',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w600)),
                     ),
                   ],
                 ),

@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../providers/providers.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
+import '../screens/auth/forgot_password_screen.dart';
 import '../screens/home/home_shell.dart';
 import '../screens/notebooks/notebooks_screen.dart';
 import '../screens/notebooks/notebook_detail_screen.dart';
@@ -52,6 +53,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'signup',
         builder: (context, state) => const SignUpScreen(),
       ),
+      GoRoute(
+        path: '/auth/forgot-password',
+        name: 'forgot-password',
+        builder: (context, state) => const ForgotPasswordScreen(),
+      ),
 
       // Main shell with bottom nav
       ShellRoute(
@@ -81,11 +87,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
 
       // Create notebook
-      // IMPORTANT: this static route MUST be declared before
-      // '/notebooks/:notebookId' below. go_router matches routes in
-      // declaration order, and a dynamic segment like :notebookId will
-      // happily match the literal "new" if it comes first — sending the
-      // string "new" into Supabase queries that expect a UUID.
       GoRoute(
         path: '/notebooks/new',
         name: 'create-notebook',

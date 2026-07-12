@@ -1,10 +1,39 @@
-// lib/services/supabase_service.dart
 import 'dart:io';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../models/models.dart';
 import '../config/app_config.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+
+enum GoogleSignInStatus { newUser, existingUser, cancelled }
+
+class GoogleSignInResult {
+  final GoogleSignInStatus status;
+  final String email;
+  final String fullName;
+
+  const GoogleSignInResult._({
+    required this.status,
+    this.email = '',
+    this.fullName = '',
+  });
+
+  static const cancelled =
+      GoogleSignInResult._(status: GoogleSignInStatus.cancelled);
+  static const existingUser =
+      GoogleSignInResult._(status: GoogleSignInStatus.existingUser);
+
+  factory GoogleSignInResult.newUser(
+          {required String email, required String fullName}) =>
+      GoogleSignInResult._(
+          status: GoogleSignInStatus.newUser, email: email, fullName: fullName);
+
+  bool get isCancelled => status == GoogleSignInStatus.cancelled;
+
+  bool get isNewUser => status == GoogleSignInStatus.newUser;
+
+  bool get isExistingUser => status == GoogleSignInStatus.existingUser;
+}
 
 class SupabaseService {
   static final SupabaseService _i = SupabaseService._();
@@ -19,132 +48,154 @@ class SupabaseService {
 
   String get uid => currentUser!.id;
 
-  // ── Auth ──────────────────────────────────────────────────────────────────
+  // ── Authentication ─────────────────────────────────────────────────────────
 
   Future<AuthResponse> signUp({
     required String email,
     required String password,
     required String fullName,
   }) async {
+    final existingProfile = await _db
+        .from('profiles')
+        .select('id')
+        .eq('email', email.trim().toLowerCase())
+        .maybeSingle();
+
+    if (existingProfile != null) {
+      throw const AuthException('An account with this email already exists.');
+    }
+
     final res = await _db.auth.signUp(
-      email: email,
+      email: email.trim(),
       password: password,
       data: {'full_name': fullName},
     );
+
     if (res.user != null) {
       try {
         await _db.from('profiles').upsert({
           'id': res.user!.id,
           'full_name': fullName,
-          'email': email,
+          'email': email.trim().toLowerCase(),
         }, onConflict: 'id');
       } catch (e) {
-        // Non-fatal: DB trigger may have already created the row
-        // ignore: avoid_print
-        print('[SupabaseService] profile upsert warning: $e');
+        print(
+            '[SupabaseService] Profile registration side-effect exception: $e');
       }
     }
     return res;
   }
 
-  Future<AuthResponse> signIn({
-    required String email,
-    required String password,
-  }) =>
-      _db.auth.signInWithPassword(email: email, password: password);
+  Future<AuthResponse> signIn(
+          {required String email, required String password}) =>
+      _db.auth.signInWithPassword(email: email.trim(), password: password);
 
   Future<void> signOut() => _db.auth.signOut();
 
   Stream<AuthState> get authStateChanges => _db.auth.onAuthStateChange;
 
-  // ── GOOGLE LOGIN METHOD ───────────────────────────────────────────────────
-  Future<AuthResponse?> signInWithGoogle() async {
+  Future<void> sendPasswordReset(String email) async {
+    await _db.auth.resetPasswordForEmail(
+      email.trim(),
+    );
+  }
+
+  // ── Google Authentication Ecosystem ────────────────────────────────────────
+
+  Future<GoogleSignInResult> signInWithGoogle({required bool isSignUp}) async {
     try {
       if (kIsWeb) {
-        await _db.auth.signInWithOAuth(
-          OAuthProvider.google,
-        );
-        return null;
+        await _db.auth.signInWithOAuth(OAuthProvider.google);
+        return GoogleSignInResult.existingUser;
       }
 
       const webClientId =
           '661066219736-3b164j2ke6qh247leqqrhklsiefg7pkf.apps.googleusercontent.com';
-
-      await GoogleSignIn.instance.initialize(
-        serverClientId: webClientId,
-      );
-
+      await GoogleSignIn.instance.initialize(serverClientId: webClientId);
       final googleUser = await GoogleSignIn.instance.authenticate();
 
-      final googleAuth = googleUser.authentication;
-      final idToken = googleAuth.idToken;
+      if (googleUser == null) return GoogleSignInResult.cancelled;
 
+      final email = googleUser.email.toLowerCase().trim();
+      final fullName = googleUser.displayName ?? '';
+
+      final bool userExists = await _db.rpc(
+        'check_user_exists',
+        params: {'email_to_check': email},
+      );
+
+      if (!isSignUp && !userExists) {
+        return GoogleSignInResult.newUser(email: email, fullName: fullName);
+      }
+      if (isSignUp && userExists) {
+        return GoogleSignInResult.existingUser;
+      }
+
+      final googleAuth = await googleUser.authentication;
+      final idToken = googleAuth.idToken;
       final clientAuth = await googleUser.authorizationClient
           .authorizeScopes(['email', 'profile']);
-      final accessToken = clientAuth.accessToken;
 
       if (idToken == null) {
-        throw 'Missing Google authentication tokens.';
+        throw const AuthException('Missing Google Identification tokens.');
       }
 
       final authRes = await _db.auth.signInWithIdToken(
         provider: OAuthProvider.google,
         idToken: idToken,
-        accessToken: accessToken,
+        accessToken: clientAuth.accessToken,
       );
 
-      if (authRes.user != null) {
-        final user = authRes.user!;
-        final existing = await _db
-            .from('profiles')
-            .select('id')
-            .eq('id', user.id)
-            .maybeSingle();
+      if (authRes.user == null) {
+        throw const AuthException('Identity assertion failed.');
+      }
+      final user = authRes.user!;
 
-        if (existing == null) {
-          await _db.from('profiles').insert({
-            'id': user.id,
-            'email': user.email ?? '',
-            'full_name': user.userMetadata?['full_name'] ??
-                user.userMetadata?['name'] ??
-                '',
-          });
-        }
+      final profile = await _db
+          .from('profiles')
+          .select('id')
+          .eq('id', user.id)
+          .maybeSingle();
+      if (profile == null) {
+        await _db.from('profiles').upsert({
+          'id': user.id,
+          'email': email,
+          'full_name': fullName,
+        }, onConflict: 'id');
       }
 
-      return authRes;
+      return isSignUp
+          ? GoogleSignInResult.newUser(email: email, fullName: fullName)
+          : GoogleSignInResult.existingUser;
     } catch (e) {
-      final errorString = e.toString().toLowerCase();
-      if (errorString.contains('canceled') ||
-          errorString.contains('cancelled')) {
-        return null;
+      final s = e.toString().toLowerCase();
+      if (s.contains('canceled') || s.contains('cancelled')) {
+        return GoogleSignInResult.cancelled;
       }
-    }
-    return null;
-  }
-
-  // ── Profile ───────────────────────────────────────────────────────────────
-
-  Future<UserProfile?> getProfile() async {
-    try {
-      final d = await _db.from('profiles').select().eq('id', uid).single();
-      return UserProfile.fromMap(d);
-    } catch (_) {
-      return null;
+      rethrow;
     }
   }
 
-  Future<void> updateProfile(UserProfile p) async =>
-      _db.from('profiles').update(p.toMap()).eq('id', uid);
+  Future<void> registerGoogleUser(
+      {required String email, required String fullName}) async {
+    if (currentUser == null) {
+      throw const AuthException('Session authorization state unavailable.');
+    }
+    await _db.from('profiles').insert({
+      'id': currentUser!.id,
+      'email': email.toLowerCase().trim(),
+      'full_name': fullName,
+    });
+  }
 
-  // ── Notebooks ─────────────────────────────────────────────────────────────
+  // ── Notebooks CRUD Implementation ─────────────────────────────────────────
 
   Future<List<Notebook>> getNotebooks() async {
     final d = await _db
         .from('notebooks')
         .select('*, pages(count)')
         .eq('user_id', uid)
-        .isFilter('deleted_at', null) // ← isFilter, not is_
+        .isFilter('deleted_at', null)
         .order('updated_at', ascending: false);
 
     return (d as List<dynamic>).map((r) {
@@ -182,7 +233,7 @@ class SupabaseService {
       .from('notebooks')
       .update({'deleted_at': DateTime.now().toIso8601String()}).eq('id', id);
 
-  // ── Pages ─────────────────────────────────────────────────────────────────
+  // ── Document Pages Ecosystem ──────────────────────────────────────────────
 
   Future<List<NotePage>> getPagesForNotebook(String notebookId) async {
     final d = await _db
@@ -225,16 +276,14 @@ class SupabaseService {
         });
       }).toList();
 
-  Future<NotePage> createPage({
-    required String notebookId,
-    String title = 'Untitled Session',
-  }) async {
+  Future<NotePage> createPage(
+      {required String notebookId, String title = 'Untitled Session'}) async {
     final d = await _db
         .from('pages')
         .insert({
           'notebook_id': notebookId,
           'title': title,
-          'processing_status': 'pending',
+          'processing_status': 'pending'
         })
         .select('*, notebooks(name, color_hex)')
         .single();
@@ -267,7 +316,19 @@ class SupabaseService {
     return _mapPages(d as List<dynamic>);
   }
 
-  // ── Structured Notes ──────────────────────────────────────────────────────
+  // ── Profiles & Assets ──────────────────────────────────────────────────────
+
+  Future<UserProfile?> getProfile() async {
+    try {
+      final d = await _db.from('profiles').select().eq('id', uid).single();
+      return UserProfile.fromMap(d);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> updateProfile(UserProfile p) async =>
+      _db.from('profiles').update(p.toMap()).eq('id', uid);
 
   Future<StructuredNote?> getCurrentNote(String pageId) async {
     try {
@@ -295,7 +356,6 @@ class SupabaseService {
         .update({'is_current': false})
         .eq('page_id', pageId)
         .eq('is_current', true);
-
     final existing = await _db
         .from('structured_notes')
         .select('version_number')
@@ -324,18 +384,14 @@ class SupabaseService {
     await _db
         .from('pages')
         .update({'processing_status': 'completed'}).eq('id', pageId);
-
     return StructuredNote.fromMap(d);
   }
 
-  // ── Audio Captures ────────────────────────────────────────────────────────
-
-  Future<AudioCapture> saveAudioCapture({
-    required String pageId,
-    required File audioFile,
-    int? durationSeconds,
-    String? captureSessionId,
-  }) async {
+  Future<AudioCapture> saveAudioCapture(
+      {required String pageId,
+      required File audioFile,
+      int? durationSeconds,
+      String? captureSessionId}) async {
     final fileName =
         '$uid/$pageId/${DateTime.now().millisecondsSinceEpoch}.m4a';
     await _db.storage.from(AppConfig.audioBucket).upload(fileName, audioFile);
@@ -356,12 +412,11 @@ class SupabaseService {
     return AudioCapture.fromMap(d);
   }
 
-  Future<void> updateAudioTranscript({
-    required String audioId,
-    required String transcript,
-    String language = 'en',
-    String? whisperModel,
-  }) async =>
+  Future<void> updateAudioTranscript(
+          {required String audioId,
+          required String transcript,
+          String language = 'en',
+          String? whisperModel}) async =>
       _db.from('audio_captures').update({
         'transcript_text': transcript,
         'transcript_language': language,
@@ -380,12 +435,8 @@ class SupabaseService {
         .toList();
   }
 
-  // ── Image Captures ────────────────────────────────────────────────────────
-
-  Future<ImageCapture> saveImageCapture({
-    required String pageId,
-    required File imageFile,
-  }) async {
+  Future<ImageCapture> saveImageCapture(
+      {required String pageId, required File imageFile}) async {
     final fileName =
         '$uid/$pageId/${DateTime.now().millisecondsSinceEpoch}.jpg';
     await _db.storage.from(AppConfig.imageBucket).upload(fileName, imageFile);
@@ -418,42 +469,31 @@ class SupabaseService {
   String getImageUrl(String path) =>
       _db.storage.from(AppConfig.imageBucket).getPublicUrl(path);
 
-  // ── Tags ──────────────────────────────────────────────────────────────────
+  // ── Tag Aggregates & Relational Mappings ──────────────────────────────────
 
-  Future<List<Tag>> getTags() async {
-    final d = await _db.from('tags').select().eq('user_id', uid).order('name');
-    return (d as List<dynamic>)
-        .map((r) => Tag.fromMap(r as Map<String, dynamic>))
-        .toList();
-  }
+  Future<List<Tag>> getTags() async =>
+      ((await _db.from('tags').select().eq('user_id', uid).order('name'))
+              as List<dynamic>)
+          .map((r) => Tag.fromMap(r as Map<String, dynamic>))
+          .toList();
 
-  Future<Tag> createTag({
-    required String name,
-    String colorHex = '#4F8EF7',
-  }) async {
-    final d = await _db
-        .from('tags')
-        .insert({
-          'user_id': uid,
-          'name': name,
-          'color_hex': colorHex,
-        })
-        .select()
-        .single();
-    return Tag.fromMap(d);
-  }
+  Future<Tag> createTag(
+          {required String name, String colorHex = '#4F8EF7'}) async =>
+      Tag.fromMap(await _db
+          .from('tags')
+          .insert({'user_id': uid, 'name': name, 'color_hex': colorHex})
+          .select()
+          .single());
 
   Future<void> deleteTag(String tagId) async =>
       _db.from('tags').delete().eq('id', tagId);
 
-  Future<List<Tag>> getPageTags(String pageId) async {
-    final d =
-        await _db.from('page_tags').select('tags(*)').eq('page_id', pageId);
-    return (d as List<dynamic>).map((r) {
-      final row = r as Map<String, dynamic>;
-      return Tag.fromMap(row['tags'] as Map<String, dynamic>);
-    }).toList();
-  }
+  Future<List<Tag>> getPageTags(String pageId) async =>
+      ((await _db.from('page_tags').select('tags(*)').eq('page_id', pageId))
+              as List<dynamic>)
+          .map((r) => Tag.fromMap(
+              (r as Map<String, dynamic>)['tags'] as Map<String, dynamic>))
+          .toList();
 
   Future<void> addTagToPage(String pageId, String tagId) async =>
       _db.from('page_tags').upsert({'page_id': pageId, 'tag_id': tagId});
@@ -461,17 +501,14 @@ class SupabaseService {
   Future<void> removeTagFromPage(String pageId, String tagId) async =>
       _db.from('page_tags').delete().eq('page_id', pageId).eq('tag_id', tagId);
 
-  // ── Sharing ───────────────────────────────────────────────────────────────
-
-  Future<void> logShare({
-    required String pageId,
-    required String recipientEmail,
-    required ExportFormat exportFormat,
-  }) async =>
+  Future<void> logShare(
+          {required String pageId,
+          required String recipientEmail,
+          required ExportFormat exportFormat}) async =>
       _db.from('sharing_history').insert({
         'page_id': pageId,
         'sender_id': uid,
         'recipient_email': recipientEmail,
-        'export_format': exportFormat.name,
+        'export_format': exportFormat.name
       });
 }
