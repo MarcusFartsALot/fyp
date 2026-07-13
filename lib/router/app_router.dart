@@ -7,18 +7,15 @@ import '../providers/providers.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
 import '../screens/auth/forgot_password_screen.dart';
+import '../screens/home/home_screen.dart';
 import '../screens/home/home_shell.dart';
-import '../screens/notebooks/notebooks_screen.dart';
-import '../screens/notebooks/notebook_detail_screen.dart';
-import '../screens/notebooks/create_notebook_screen.dart';
-import '../screens/search/search_screen.dart';
 import '../screens/settings/settings_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final authState = ref.watch(authStateProvider);
 
   return GoRouter(
-    initialLocation: '/notebooks',
+    initialLocation: '/home',
     redirect: (context, state) {
       final isLoggedIn = Supabase.instance.client.auth.currentUser != null;
       final isAuthRoute = state.fullPath?.startsWith('/auth') ?? false;
@@ -27,7 +24,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return '/auth/login';
       }
       if (isLoggedIn && isAuthRoute) {
-        return '/notebooks';
+        return '/home';
       }
       return null;
     },
@@ -61,14 +58,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state, child) => HomeShell(child: child),
         routes: [
           GoRoute(
-            path: '/notebooks',
-            name: 'notebooks',
-            builder: (context, state) => const NotebooksScreen(),
-          ),
-          GoRoute(
-            path: '/search',
-            name: 'search',
-            builder: (context, state) => const SearchScreen(),
+            path: '/home',
+            name: 'home',
+            builder: (context, state) {
+              final user = Supabase.instance.client.auth.currentUser!;
+
+              return HomeScreen(
+                userId: user.id,
+              );
+            },
           ),
           GoRoute(
             path: '/settings',
@@ -76,29 +74,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const SettingsScreen(),
           ),
         ],
-      ),
-
-      // Create notebook
-      GoRoute(
-        path: '/notebooks/new',
-        name: 'create-notebook',
-        builder: (context, state) => const CreateNotebookScreen(),
-      ),
-
-      // Notebook detail
-      GoRoute(
-        path: '/notebooks/:notebookId',
-        name: 'notebook-detail',
-        builder: (context, state) {
-          final notebookId = state.pathParameters['notebookId']!;
-          final notebookName = state.uri.queryParameters['name'] ?? 'Notebook';
-          final colorHex = state.uri.queryParameters['color'] ?? '#4F8EF7';
-          return NotebookDetailScreen(
-            notebookId: notebookId,
-            notebookName: notebookName,
-            notebookColorHex: colorHex,
-          );
-        },
       ),
     ],
   );

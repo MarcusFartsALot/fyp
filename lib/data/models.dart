@@ -1,5 +1,5 @@
-// lib/models/models.dart
-// All models matching the Supabase schema exactly
+// lib/data/data.dart
+// All data matching the Supabase schema exactly
 
 // ── Enums ─────────────────────────────────────────────────────────────────
 
@@ -15,18 +15,18 @@ enum ExportFormat { pdf, docx, markdown, txt }
 
 extension ProcessingStatusX on ProcessingStatus {
   String get value => switch (this) {
-    ProcessingStatus.pending => 'pending',
-    ProcessingStatus.processing => 'processing',
-    ProcessingStatus.completed => 'completed',
-    ProcessingStatus.failed => 'failed',
-  };
+        ProcessingStatus.pending => 'pending',
+        ProcessingStatus.processing => 'processing',
+        ProcessingStatus.completed => 'completed',
+        ProcessingStatus.failed => 'failed',
+      };
 
   static ProcessingStatus fromString(String v) => switch (v) {
-    'processing' => ProcessingStatus.processing,
-    'completed' => ProcessingStatus.completed,
-    'failed' => ProcessingStatus.failed,
-    _ => ProcessingStatus.pending,
-  };
+        'processing' => ProcessingStatus.processing,
+        'completed' => ProcessingStatus.completed,
+        'failed' => ProcessingStatus.failed,
+        _ => ProcessingStatus.pending,
+      };
 }
 
 // ── Profile ───────────────────────────────────────────────────────────────
@@ -75,16 +75,16 @@ class UserProfile {
   }
 
   Map<String, dynamic> toMap() => {
-    'id': id,
-    'full_name': fullName,
-    'email': email,
-    if (mobilePhone != null) 'mobile_phone': mobilePhone,
-    'font_size': fontSize,
-    'layout_preference': layoutPreference,
-    'app_language': appLanguage,
-    'high_contrast': highContrast,
-    'reduce_motion': reduceMotion,
-  };
+        'id': id,
+        'full_name': fullName,
+        'email': email,
+        if (mobilePhone != null) 'mobile_phone': mobilePhone,
+        'font_size': fontSize,
+        'layout_preference': layoutPreference,
+        'app_language': appLanguage,
+        'high_contrast': highContrast,
+        'reduce_motion': reduceMotion,
+      };
 
   UserProfile copyWith({
     String? fullName,
@@ -123,6 +123,7 @@ class Notebook {
   final DateTime? deletedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
+
   // computed
   final int pageCount;
 
@@ -159,13 +160,13 @@ class Notebook {
   }
 
   Map<String, dynamic> toMap() => {
-    'user_id': userId,
-    'name': name,
-    if (description != null) 'description': description,
-    if (parentId != null) 'parent_id': parentId,
-    if (icon != null) 'icon': icon,
-    'color_hex': colorHex,
-  };
+        'user_id': userId,
+        'name': name,
+        if (description != null) 'description': description,
+        if (parentId != null) 'parent_id': parentId,
+        if (icon != null) 'icon': icon,
+        'color_hex': colorHex,
+      };
 
   Notebook copyWith({
     String? name,
@@ -201,6 +202,7 @@ class NotePage {
   final DateTime? deletedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
+
   // For display
   final String? notebookName;
   final String? notebookColorHex;
@@ -240,12 +242,12 @@ class NotePage {
   }
 
   Map<String, dynamic> toMap() => {
-    'notebook_id': notebookId,
-    'title': title,
-    'version_number': versionNumber,
-    'is_bookmarked': isBookmarked,
-    'processing_status': processingStatus.value,
-  };
+        'notebook_id': notebookId,
+        'title': title,
+        'version_number': versionNumber,
+        'is_bookmarked': isBookmarked,
+        'processing_status': processingStatus.value,
+      };
 
   NotePage copyWith({
     String? title,
@@ -454,10 +456,10 @@ class Tag {
   }
 
   Map<String, dynamic> toMap() => {
-    'user_id': userId,
-    'name': name,
-    'color_hex': colorHex,
-  };
+        'user_id': userId,
+        'name': name,
+        'color_hex': colorHex,
+      };
 }
 
 // ── Annotation ────────────────────────────────────────────────────────────
@@ -494,7 +496,7 @@ class Annotation {
       structuredNoteId: map['structured_note_id'] as String?,
       userId: map['user_id'] as String,
       annotationType: AnnotationType.values.firstWhere(
-            (e) => e.name == map['annotation_type'],
+        (e) => e.name == map['annotation_type'],
         orElse: () => AnnotationType.highlight,
       ),
       content: map['content'] as String?,

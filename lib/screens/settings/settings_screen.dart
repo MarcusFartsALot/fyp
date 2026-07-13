@@ -6,7 +6,6 @@ import '../../providers/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/jm_app_bar.dart';
 import '../../widgets/common/jm_logo.dart';
-import '../settings/tag_management_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -129,20 +128,6 @@ class SettingsScreen extends ConsumerWidget {
                 },
               ),
             ],
-
-            // Organization section
-            const SizedBox(height: 8),
-            _SectionHeader(title: 'Organization'),
-            _SettingsTile(
-              icon: Icons.label_outline,
-              title: 'Manage Tags',
-              subtitle: 'Create and organize your tags',
-              trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const TagManagementScreen()),
-              ),
-            ),
 
             // AI section
             const SizedBox(height: 8),
