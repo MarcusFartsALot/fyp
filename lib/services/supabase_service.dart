@@ -97,6 +97,13 @@ class SupabaseService {
   Future<void> sendPasswordReset(String email) async {
     await _db.auth.resetPasswordForEmail(
       email.trim(),
+      redirectTo: 'jmnotes://reset-password',
+    );
+  }
+
+  Future<void> updateUserPassword(String newPassword) async {
+    await _db.auth.updateUser(
+      UserAttributes(password: newPassword),
     );
   }
 

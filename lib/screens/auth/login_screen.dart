@@ -44,7 +44,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           msg.contains('invalid_credentials')) {
         return 'Invalid email or password. Please try again.';
       }
-      if (msg.contains('rate limit')) {
+      if (msg.contains('rate limit') || msg.contains('too many')) {
         return 'Too many attempts. Please try again shortly.';
       }
     }
@@ -67,7 +67,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             email: _emailCtrl.text.trim(),
             password: _passwordCtrl.text,
           );
-      if (mounted) context.go('/notebooks');
+      if (mounted) context.go('/home');
     } catch (e) {
       setState(() {
         _isEmailLoading = false;
@@ -102,7 +102,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         return;
       }
 
-      context.go('/notebooks');
+      context.go('/home');
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -147,13 +147,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 36),
-
                 JMErrorBanner(
                   message: _errorMessage,
                   onDismiss: () => setState(() => _errorMessage = null),
                 ),
-
-                // ── AbsorbPointer safely disables typing/taps when loading ──
                 AbsorbPointer(
                   absorbing: isAnyLoading,
                   child: Column(
@@ -166,16 +163,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         prefixIcon: Icons.email_outlined,
                         onChanged: (_) => _clearError(),
                         validator: (v) {
-                          if (v == null || v.isEmpty) {
+                          if (v == null || v.trim().isEmpty) {
                             return 'Email is required';
                           }
-                          if (!v.contains('@')) {
-                            return 'Enter a valid email address';
+                          final emailRegExp =
+                              RegExp(r'''^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$''');
+                          if (!emailRegExp.hasMatch(v.trim())) {
+                            return 'Enter a valid email address (e.g., name@domain.com)';
                           }
                           return null;
                         },
                       ),
                       const SizedBox(height: 16),
+
                       JMTextField(
                         controller: _passwordCtrl,
                         label: 'Password',
@@ -197,8 +197,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           if (v == null || v.isEmpty) {
                             return 'Password is required';
                           }
-                          if (v.length < 6) {
-                            return 'Password must be at least 6 characters';
+                          if (v.length < 8) {
+                            return 'Password must be at least 8 characters';
                           }
                           return null;
                         },
@@ -206,9 +206,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
-
-                //Forgot Password
+                const SizedBox(height: 12),
                 Align(
                   alignment: Alignment.centerRight,
                   child: GestureDetector(
@@ -225,7 +223,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 28),
-
                 JMButton(
                   label: 'Sign In',
                   onPressed: isAnyLoading ? null : _login,
@@ -249,7 +246,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ],
                 ),
                 const SizedBox(height: 20),
-
                 OutlinedButton(
                   onPressed: isAnyLoading ? null : _loginWithGoogle,
                   style: OutlinedButton.styleFrom(

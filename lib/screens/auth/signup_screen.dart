@@ -26,6 +26,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   bool _isEmailLoading = false;
   bool _isGoogleLoading = false;
   bool _obscurePass = true;
+  bool _obscureConfirmPass = true;
   String? _errorMessage;
 
   @override
@@ -43,16 +44,18 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
   String _friendlyAuthError(String message) {
     final m = message.toLowerCase();
+
     if (m.contains('already registered') ||
         m.contains('already been registered') ||
-        m.contains('user already exists')) {
+        m.contains('user already exists') ||
+        m.contains('already exists')) {
       return 'An account with this email already exists. Please sign in instead.';
     }
     if (m.contains('invalid email')) {
       return 'Please enter a valid email address.';
     }
     if (m.contains('password')) {
-      return 'Password must be at least 6 characters.';
+      return 'Password does not meet the security requirements.';
     }
     if (m.contains('rate limit') || m.contains('too many')) {
       return 'Too many attempts. Please try again shortly.';
@@ -71,6 +74,20 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     });
 
     try {
+      final bool emailExists = await Supabase.instance.client.rpc(
+        'check_if_email_exists',
+        params: {'email_to_check': _emailCtrl.text.trim()},
+      );
+
+      if (emailExists) {
+        setState(() {
+          _isEmailLoading = false;
+          _errorMessage =
+              'An account with this email already exists. Please sign in instead.';
+        });
+        return;
+      }
+
       final res = await ref.read(supabaseServiceProvider).signUp(
             email: _emailCtrl.text.trim(),
             password: _passwordCtrl.text,
@@ -80,7 +97,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       if (!mounted) return;
 
       if (res.session != null) {
-        context.go('/notebooks');
+        context.go('/home');
       } else if (res.user != null) {
         setState(() => _isEmailLoading = false);
         _showEmailConfirmationDialog();
@@ -129,7 +146,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         return;
       }
 
-      context.go('/notebooks');
+      context.go('/home');
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -195,13 +212,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 32),
-
                 JMErrorBanner(
                   message: _errorMessage,
                   onDismiss: () => setState(() => _errorMessage = null),
                 ),
-
-                // ── AbsorbPointer safely disables all fields when loading ──
                 AbsorbPointer(
                   absorbing: isAnyLoading,
                   child: Column(
@@ -209,19 +223,30 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                       JMTextField(
                         controller: _nameCtrl,
                         label: 'Full Name',
-                        hint: 'Marcus Kong',
+                        hint: 'Jun Quan',
                         prefixIcon: Icons.person_outline,
                         textCapitalization: TextCapitalization.words,
                         onChanged: (_) => _clearError(),
-                        validator: (v) => (v?.trim().isEmpty ?? true)
-                            ? 'Name is required'
-                            : null,
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) {
+                            return 'Full name is required';
+                          }
+                          final trimmed = v.trim();
+                          if (trimmed.length < 2) {
+                            return 'Name must be at least 2 characters';
+                          }
+                          if (!RegExp(r"^[a-zA-Z\s'\-]+$").hasMatch(trimmed)) {
+                            return 'Only contain letters, spaces, hyphens, or apostrophes';
+                          }
+                          return null;
+                        },
                       ),
                       const SizedBox(height: 14),
+
                       JMTextField(
                         controller: _emailCtrl,
                         label: 'Email',
-                        hint: 'you@example.com',
+                        hint: 'test@gmail.com',
                         keyboardType: TextInputType.emailAddress,
                         prefixIcon: Icons.email_outlined,
                         onChanged: (_) => _clearError(),
@@ -229,8 +254,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                           if (v == null || v.trim().isEmpty) {
                             return 'Email is required';
                           }
-                          if (!v.contains('@') || !v.contains('.')) {
-                            return 'Enter a valid email address';
+                          final emailRegExp =
+                              RegExp(r'''^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$''');
+                          if (!emailRegExp.hasMatch(v.trim())) {
+                            return 'Enter a valid email address (e.g., test@gmail.com)';
                           }
                           return null;
                         },
@@ -239,7 +266,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                       JMTextField(
                         controller: _passwordCtrl,
                         label: 'Password',
-                        hint: 'Minimum 6 characters',
+                        hint: 'Min. 8 chars (A-z, 0-9, special char)',
                         obscureText: _obscurePass,
                         prefixIcon: Icons.lock_outline,
                         onChanged: (_) => _clearError(),
@@ -256,27 +283,58 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                           if (v == null || v.isEmpty) {
                             return 'Password is required';
                           }
-                          if (v.length < 6) return 'Minimum 6 characters';
+                          if (v.length < 8) {
+                            return 'Must be at least 8 characters long';
+                          }
+                          if (!RegExp(r'[A-Z]').hasMatch(v)) {
+                            return 'Include at least one uppercase letter';
+                          }
+                          if (!RegExp(r'[a-z]').hasMatch(v)) {
+                            return 'Include at least one lowercase letter';
+                          }
+                          if (!RegExp(r'[0-9]').hasMatch(v)) {
+                            return 'Include at least one number';
+                          }
+                          if (!RegExp(r'''[!@#\$&*~%^()+=_\-{}|[\]:;"?<>,.]''')
+                              .hasMatch(v)) {
+                            return 'Include at least one special character';
+                          }
                           return null;
                         },
                       ),
                       const SizedBox(height: 14),
+
+                      // ── Enhanced Confirm Password Field ──
                       JMTextField(
                         controller: _confirmCtrl,
                         label: 'Confirm Password',
                         hint: 'Re-enter your password',
-                        obscureText: true,
+                        obscureText: _obscureConfirmPass,
                         prefixIcon: Icons.lock_outline,
                         onChanged: (_) => _clearError(),
-                        validator: (v) => v != _passwordCtrl.text
-                            ? 'Passwords do not match'
-                            : null,
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                              _obscureConfirmPass
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                              color: AppColors.textSecondary),
+                          onPressed: () => setState(
+                              () => _obscureConfirmPass = !_obscureConfirmPass),
+                        ),
+                        validator: (v) {
+                          if (v == null || v.isEmpty) {
+                            return 'Please confirm your password';
+                          }
+                          if (v != _passwordCtrl.text) {
+                            return 'Passwords do not match';
+                          }
+                          return null;
+                        },
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 28),
-
                 JMButton(
                   label: 'Create Account',
                   onPressed: isAnyLoading ? null : _signUp,
@@ -300,7 +358,6 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   ],
                 ),
                 const SizedBox(height: 20),
-
                 OutlinedButton(
                   onPressed: isAnyLoading ? null : _signUpWithGoogle,
                   style: OutlinedButton.styleFrom(

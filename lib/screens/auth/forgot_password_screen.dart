@@ -159,16 +159,18 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                   child: JMTextField(
                     controller: _emailCtrl,
                     label: 'Email Address',
-                    hint: 'you@example.com',
+                    hint: 'test@gmail.com',
                     keyboardType: TextInputType.emailAddress,
                     prefixIcon: Icons.email_outlined,
                     onChanged: (_) => _clearMessages(),
                     validator: (v) {
-                      if (v == null || v.isEmpty) {
+                      if (v == null || v.trim().isEmpty) {
                         return 'Email address is required';
                       }
-                      if (!v.contains('@')) {
-                        return 'Enter a valid email address';
+                      final emailRegExp =
+                          RegExp(r'''^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$''');
+                      if (!emailRegExp.hasMatch(v.trim())) {
+                        return 'Enter a valid email address (e.g., name@domain.com)';
                       }
                       return null;
                     },

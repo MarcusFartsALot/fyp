@@ -1,24 +1,26 @@
-// lib/router/app_router.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../providers/providers.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
 import '../screens/auth/forgot_password_screen.dart';
+import '../screens/auth/update_password_screen.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/home/home_shell.dart';
 import '../screens/settings/settings_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authStateProvider);
-
   return GoRouter(
     initialLocation: '/home',
     redirect: (context, state) {
       final isLoggedIn = Supabase.instance.client.auth.currentUser != null;
       final isAuthRoute = state.fullPath?.startsWith('/auth') ?? false;
+
+      final isRecoveryRoute = state.fullPath == '/auth/update-password';
+      if (isRecoveryRoute) {
+        return null;
+      }
 
       if (!isLoggedIn && !isAuthRoute) {
         return '/auth/login';
@@ -29,14 +31,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       return null;
     },
     refreshListenable: GoRouterRefreshStream(
-      authState.when(
-        data: (state) => Stream.value(state),
-        loading: () => const Stream.empty(),
-        error: (_, __) => const Stream.empty(),
-      ),
+      Supabase.instance.client.auth.onAuthStateChange,
     ),
     routes: [
-      // Auth routes
       GoRoute(
         path: '/auth/login',
         name: 'login',
@@ -52,8 +49,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'forgot-password',
         builder: (context, state) => const ForgotPasswordScreen(),
       ),
+      GoRoute(
+        path: '/auth/update-password',
+        name: 'update-password',
+        builder: (context, state) => const UpdatePasswordScreen(),
+      ),
 
-      // Main shell with bottom nav
       ShellRoute(
         builder: (context, state, child) => HomeShell(child: child),
         routes: [
@@ -79,9 +80,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   );
 });
 
-// Adapter to make GoRouter work with Riverpod auth streams
 class GoRouterRefreshStream extends ChangeNotifier {
-  GoRouterRefreshStream(Stream stream) {
+  GoRouterRefreshStream(Stream<dynamic> stream) {
     stream.listen((_) => notifyListeners());
   }
 }
