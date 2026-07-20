@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/models.dart';
+import '../data/folder_model.dart';
 import '../services/supabase_service.dart';
+import '../services/connectivity_service.dart';
+import '../repositories/folder_repository.dart';
 
 // ── Core Services ─────────────────────────────────────────────────────────
 
@@ -25,114 +28,45 @@ final profileProvider = FutureProvider<UserProfile?>((ref) async {
   return ref.read(supabaseServiceProvider).getProfile();
 });
 
-// ── Notebooks ─────────────────────────────────────────────────────────────
-
-final notebooksProvider = FutureProvider<List<Notebook>>((ref) async {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return [];
-  return ref.read(supabaseServiceProvider).getNotebooks();
-});
-
-// ── Pages ──────────────────────────────────────────────────────────────────
-
-final notebookPagesProvider =
-FutureProvider.family<List<NotePage>, String>((ref, notebookId) async {
-  return ref.read(supabaseServiceProvider).getPagesForNotebook(notebookId);
-});
-
-final allPagesProvider = FutureProvider<List<NotePage>>((ref) async {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return [];
-  return ref.read(supabaseServiceProvider).getAllPages();
-});
-
-final bookmarkedPagesProvider = FutureProvider<List<NotePage>>((ref) async {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return [];
-  return ref.read(supabaseServiceProvider).getBookmarkedPages();
-});
-
-// ── Current Note ──────────────────────────────────────────────────────────
-
-final currentNoteProvider =
-FutureProvider.family<StructuredNote?, String>((ref, pageId) async {
-  return ref.read(supabaseServiceProvider).getCurrentNote(pageId);
-});
-
-// ── Tags ──────────────────────────────────────────────────────────────────
-
-final tagsProvider = FutureProvider<List<Tag>>((ref) async {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return [];
-  return ref.read(supabaseServiceProvider).getTags();
-});
-
-final pageTagsProvider =
-FutureProvider.family<List<Tag>, String>((ref, pageId) async {
-  return ref.read(supabaseServiceProvider).getPageTags(pageId);
-});
-
-// ── Audio / Image Captures ─────────────────────────────────────────────────
-
-final audioCapturesProvider =
-FutureProvider.family<List<AudioCapture>, String>((ref, pageId) async {
-  return ref.read(supabaseServiceProvider).getAudioCaptures(pageId);
-});
-
-final imageCapturesProvider =
-FutureProvider.family<List<ImageCapture>, String>((ref, pageId) async {
-  return ref.read(supabaseServiceProvider).getImageCaptures(pageId);
-});
-
-// ── Search ─────────────────────────────────────────────────────────────────
-
-final searchQueryProvider = StateProvider<String>((ref) => '');
-
-final searchResultsProvider = FutureProvider<List<NotePage>>((ref) async {
-  final query = ref.watch(searchQueryProvider);
-  if (query.trim().isEmpty) return [];
-  return ref.read(supabaseServiceProvider).searchPages(query);
-});
-
-// ── Recording State ────────────────────────────────────────────────────────
-
-class RecordingState {
-  final bool isRecording;
-  final bool isPaused;
-  final Duration duration;
-  final double amplitude;
-  final bool isProcessing;
-  final String? errorMessage;
-
-  const RecordingState({
-    this.isRecording = false,
-    this.isPaused = false,
-    this.duration = Duration.zero,
-    this.amplitude = 0.0,
-    this.isProcessing = false,
-    this.errorMessage,
-  });
-
-  RecordingState copyWith({
-    bool? isRecording,
-    bool? isPaused,
-    Duration? duration,
-    double? amplitude,
-    bool? isProcessing,
-    String? errorMessage,
-  }) =>
-      RecordingState(
-        isRecording: isRecording ?? this.isRecording,
-        isPaused: isPaused ?? this.isPaused,
-        duration: duration ?? this.duration,
-        amplitude: amplitude ?? this.amplitude,
-        isProcessing: isProcessing ?? this.isProcessing,
-        errorMessage: errorMessage,
-      );
-}
-
 // ── App Theme ──────────────────────────────────────────────────────────────
 
 enum AppThemeMode { system, light, dark }
 
 final appThemeModeProvider = StateProvider<AppThemeMode>((ref) => AppThemeMode.system);
+
+// ── Folders (Offline-first) ─────────────────────────────────────────────────
+//
+// Folders are read from local SQLite (instant, works offline) and synced to
+// Supabase in the background. See lib/repositories/folder_repository.dart.
+
+final folderRepositoryProvider =
+Provider<FolderRepository>((_) => FolderRepository());
+
+final connectivityServiceProvider = Provider<ConnectivityService>((_) {
+  final service = ConnectivityService.instance;
+  service.startListening();
+  return service;
+});
+
+final isOnlineProvider = StreamProvider<bool>((ref) {
+  return ref.watch(connectivityServiceProvider).onStatusChange;
+});
+
+/// Streams the current user's folders straight from local SQLite.
+/// Watching this provider also kicks off an initial sync plus a follow-up
+/// sync every time connectivity comes back.
+final foldersProvider = StreamProvider<List<Folder>>((ref) {
+  final user = ref.watch(currentUserProvider);
+  final repo = ref.watch(folderRepositoryProvider);
+
+  if (user == null) return Stream.value(const <Folder>[]);
+
+  repo.loadInitial(user.id);
+
+  ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
+    final cameOnline = next.value == true && previous?.value != true;
+    if (cameOnline) repo.syncAll(user.id);
+  });
+
+  return repo.watchFolders();
+});

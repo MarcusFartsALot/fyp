@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../data/folder_model.dart';
+import '../providers/providers.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
 import '../screens/auth/forgot_password_screen.dart';
@@ -9,6 +11,7 @@ import '../screens/auth/update_password_screen.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/home/home_shell.dart';
 import '../screens/settings/settings_screen.dart';
+import '../screens/folders/folder_detail_loader.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -55,6 +58,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const UpdatePasswordScreen(),
       ),
 
+      // Folder detail — pushed on top of the shell (gets its own back
+      // button) rather than living inside the bottom-nav shell, since it
+      // isn't a primary tab. The Folder object is handed through via
+      // `extra`; folder_detail_loader falls back to a lookup if it's null.
+      GoRoute(
+        path: '/folders/:folderId',
+        name: 'folder-detail',
+        builder: (context, state) {
+          final folderId = state.pathParameters['folderId']!;
+          final extraFolder = state.extra as Folder?;
+          return FolderDetailLoader(
+            folderId: folderId,
+            initialFolder: extraFolder,
+          );
+        },
+      ),
+
+      // Main shell with bottom nav
       ShellRoute(
         builder: (context, state, child) => HomeShell(child: child),
         routes: [

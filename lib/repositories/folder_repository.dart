@@ -1,0 +1,205 @@
+// lib/repositories/folder_repository.dart
+//
+// Offline-first CRUD + sync for `public.folders`.
+//
+// The local SQLite table is the single source of truth for the UI: every
+// read, create, edit, and delete goes through it first and is broadcast on
+// [watchFolders] immediately — the app works fully offline. Whenever there's
+// a network connection the repository also pushes pending changes up to
+// Supabase and pulls down anything changed remotely.
+//
+// Add to pubspec.yaml:
+//   uuid: ^4.4.0
+
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
+import '../data/folder_model.dart';
+import '../local/local_database.dart';
+import '../services/connectivity_service.dart';
+
+class FolderRepository {
+  static final FolderRepository _instance = FolderRepository._();
+  factory FolderRepository() => _instance;
+  FolderRepository._();
+
+  final LocalDatabase _local = LocalDatabase.instance;
+  final Uuid _uuid = const Uuid();
+  SupabaseClient get _remote => Supabase.instance.client;
+
+  final StreamController<List<Folder>> _controller =
+  StreamController<List<Folder>>.broadcast();
+
+  Stream<List<Folder>> watchFolders() => _controller.stream;
+
+  Future<void> _emit(String userId) async {
+    _controller.add(await _local.getFolders(userId));
+  }
+
+  /// Call once when the folder list first mounts: shows whatever is on disk
+  /// immediately, then kicks off a background sync. Safe to call repeatedly.
+  Future<void> loadInitial(String userId) async {
+    await _emit(userId);
+    unawaited(syncAll(userId));
+  }
+
+  // ── Create ──────────────────────────────────────────────────────────────
+
+  /// Folders are always created flat — there is no parent folder parameter
+  /// on purpose, matching the schema (`folders` has no `parent_id`).
+  Future<Folder> createFolder({
+    required String userId,
+    required String folderName,
+    String? icon,
+    String color = '#4F8EF7',
+  }) async {
+    final now = DateTime.now().toUtc();
+    final folder = Folder(
+      id: _uuid.v4(),
+      userId: userId,
+      folderName: folderName.trim(),
+      icon: icon,
+      color: color,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: FolderSyncStatus.pendingCreate,
+    );
+
+    await _local.upsertFolder(folder);
+    await _emit(userId);
+    unawaited(_pushFolder(folder, userId: userId));
+    return folder;
+  }
+
+  // ── Edit ────────────────────────────────────────────────────────────────
+
+  Future<void> editFolder(
+      Folder folder, {
+        String? folderName,
+        String? icon,
+        String? color,
+      }) async {
+    final updated = folder.copyWith(
+      folderName: folderName,
+      icon: icon,
+      color: color,
+      updatedAt: DateTime.now().toUtc(),
+      // A folder that hasn't reached the server yet stays "pendingCreate" —
+      // it only ever needs a single insert, never an insert then an update.
+      syncStatus: folder.syncStatus == FolderSyncStatus.pendingCreate
+          ? FolderSyncStatus.pendingCreate
+          : FolderSyncStatus.pendingUpdate,
+    );
+
+    await _local.upsertFolder(updated);
+    await _emit(folder.userId);
+    unawaited(_pushFolder(updated, userId: folder.userId));
+  }
+
+  // ── Delete ──────────────────────────────────────────────────────────────
+
+  Future<void> deleteFolder(Folder folder) async {
+    if (folder.syncStatus == FolderSyncStatus.pendingCreate) {
+      // Never existed on the server — just drop it locally, nothing to sync.
+      await _local.deleteFolderRow(folder.id);
+      await _emit(folder.userId);
+      return;
+    }
+
+    final now = DateTime.now().toUtc();
+    final deleted = folder.copyWith(
+      deletedAt: now,
+      updatedAt: now,
+      syncStatus: FolderSyncStatus.pendingDelete,
+    );
+    await _local.upsertFolder(deleted);
+    await _emit(folder.userId);
+    unawaited(_pushFolder(deleted, userId: folder.userId));
+  }
+
+  // ── Sync ────────────────────────────────────────────────────────────────
+
+  /// Pushes every pending local change, then pulls remote changes down.
+  /// Safe to call repeatedly — on app start, on reconnect, or pull-to-refresh.
+  Future<void> syncAll(String userId) async {
+    if (!await ConnectivityService.instance.checkNow()) return;
+
+    final pending = await _local.getPendingFolders(userId);
+    for (final folder in pending) {
+      await _pushFolder(folder, userId: userId, silent: true);
+    }
+    await _pullRemote(userId);
+    await _emit(userId);
+  }
+
+  Future<void> _pushFolder(
+      Folder folder, {
+        required String userId,
+        bool silent = false,
+      }) async {
+    if (!ConnectivityService.instance.isOnlineNow &&
+        !await ConnectivityService.instance.checkNow()) {
+      return; // stays pending locally; picked up by the next syncAll()
+    }
+
+    try {
+      switch (folder.syncStatus) {
+        case FolderSyncStatus.pendingCreate:
+          await _remote.from('folders').upsert(folder.toSupabaseInsertMap());
+          break;
+        case FolderSyncStatus.pendingUpdate:
+          await _remote
+              .from('folders')
+              .update(folder.toSupabaseUpdateMap())
+              .eq('id', folder.id);
+          break;
+        case FolderSyncStatus.pendingDelete:
+          await _remote.from('folders').update({
+            'deleted_at': folder.deletedAt!.toIso8601String(),
+          }).eq('id', folder.id);
+          break;
+        case FolderSyncStatus.synced:
+          return;
+      }
+
+      if (folder.syncStatus == FolderSyncStatus.pendingDelete) {
+        await _local.deleteFolderRow(folder.id);
+      } else {
+        await _local.upsertFolder(
+          folder.copyWith(syncStatus: FolderSyncStatus.synced),
+        );
+      }
+      if (!silent) await _emit(userId);
+    } catch (e) {
+      debugPrint('[FolderRepository] push failed for ${folder.id}: $e');
+      // Left as pending in local storage — retried on the next syncAll().
+    }
+  }
+
+  Future<void> _pullRemote(String userId) async {
+    final rows =
+    await _remote.from('folders').select().eq('user_id', userId)
+    as List<dynamic>;
+
+    for (final row in rows) {
+      final remote = Folder.fromSupabaseMap(row as Map<String, dynamic>);
+      final local = await _local.getFolderById(remote.id);
+
+      if (local == null) {
+        if (remote.deletedAt == null) await _local.upsertFolder(remote);
+        continue;
+      }
+
+      // A local edit/create/delete still waiting to upload always wins —
+      // it will overwrite the server on the next push, so don't clobber it.
+      if (local.syncStatus != FolderSyncStatus.synced) continue;
+
+      if (remote.deletedAt != null) {
+        await _local.deleteFolderRow(remote.id);
+      } else if (remote.updatedAt.isAfter(local.updatedAt)) {
+        await _local.upsertFolder(remote);
+      }
+    }
+  }
+}
