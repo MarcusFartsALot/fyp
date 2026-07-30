@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/folder_model.dart';
+import '../data/page_model.dart';
 import '../providers/providers.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
@@ -12,6 +13,7 @@ import '../screens/home/home_screen.dart';
 import '../screens/home/home_shell.dart';
 import '../screens/settings/settings_screen.dart';
 import '../screens/folders/folder_detail_loader.dart';
+import '../screens/pages/page_detail_loader.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -71,6 +73,48 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return FolderDetailLoader(
             folderId: folderId,
             initialFolder: extraFolder,
+          );
+        },
+      ),
+
+      // Page detail (inside a folder) — same `extra`-first pattern as
+      // folder detail. Nested under /folders/:folderId for a readable URL,
+      // though page_detail_loader resolves the page purely by pageId.
+      GoRoute(
+        path: '/folders/:folderId/pages/:pageId',
+        name: 'page-detail',
+        builder: (context, state) {
+          final pageId = state.pathParameters['pageId']!;
+          final extraPage = state.extra as NotePage?;
+          return PageDetailLoader(
+            pageId: pageId,
+            initialPage: extraPage,
+          );
+        },
+      ),
+
+      GoRoute(
+        path: '/pages/:pageId',
+        name: 'home-page-detail',
+        builder: (context, state) {
+          final pageId = state.pathParameters['pageId']!;
+          final extraPage = state.extra as NotePage?;
+          return PageDetailLoader(
+            pageId: pageId,
+            initialPage: extraPage,
+          );
+        },
+      ),
+
+      GoRoute(
+        path: '/pages/:pageId',
+        name: 'home-page-detail',
+        builder: (context, state) {
+          final pageId = state.pathParameters['pageId']!;
+          final extraPage = state.extra as NotePage?;
+          return PageDetailLoader(
+            pageId: pageId,
+            initialPage: extraPage,
           );
         },
       ),

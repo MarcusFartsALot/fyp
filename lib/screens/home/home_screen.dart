@@ -6,13 +6,17 @@
 // FolderScreen — the "inside the folder" view where pages get created.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../data/folder_model.dart';
+import '../../data/page_model.dart';
 import '../../providers/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/create_new_sheet.dart';
 import '../../widgets/folders/folder_card.dart';
+import '../../widgets/pages/page_card.dart';
+import '../debug/local_db_debug_screen.dart';
 import '../folders/widgets/create_edit_folder_sheet.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -63,10 +67,16 @@ class HomeScreen extends ConsumerWidget {
 
     if (selected == 'folder') {
       await _createFolder(context, ref);
-    } else {
+    } else if (!context.mounted) {
       // Quicknote / Notebook / Text Doc creation is the next piece of work —
       // these page types get created *inside* a folder (see FolderScreen).
       _showComingSoon(context, selected);
+    } else {
+      final page = await ref.read(pageRepositoryProvider).createPage(
+        userId: userId,
+        pageType: selected,
+      );
+      if (context.mounted) _openHomePage(context, page);
     }
   }
 
@@ -161,10 +171,71 @@ class HomeScreen extends ConsumerWidget {
     context.push('/folders/${folder.id}', extra: folder);
   }
 
+  void _openHomePage(BuildContext context, NotePage page) {
+    context.push('/pages/${page.id}', extra: page);
+  }
+
+  Future<void> _renamePage(
+      BuildContext context, WidgetRef ref, NotePage page) async {
+    final controller = TextEditingController(text: page.pageTitle ?? '');
+    final title = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Rename page'),
+        content: TextField(controller: controller, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (title != null) {
+      await ref.read(pageRepositoryProvider).editPage(page, pageTitle: title);
+    }
+  }
+
+  Future<void> _confirmDeletePage(
+      BuildContext context, WidgetRef ref, NotePage page) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete page?'),
+        content: Text('"${page.displayTitle}" will be removed.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete', style: TextStyle(color: AppColors.error)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await ref.read(pageRepositoryProvider).deletePage(page);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final foldersAsync = ref.watch(foldersProvider);
+    final homePagesAsync = ref.watch(homePagesProvider);
     final isOnline = ref.watch(isOnlineProvider).value ?? true;
+
+    // Surfaces sync failures (RLS rejections, FK violations, etc.) directly
+    // on screen instead of only in debug logs — this is an event stream, so
+    // `ref.listen` (fires once per error) not `ref.watch` (would rebuild).
+    ref.listen<AsyncValue<String>>(syncErrorProvider, (previous, next) {
+      final message = next.valueOrNull;
+      if (message == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: AppColors.error,
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -178,6 +249,14 @@ class HomeScreen extends ConsumerWidget {
               color: isOnline ? AppColors.success : AppColors.textSecondary,
             ),
           ),
+          if (kDebugMode)
+            IconButton(
+              icon: const Icon(Icons.storage_outlined),
+              tooltip: 'Inspect local DB (debug)',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const LocalDbDebugScreen()),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             tooltip: 'Settings',
@@ -190,36 +269,58 @@ class HomeScreen extends ConsumerWidget {
         icon: const Icon(Icons.add),
         label: const Text('Create New'),
       ),
-      body: foldersAsync.when(
-        data: (folders) {
-          if (folders.isEmpty) {
-            return _EmptyHome(onCreate: () => _showCreateMenu(context, ref));
-          }
-          return RefreshIndicator(
-            onRefresh: () => ref.read(folderRepositoryProvider).syncAll(userId),
-            child: GridView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 14,
-                crossAxisSpacing: 14,
-                childAspectRatio: 1.05,
+      body: homePagesAsync.when(
+        data: (homePages) => foldersAsync.when(
+          data: (folders) {
+            if (folders.isEmpty && homePages.isEmpty) {
+              return _EmptyHome(onCreate: () => _showCreateMenu(context, ref));
+            }
+            return RefreshIndicator(
+              onRefresh: () => ref.read(folderRepositoryProvider).syncAll(userId),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                children: [
+                  if (folders.isNotEmpty) GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2, mainAxisSpacing: 14, crossAxisSpacing: 14,
+                      childAspectRatio: 1.05,
+                    ),
+                    itemCount: folders.length,
+                    itemBuilder: (context, i) {
+                      final folder = folders[i];
+                      return FolderCard(
+                        folder: folder,
+                        onTap: () => _openFolder(context, folder),
+                        onEdit: () => _editFolder(context, ref, folder),
+                        onDelete: () => _confirmDeleteFolder(context, ref, folder),
+                      );
+                    },
+                  ),
+                  if (homePages.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    Text('My notes', style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 12),
+                    ...homePages.map((page) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: PageCard(
+                        page: page,
+                        onTap: () => _openHomePage(context, page),
+                        onRename: () => _renamePage(context, ref, page),
+                        onDelete: () => _confirmDeletePage(context, ref, page),
+                      ),
+                    )),
+                  ],
+                ],
               ),
-              itemCount: folders.length,
-              itemBuilder: (context, i) {
-                final folder = folders[i];
-                return FolderCard(
-                  folder: folder,
-                  onTap: () => _openFolder(context, folder),
-                  onEdit: () => _editFolder(context, ref, folder),
-                  onDelete: () => _confirmDeleteFolder(context, ref, folder),
-                );
-              },
-            ),
-          );
-        },
+            );
+          },
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(child: Text('Could not load folders: $e')),
+        ),
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Could not load folders: $e')),
+        error: (e, _) => Center(child: Text('Could not load notes: $e')),
       ),
     );
   }

@@ -1,9 +1,9 @@
 // lib/screens/folders/folder_screen.dart
 //
-// The "inside the folder" view. This is where pages (quicknotes,
-// notebooks, text docs) that belong to this folder get created and listed
-// — folder_id on those pages will point back to `folder.id`. There is no
-// "Folder" option in this screen's create menu: folders can't be nested.
+// The "inside the folder" view. Pages (quicknotes, text docs — notebook
+// still pending) get created and listed here, each tagged with
+// folder_id = folder.id. There is no "Folder" option in the create menu:
+// folders can't be nested.
 //
 // Editing/deleting the folder itself is also available here (via the "..."
 // menu) as a convenience, in addition to the same actions on the Home grid.
@@ -12,9 +12,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../data/folder_model.dart';
+import '../../data/page_model.dart';
 import '../../providers/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/create_new_sheet.dart';
+import '../../widgets/pages/page_card.dart';
 import 'widgets/create_edit_folder_sheet.dart';
 
 class FolderScreen extends ConsumerWidget {
@@ -24,26 +26,30 @@ class FolderScreen extends ConsumerWidget {
 
   static const List<CreateOption> _pageTypeOptions = [
     CreateOption(
-      value: 'quicknote',
+      value: PageType.quicknote,
       icon: Icons.bolt_outlined,
       label: 'Quicknote',
       description: 'Capture a fast voice or text note',
     ),
     CreateOption(
-      value: 'notebook',
+      value: PageType.notebook,
       icon: Icons.menu_book_outlined,
       label: 'Notebook',
       description: 'Start a structured notebook page',
     ),
     CreateOption(
-      value: 'textdoc',
+      value: PageType.textdoc,
       icon: Icons.description_outlined,
       label: 'Text Doc',
       description: 'Write a plain text document',
     ),
   ];
 
-  Future<void> _showCreatePageMenu(BuildContext context) async {
+  Future<void> _showCreatePageMenu(
+      BuildContext context,
+      WidgetRef ref,
+      String userId,
+      ) async {
     final selected = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -57,12 +63,86 @@ class FolderScreen extends ConsumerWidget {
     );
     if (selected == null || !context.mounted) return;
 
-    // TODO: page creation (quicknote/notebook/textdoc) hooks in here next,
-    // inserting with folder_id = folder.id through the same offline-first
-    // pattern as FolderRepository.
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Page creation is coming soon.')),
+    if (selected == PageType.notebook && !context.mounted) {
+      // Notebook pages aren't built yet — quicknote/textdoc first.
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Notebook pages are coming soon.')),
+      );
+      return;
+    }
+
+    final page = await ref.read(pageRepositoryProvider).createPage(
+      userId: userId,
+      folderId: folder.id,
+      pageType: selected,
     );
+
+    if (!context.mounted) return;
+    _openPage(context, page);
+  }
+
+  void _openPage(BuildContext context, NotePage page) {
+    context.push('/folders/${folder.id}/pages/${page.id}', extra: page);
+  }
+
+  Future<void> _renamePage(
+      BuildContext context,
+      WidgetRef ref,
+      NotePage page,
+      ) async {
+    final ctrl = TextEditingController(text: page.pageTitle ?? '');
+    final newTitle = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rename page'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Page title'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (newTitle == null) return;
+    await ref.read(pageRepositoryProvider).editPage(page, pageTitle: newTitle);
+  }
+
+  Future<void> _confirmDeletePage(
+      BuildContext context,
+      WidgetRef ref,
+      NotePage page,
+      ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete page?'),
+        content: Text(
+          '"${page.displayTitle}" will be removed. This can\'t be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: AppColors.error)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref.read(pageRepositoryProvider).deletePage(page);
+    }
   }
 
   Future<void> _editFolder(BuildContext context, WidgetRef ref) async {
@@ -84,7 +164,7 @@ class FolderScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
+  Future<void> _confirmDeleteFolder(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -113,7 +193,22 @@ class FolderScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
     final color = folder.displayColor;
+
+    if (user == null) return const SizedBox.shrink();
+    final userId = user.id;
+
+    final pagesAsync = ref.watch(pagesForFolderProvider(folder.id));
+
+    // Same pattern as Home: surface page sync failures as SnackBars.
+    ref.listen<AsyncValue<String>>(pageSyncErrorProvider, (previous, next) {
+      final message = next.valueOrNull;
+      if (message == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: AppColors.error),
+      );
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -122,7 +217,7 @@ class FolderScreen extends ConsumerWidget {
           PopupMenuButton<String>(
             onSelected: (value) {
               if (value == 'edit') _editFolder(context, ref);
-              if (value == 'delete') _confirmDelete(context, ref);
+              if (value == 'delete') _confirmDeleteFolder(context, ref);
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'edit', child: Text('Edit Folder')),
@@ -132,40 +227,91 @@ class FolderScreen extends ConsumerWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showCreatePageMenu(context),
+        onPressed: () => _showCreatePageMenu(context, ref, userId),
         icon: const Icon(Icons.add),
         label: const Text('New Page'),
       ),
-      // TODO: replace with a list/grid of this folder's pages
-      // (ref.watch a pagesForFolderProvider(folder.id) once pages exist).
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.15),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(folder.displayIcon, color: color, size: 32),
+      body: pagesAsync.when(
+        data: (pages) {
+          if (pages.isEmpty) {
+            return _EmptyFolder(
+              color: color,
+              icon: folder.displayIcon,
+              onCreate: () => _showCreatePageMenu(context, ref, userId),
+            );
+          }
+          return RefreshIndicator(
+            onRefresh: () => ref.read(pageRepositoryProvider).syncAll(userId),
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+              itemCount: pages.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, i) {
+                final page = pages[i];
+                return PageCard(
+                  page: page,
+                  onTap: () => _openPage(context, page),
+                  onRename: () => _renamePage(context, ref, page),
+                  onDelete: () => _confirmDeletePage(context, ref, page),
+                );
+              },
+            ),
+          );
+        },
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Could not load pages: $e')),
+      ),
+    );
+  }
+}
+
+class _EmptyFolder extends StatelessWidget {
+  final Color color;
+  final IconData icon;
+  final VoidCallback onCreate;
+
+  const _EmptyFolder({
+    required this.color,
+    required this.icon,
+    required this.onCreate,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.15),
+                shape: BoxShape.circle,
               ),
-              const SizedBox(height: 20),
-              Text('This folder is empty', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 8),
-              Text(
-                'Add a quicknote, notebook, or text doc to get started.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(color: AppColors.textSecondary),
-              ),
-            ],
-          ),
+              child: Icon(icon, color: color, size: 32),
+            ),
+            const SizedBox(height: 20),
+            Text('This folder is empty',
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text(
+              'Add a quicknote or text doc to get started.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: onCreate,
+              icon: const Icon(Icons.add),
+              label: const Text('New Page'),
+            ),
+          ],
         ),
       ),
     );

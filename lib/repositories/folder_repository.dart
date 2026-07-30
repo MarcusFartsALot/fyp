@@ -31,7 +31,14 @@ class FolderRepository {
   final StreamController<List<Folder>> _controller =
   StreamController<List<Folder>>.broadcast();
 
+  /// Emits a human-readable message whenever a push to Supabase fails, so
+  /// the UI can show it directly instead of it only existing in debug logs.
+  final StreamController<String> _errorController =
+  StreamController<String>.broadcast();
+
   Stream<List<Folder>> watchFolders() => _controller.stream;
+
+  Stream<String> get syncErrors => _errorController.stream;
 
   Future<void> _emit(String userId) async {
     _controller.add(await _local.getFolders(userId));
@@ -171,8 +178,19 @@ class FolderRepository {
         );
       }
       if (!silent) await _emit(userId);
+    } on PostgrestException catch (e) {
+      // Supabase's structured error — this is almost always the useful one.
+      // code 42501 / "row-level security policy" -> missing RLS policy.
+      // code 23503 -> foreign key violation (e.g. no matching profiles row).
+      final message =
+          'Sync failed (${e.code}): ${e.message}${e.hint != null ? ' — ${e.hint}' : ''}';
+      debugPrint('[FolderRepository] $message');
+      _errorController.add(message);
+      // Left as pending in local storage — retried on the next syncAll().
     } catch (e) {
-      debugPrint('[FolderRepository] push failed for ${folder.id}: $e');
+      final message = 'Sync failed: $e';
+      debugPrint('[FolderRepository] $message');
+      _errorController.add(message);
       // Left as pending in local storage — retried on the next syncAll().
     }
   }
