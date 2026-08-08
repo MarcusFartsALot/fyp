@@ -20,6 +20,8 @@ class AnnotationType {
   static const highlight = 'highlight';
   static const comment = 'comment';
   static const bookmark = 'bookmark';
+
+  static const values = {highlight, comment, bookmark};
 }
 
 const String kDefaultHighlightColor = '#FFEB3B';
@@ -36,6 +38,7 @@ class Annotation {
   /// draft content_text. Null for whole-page annotations (comment/bookmark).
   final Map<String, dynamic>? targetRange;
   final String colorHex;
+  final DateTime? deletedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
   final SyncStatus syncStatus;
@@ -49,6 +52,7 @@ class Annotation {
     this.content,
     this.targetRange,
     this.colorHex = kDefaultHighlightColor,
+    this.deletedAt,
     required this.createdAt,
     required this.updatedAt,
     this.syncStatus = SyncStatus.synced,
@@ -66,7 +70,9 @@ class Annotation {
       userId: map['user_id'] as String,
       annotationType: map['annotation_type'] as String,
       content: map['content'] as String?,
-      targetRange: map['target_range'] as Map<String, dynamic>?,
+      targetRange: map['target_range'] == null
+          ? null
+          : Map<String, dynamic>.from(map['target_range'] as Map),
       colorHex: map['color_hex'] as String? ?? kDefaultHighlightColor,
       createdAt: DateTime.parse(map['created_at'] as String).toUtc(),
       updatedAt: DateTime.parse(map['updated_at'] as String).toUtc(),
@@ -75,24 +81,24 @@ class Annotation {
   }
 
   Map<String, dynamic> toSupabaseInsertMap() => {
-    'id': id,
-    'page_id': pageId,
-    'structured_note_id': structuredNoteId,
-    'user_id': userId,
-    'annotation_type': annotationType,
-    'content': content,
-    'target_range': targetRange,
-    'color_hex': colorHex,
-    'created_at': createdAt.toIso8601String(),
-    'updated_at': updatedAt.toIso8601String(),
-  };
+        'id': id,
+        'page_id': pageId,
+        'structured_note_id': structuredNoteId,
+        'user_id': userId,
+        'annotation_type': annotationType,
+        'content': content,
+        'target_range': targetRange,
+        'color_hex': colorHex,
+        'created_at': createdAt.toIso8601String(),
+        'updated_at': updatedAt.toIso8601String(),
+      };
 
   Map<String, dynamic> toSupabaseUpdateMap() => {
-    'content': content,
-    'target_range': targetRange,
-    'color_hex': colorHex,
-    'updated_at': updatedAt.toIso8601String(),
-  };
+        'content': content,
+        'target_range': targetRange,
+        'color_hex': colorHex,
+        'updated_at': updatedAt.toIso8601String(),
+      };
 
   // ── Local SQLite (`annotations` table) ─────────────────────────────────
 
@@ -108,6 +114,9 @@ class Annotation {
           ? jsonDecode(map['target_range'] as String) as Map<String, dynamic>
           : null,
       colorHex: map['color_hex'] as String? ?? kDefaultHighlightColor,
+      deletedAt: map['deleted_at'] != null
+          ? DateTime.parse(map['deleted_at'] as String)
+          : null,
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
       syncStatus: SyncStatusX.fromString(map['sync_status'] as String?),
@@ -115,23 +124,25 @@ class Annotation {
   }
 
   Map<String, dynamic> toLocalMap() => {
-    'id': id,
-    'page_id': pageId,
-    'structured_note_id': structuredNoteId,
-    'user_id': userId,
-    'annotation_type': annotationType,
-    'content': content,
-    'target_range': targetRange != null ? jsonEncode(targetRange) : null,
-    'color_hex': colorHex,
-    'created_at': createdAt.toIso8601String(),
-    'updated_at': updatedAt.toIso8601String(),
-    'sync_status': syncStatus.value,
-  };
+        'id': id,
+        'page_id': pageId,
+        'structured_note_id': structuredNoteId,
+        'user_id': userId,
+        'annotation_type': annotationType,
+        'content': content,
+        'target_range': targetRange != null ? jsonEncode(targetRange) : null,
+        'color_hex': colorHex,
+        'deleted_at': deletedAt?.toIso8601String(),
+        'created_at': createdAt.toIso8601String(),
+        'updated_at': updatedAt.toIso8601String(),
+        'sync_status': syncStatus.value,
+      };
 
   Annotation copyWith({
     String? content,
     Map<String, dynamic>? targetRange,
     String? colorHex,
+    DateTime? deletedAt,
     DateTime? updatedAt,
     SyncStatus? syncStatus,
   }) {
@@ -144,6 +155,7 @@ class Annotation {
       content: content ?? this.content,
       targetRange: targetRange ?? this.targetRange,
       colorHex: colorHex ?? this.colorHex,
+      deletedAt: deletedAt ?? this.deletedAt,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       syncStatus: syncStatus ?? this.syncStatus,

@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import '../../data/page_model.dart';
 import '../../local/local_database.dart';
+import '../notebook/notebook_editor_screen.dart';
 import 'page_editor_screen.dart';
 
 class PageDetailLoader extends StatelessWidget {
@@ -24,7 +25,7 @@ class PageDetailLoader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (initialPage != null) {
-      return PageEditorScreen(page: initialPage!);
+      return _editorFor(initialPage!);
     }
 
     return FutureBuilder<NotePage?>(
@@ -41,8 +42,12 @@ class PageDetailLoader extends StatelessWidget {
             body: Center(child: Text('Page not found')),
           );
         }
-        return PageEditorScreen(page: page);
+        return _editorFor(page);
       },
     );
   }
+
+  Widget _editorFor(NotePage page) => page.pageType == PageType.notebook
+      ? NotebookEditorScreen(page: page)
+      : PageEditorScreen(page: page);
 }

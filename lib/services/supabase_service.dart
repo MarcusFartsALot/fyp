@@ -1,8 +1,6 @@
-import 'dart:io';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../data/models.dart';
-import '../config/app_config.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 enum GoogleSignInStatus { newUser, existingUser, cancelled }

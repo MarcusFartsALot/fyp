@@ -106,19 +106,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
 
-      GoRoute(
-        path: '/pages/:pageId',
-        name: 'home-page-detail',
-        builder: (context, state) {
-          final pageId = state.pathParameters['pageId']!;
-          final extraPage = state.extra as NotePage?;
-          return PageDetailLoader(
-            pageId: pageId,
-            initialPage: extraPage,
-          );
-        },
-      ),
-
       // Main shell with bottom nav
       ShellRoute(
         builder: (context, state, child) => HomeShell(child: child),

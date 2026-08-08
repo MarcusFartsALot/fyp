@@ -9,11 +9,17 @@
 //   path: ^1.9.0
 //   path_provider: ^2.1.0
 
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import '../data/folder_model.dart';
+import '../data/notebook_model.dart';
+import '../data/notebook_page_model.dart';
 import '../data/page_model.dart';
+import '../data/quicknote_model.dart';
+import '../data/text_document_model.dart';
 import '../data/annotation_model.dart';
 import '../data/sync_status.dart';
 
@@ -22,8 +28,10 @@ class LocalDatabase {
   static final LocalDatabase instance = LocalDatabase._();
 
   static const _dbName = 'jm_notes_local.db';
-  // v1: folders only. v2: added pages, page_drafts, annotations.
-  static const _dbVersion = 2;
+  // v1: folders. v2: pages/page_drafts/annotations.
+  // v3: page_drafts split into text_documents and quicknotes.
+  // v4: notebooks and notebook_pages.
+  static const _dbVersion = 4;
 
   Database? _db;
 
@@ -42,10 +50,16 @@ class LocalDatabase {
       onCreate: (db, version) async {
         await _createFoldersTable(db);
         await _createPagesTables(db);
+        await _createNotebookTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createPagesTables(db);
+        } else if (oldVersion < 3) {
+          await _migrateV2ToV3(db);
+        }
+        if (oldVersion < 4) {
+          await _createNotebookTables(db);
         }
       },
     );
@@ -77,30 +91,41 @@ class LocalDatabase {
         folder_id TEXT,
         user_id TEXT NOT NULL,
         page_type TEXT NOT NULL,
-        page_number INTEGER,
         page_title TEXT,
         language TEXT NOT NULL DEFAULT 'en',
-        cover_type TEXT,
         color TEXT,
-        size TEXT,
-        default_paper_style TEXT,
-        paper_template TEXT NOT NULL DEFAULT 'blank',
         deleted_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
+        is_bookmarked INTEGER NOT NULL DEFAULT 0,
         sync_status TEXT NOT NULL DEFAULT 'pendingCreate'
       )
     ''');
     await db.execute('CREATE INDEX idx_pages_folder_id ON pages (folder_id)');
     await db.execute('CREATE INDEX idx_pages_user_id ON pages (user_id)');
 
-    // No user_id column here — matches the real page_drafts schema exactly.
-    // Ownership for sync/RLS purposes is resolved via the parent pages row.
+    // Subtype ownership is resolved through the parent pages row, matching
+    // the Supabase one-to-one tables which use page_id as their primary key.
     await db.execute('''
-      CREATE TABLE page_drafts (
+      CREATE TABLE text_documents (
+        page_id TEXT PRIMARY KEY,
+        content_delta TEXT NOT NULL DEFAULT '[{"insert":"\\n"}]',
+        plain_text TEXT NOT NULL DEFAULT '',
+        revision INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'pendingCreate'
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE quicknotes (
         page_id TEXT PRIMARY KEY,
         content_text TEXT NOT NULL DEFAULT '',
-        drawing_data TEXT NOT NULL DEFAULT '[]',
+        background_color TEXT,
+        is_pinned INTEGER NOT NULL DEFAULT 0,
+        revision INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         sync_status TEXT NOT NULL DEFAULT 'pendingCreate'
       )
@@ -127,6 +152,153 @@ class LocalDatabase {
     ''');
     await db.execute(
       'CREATE INDEX idx_annotations_page_id ON annotations (page_id)',
+    );
+  }
+
+  Future<void> _migrateV2ToV3(Database db) async {
+    await db.execute(
+      'ALTER TABLE pages ADD COLUMN is_bookmarked INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute('''
+      CREATE TABLE text_documents (
+        page_id TEXT PRIMARY KEY,
+        content_delta TEXT NOT NULL DEFAULT '[{"insert":"\\n"}]',
+        plain_text TEXT NOT NULL DEFAULT '',
+        revision INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'pendingCreate'
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE quicknotes (
+        page_id TEXT PRIMARY KEY,
+        content_text TEXT NOT NULL DEFAULT '',
+        background_color TEXT,
+        is_pinned INTEGER NOT NULL DEFAULT 0,
+        revision INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'pendingCreate'
+      )
+    ''');
+
+    final drafts = await db.rawQuery('''
+      SELECT pd.*, p.page_type, p.created_at
+      FROM page_drafts pd
+      INNER JOIN pages p ON p.id = pd.page_id
+    ''');
+    for (final row in drafts) {
+      final pageId = row['page_id'] as String;
+      final content = row['content_text'] as String? ?? '';
+      final createdAt = row['created_at'] as String;
+      final updatedAt = row['updated_at'] as String;
+      final syncStatus = row['sync_status'] as String? ?? 'pendingCreate';
+
+      if (row['page_type'] == PageType.quicknote) {
+        await db.insert('quicknotes', {
+          'page_id': pageId,
+          'content_text': content,
+          'created_at': createdAt,
+          'updated_at': updatedAt,
+          'sync_status': syncStatus,
+        });
+        continue;
+      }
+      if (row['page_type'] != PageType.textdoc) continue;
+
+      final delta = _legacyDelta(content);
+      await db.insert('text_documents', {
+        'page_id': pageId,
+        'content_delta': jsonEncode(delta),
+        'plain_text': _plainTextFromDelta(delta),
+        'created_at': createdAt,
+        'updated_at': updatedAt,
+        'sync_status': syncStatus,
+      });
+    }
+  }
+
+  List<dynamic> _legacyDelta(String content) {
+    try {
+      final decoded = jsonDecode(content);
+      if (decoded is List) return List<dynamic>.from(decoded);
+    } catch (_) {
+      // Legacy plain text is wrapped as a valid Quill delta below.
+    }
+    return <dynamic>[
+      <String, dynamic>{
+        'insert': content.endsWith('\n') ? content : '$content\n'
+      },
+    ];
+  }
+
+  String _plainTextFromDelta(List<dynamic> delta) {
+    final buffer = StringBuffer();
+    for (final raw in delta) {
+      if (raw is Map && raw['insert'] is String) {
+        buffer.write(raw['insert'] as String);
+      }
+    }
+    return buffer.toString();
+  }
+
+  Future<void> _createNotebookTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE notebooks (
+        page_id TEXT PRIMARY KEY,
+        cover_type TEXT,
+        size TEXT,
+        default_paper_template TEXT NOT NULL DEFAULT 'blank',
+        orientation TEXT NOT NULL DEFAULT 'portrait',
+        imported_pdf_path TEXT,
+        imported_pdf_page_count INTEGER,
+        local_pdf_path TEXT,
+        order_sync_pending INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'pendingCreate',
+        CHECK (orientation IN ('portrait', 'landscape')),
+        CHECK (default_paper_template IN (
+          'blank', 'dotted', 'squared', 'ruled_narrow', 'ruled_wide'
+        )),
+        CHECK (
+          imported_pdf_page_count IS NULL OR imported_pdf_page_count >= 1
+        )
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE notebook_pages (
+        id TEXT PRIMARY KEY,
+        notebook_id TEXT NOT NULL,
+        page_number INTEGER NOT NULL,
+        background_type TEXT NOT NULL DEFAULT 'paper',
+        paper_template TEXT,
+        pdf_page_number INTEGER,
+        canvas_width REAL NOT NULL DEFAULT 1.0,
+        canvas_height REAL NOT NULL DEFAULT 1.0,
+        elements TEXT NOT NULL DEFAULT '[]',
+        revision INTEGER NOT NULL DEFAULT 1,
+        deleted_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'pendingCreate',
+        UNIQUE (notebook_id, page_number),
+        CHECK (page_number >= 1),
+        CHECK (background_type IN ('paper', 'pdf')),
+        CHECK (
+          (background_type = 'paper' AND pdf_page_number IS NULL)
+          OR
+          (background_type = 'pdf' AND pdf_page_number IS NOT NULL)
+        ),
+        CHECK (canvas_width > 0),
+        CHECK (canvas_height > 0),
+        CHECK (revision >= 1)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_notebook_pages_notebook_id '
+      'ON notebook_pages (notebook_id)',
     );
   }
 
@@ -250,49 +422,200 @@ class LocalDatabase {
   Future<NotePage?> getPageById(String id) async {
     final db = await _database;
     final rows =
-    await db.query('pages', where: 'id = ?', whereArgs: [id], limit: 1);
+        await db.query('pages', where: 'id = ?', whereArgs: [id], limit: 1);
     if (rows.isEmpty) return null;
     return NotePage.fromLocalMap(rows.first);
   }
 
   // ── NotePage Drafts ───────────────────────────────────────────────────────
 
-  Future<void> upsertPageDraft(PageDraft draft) async {
+  Future<void> upsertTextDocument(TextDocument document) async {
     final db = await _database;
     await db.insert(
-      'page_drafts',
-      draft.toLocalMap(),
+      'text_documents',
+      document.toLocalMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 
-  Future<void> deletePageDraftRow(String pageId) async {
-    final db = await _database;
-    await db.delete('page_drafts', where: 'page_id = ?', whereArgs: [pageId]);
-  }
-
-  Future<PageDraft?> getPageDraft(String pageId) async {
+  Future<TextDocument?> getTextDocument(String pageId) async {
     final db = await _database;
     final rows = await db.query(
-      'page_drafts',
+      'text_documents',
       where: 'page_id = ?',
       whereArgs: [pageId],
       limit: 1,
     );
-    if (rows.isEmpty) return null;
-    return PageDraft.fromLocalMap(rows.first);
+    return rows.isEmpty ? null : TextDocument.fromLocalMap(rows.first);
   }
 
-  /// page_drafts has no user_id column of its own, so pending drafts for a
-  /// user are found by joining through the owning pages row.
-  Future<List<PageDraft>> getPendingPageDrafts(String userId) async {
+  Future<List<TextDocument>> getPendingTextDocuments(String userId) async {
     final db = await _database;
     final rows = await db.rawQuery('''
-      SELECT pd.* FROM page_drafts pd
-      INNER JOIN pages p ON p.id = pd.page_id
-      WHERE p.user_id = ? AND pd.sync_status != ?
+      SELECT td.* FROM text_documents td
+      INNER JOIN pages p ON p.id = td.page_id
+      WHERE p.user_id = ? AND td.sync_status != ?
     ''', [userId, SyncStatus.synced.value]);
-    return rows.map(PageDraft.fromLocalMap).toList();
+    return rows.map(TextDocument.fromLocalMap).toList();
+  }
+
+  Future<void> upsertQuickNote(QuickNote quickNote) async {
+    final db = await _database;
+    await db.insert(
+      'quicknotes',
+      quickNote.toLocalMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<QuickNote?> getQuickNote(String pageId) async {
+    final db = await _database;
+    final rows = await db.query(
+      'quicknotes',
+      where: 'page_id = ?',
+      whereArgs: [pageId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : QuickNote.fromLocalMap(rows.first);
+  }
+
+  Future<List<QuickNote>> getPendingQuickNotes(String userId) async {
+    final db = await _database;
+    final rows = await db.rawQuery('''
+      SELECT q.* FROM quicknotes q
+      INNER JOIN pages p ON p.id = q.page_id
+      WHERE p.user_id = ? AND q.sync_status != ?
+    ''', [userId, SyncStatus.synced.value]);
+    return rows.map(QuickNote.fromLocalMap).toList();
+  }
+
+  // ── Notebooks ─────────────────────────────────────────────────────────
+
+  Future<void> upsertNotebook(Notebook notebook) async {
+    final db = await _database;
+    await db.insert(
+      'notebooks',
+      notebook.toLocalMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<Notebook?> getNotebook(String pageId) async {
+    final db = await _database;
+    final rows = await db.query(
+      'notebooks',
+      where: 'page_id = ?',
+      whereArgs: [pageId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : Notebook.fromLocalMap(rows.first);
+  }
+
+  Future<List<Notebook>> getPendingNotebooks(String userId) async {
+    final db = await _database;
+    final rows = await db.rawQuery('''
+      SELECT n.* FROM notebooks n
+      INNER JOIN pages p ON p.id = n.page_id
+      WHERE p.user_id = ? AND n.sync_status != ?
+    ''', [userId, SyncStatus.synced.value]);
+    return rows.map(Notebook.fromLocalMap).toList();
+  }
+
+  Future<void> upsertNotebookPage(NotebookPage page) async {
+    final db = await _database;
+    await db.insert(
+      'notebook_pages',
+      page.toLocalMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<NotebookPage?> getNotebookPage(String id) async {
+    final db = await _database;
+    final rows = await db.query(
+      'notebook_pages',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : NotebookPage.fromLocalMap(rows.first);
+  }
+
+  Future<List<NotebookPage>> getNotebookPages(
+    String notebookId, {
+    bool includeDeleted = false,
+  }) async {
+    final db = await _database;
+    final rows = await db.query(
+      'notebook_pages',
+      where: includeDeleted
+          ? 'notebook_id = ?'
+          : 'notebook_id = ? AND deleted_at IS NULL',
+      whereArgs: [notebookId],
+      orderBy: 'page_number ASC',
+    );
+    return rows.map(NotebookPage.fromLocalMap).toList();
+  }
+
+  Future<List<NotebookPage>> getPendingNotebookPages(String userId) async {
+    final db = await _database;
+    final rows = await db.rawQuery('''
+      SELECT np.* FROM notebook_pages np
+      INNER JOIN pages p ON p.id = np.notebook_id
+      WHERE p.user_id = ? AND np.sync_status != ?
+      ORDER BY np.notebook_id, np.page_number
+    ''', [userId, SyncStatus.synced.value]);
+    return rows.map(NotebookPage.fromLocalMap).toList();
+  }
+
+  Future<void> replaceNotebookPageOrder(List<NotebookPage> pages) async {
+    if (pages.isEmpty) return;
+    final db = await _database;
+    await db.transaction((txn) async {
+      await txn.rawUpdate('''
+        UPDATE notebook_pages
+        SET page_number = page_number + 1000000
+        WHERE notebook_id = ? AND deleted_at IS NULL
+      ''', [pages.first.notebookId]);
+      for (final page in pages) {
+        await txn.insert(
+          'notebook_pages',
+          page.toLocalMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  Future<void> deleteNotebookPageRow(String id) async {
+    final db = await _database;
+    await db.delete('notebook_pages', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> deletePageContentRows(String pageId) async {
+    final db = await _database;
+    await db.transaction((txn) async {
+      await txn.delete(
+        'text_documents',
+        where: 'page_id = ?',
+        whereArgs: [pageId],
+      );
+      await txn.delete(
+        'quicknotes',
+        where: 'page_id = ?',
+        whereArgs: [pageId],
+      );
+      await txn.delete(
+        'notebook_pages',
+        where: 'notebook_id = ?',
+        whereArgs: [pageId],
+      );
+      await txn.delete(
+        'notebooks',
+        where: 'page_id = ?',
+        whereArgs: [pageId],
+      );
+    });
   }
 
   // ── Annotations ───────────────────────────────────────────────────────

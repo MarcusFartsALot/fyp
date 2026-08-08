@@ -1,6 +1,5 @@
 // lib/widgets/common/jm_app_bar.dart
 import 'package:flutter/material.dart';
-import '../../theme/app_theme.dart';
 import 'jm_logo.dart';
 
 class JMAppBar extends StatelessWidget implements PreferredSizeWidget {

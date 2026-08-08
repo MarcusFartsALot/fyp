@@ -1,6 +1,6 @@
 // lib/data/sync_status.dart
 //
-// Generic sync-status tracking shared by Page, PageDraft, and Annotation.
+// Generic sync-status tracking shared by pages, content rows, and annotations.
 //
 // Folder keeps its own FolderSyncStatus in folder_model.dart — left alone
 // since it's already working and tested. This shared enum is for the new

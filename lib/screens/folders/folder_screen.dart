@@ -1,7 +1,7 @@
 // lib/screens/folders/folder_screen.dart
 //
-// The "inside the folder" view. Pages (quicknotes, text docs — notebook
-// still pending) get created and listed here, each tagged with
+// The "inside the folder" view. Quick notes, text documents, and notebooks
+// get created and listed here, each tagged with
 // folder_id = folder.id. There is no "Folder" option in the create menu:
 // folders can't be nested.
 //
@@ -17,6 +17,7 @@ import '../../providers/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/create_new_sheet.dart';
 import '../../widgets/pages/page_card.dart';
+import '../notebook/notebook_creation_dialog.dart';
 import 'widgets/create_edit_folder_sheet.dart';
 
 class FolderScreen extends ConsumerWidget {
@@ -46,10 +47,10 @@ class FolderScreen extends ConsumerWidget {
   ];
 
   Future<void> _showCreatePageMenu(
-      BuildContext context,
-      WidgetRef ref,
-      String userId,
-      ) async {
+    BuildContext context,
+    WidgetRef ref,
+    String userId,
+  ) async {
     final selected = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -63,19 +64,26 @@ class FolderScreen extends ConsumerWidget {
     );
     if (selected == null || !context.mounted) return;
 
-    if (selected == PageType.notebook && !context.mounted) {
-      // Notebook pages aren't built yet — quicknote/textdoc first.
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Notebook pages are coming soon.')),
-      );
+    if (selected == PageType.notebook) {
+      final options = await showNotebookCreationDialog(context);
+      if (options == null || !context.mounted) return;
+      final page = await ref.read(notebookRepositoryProvider).createNotebook(
+            userId: userId,
+            folderId: folder.id,
+            title: options.title.isEmpty ? null : options.title,
+            size: options.size,
+            orientation: options.orientation,
+            defaultPaperTemplate: options.paperTemplate,
+          );
+      if (context.mounted) _openPage(context, page);
       return;
     }
 
-    final page = await ref.read(pageRepositoryProvider).createPage(
-      userId: userId,
-      folderId: folder.id,
-      pageType: selected,
-    );
+    final page = await ref.read(textDocRepositoryProvider).createPage(
+          userId: userId,
+          folderId: folder.id,
+          pageType: selected,
+        );
 
     if (!context.mounted) return;
     _openPage(context, page);
@@ -86,10 +94,10 @@ class FolderScreen extends ConsumerWidget {
   }
 
   Future<void> _renamePage(
-      BuildContext context,
-      WidgetRef ref,
-      NotePage page,
-      ) async {
+    BuildContext context,
+    WidgetRef ref,
+    NotePage page,
+  ) async {
     final ctrl = TextEditingController(text: page.pageTitle ?? '');
     final newTitle = await showDialog<String>(
       context: context,
@@ -113,14 +121,16 @@ class FolderScreen extends ConsumerWidget {
       ),
     );
     if (newTitle == null) return;
-    await ref.read(pageRepositoryProvider).editPage(page, pageTitle: newTitle);
+    await ref
+        .read(textDocRepositoryProvider)
+        .editPage(page, pageTitle: newTitle);
   }
 
   Future<void> _confirmDeletePage(
-      BuildContext context,
-      WidgetRef ref,
-      NotePage page,
-      ) async {
+    BuildContext context,
+    WidgetRef ref,
+    NotePage page,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -135,13 +145,14 @@ class FolderScreen extends ConsumerWidget {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: AppColors.error)),
+            child:
+                const Text('Delete', style: TextStyle(color: AppColors.error)),
           ),
         ],
       ),
     );
     if (confirmed == true) {
-      await ref.read(pageRepositoryProvider).deletePage(page);
+      await ref.read(textDocRepositoryProvider).deletePage(page);
     }
   }
 
@@ -157,11 +168,11 @@ class FolderScreen extends ConsumerWidget {
     if (result == null) return;
 
     await ref.read(folderRepositoryProvider).editFolder(
-      folder,
-      folderName: result.name,
-      icon: result.icon,
-      color: result.color,
-    );
+          folder,
+          folderName: result.name,
+          icon: result.icon,
+          color: result.color,
+        );
   }
 
   Future<void> _confirmDeleteFolder(BuildContext context, WidgetRef ref) async {
@@ -171,7 +182,7 @@ class FolderScreen extends ConsumerWidget {
         title: const Text('Delete folder?'),
         content: Text(
           '"${folder.folderName}" and everything inside it will be removed. '
-              "This can't be undone.",
+          "This can't be undone.",
         ),
         actions: [
           TextButton(
@@ -180,7 +191,8 @@ class FolderScreen extends ConsumerWidget {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: AppColors.error)),
+            child:
+                const Text('Delete', style: TextStyle(color: AppColors.error)),
           ),
         ],
       ),
@@ -202,7 +214,7 @@ class FolderScreen extends ConsumerWidget {
     final pagesAsync = ref.watch(pagesForFolderProvider(folder.id));
 
     // Same pattern as Home: surface page sync failures as SnackBars.
-    ref.listen<AsyncValue<String>>(pageSyncErrorProvider, (previous, next) {
+    ref.listen<AsyncValue<String>>(textDocSyncErrorProvider, (previous, next) {
       final message = next.valueOrNull;
       if (message == null) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -241,7 +253,8 @@ class FolderScreen extends ConsumerWidget {
             );
           }
           return RefreshIndicator(
-            onRefresh: () => ref.read(pageRepositoryProvider).syncAll(userId),
+            onRefresh: () =>
+                ref.read(textDocRepositoryProvider).syncAll(userId),
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
               itemCount: pages.length,

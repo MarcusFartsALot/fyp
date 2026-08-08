@@ -9,7 +9,6 @@ enum DeviceType { raybanMeta, manual, upload }
 
 enum NoiseEnvironment { quiet, moderate, loud }
 
-enum AnnotationType { highlight, comment, bookmark }
 
 enum ExportFormat { pdf, docx, markdown, txt }
 

@@ -2,7 +2,7 @@
 //
 // Offline-first CRUD + sync for `public.annotations`.
 //
-// Differs from Folder/PageRepository in one important way: annotations has
+// Differs from the folder/content repositories in one important way: annotations has
 // no deleted_at column, so a delete is a real DELETE, not a soft-delete
 // update. That also means the pull side has to detect deletions by absence
 // (a synced local row whose id no longer appears in a remote SELECT was
@@ -27,10 +27,13 @@ class AnnotationRepository {
   SupabaseClient get _remote => Supabase.instance.client;
 
   final StreamController<List<Annotation>> _controller =
-  StreamController<List<Annotation>>.broadcast();
+      StreamController<List<Annotation>>.broadcast();
 
   final StreamController<String> _errorController =
-  StreamController<String>.broadcast();
+      StreamController<String>.broadcast();
+
+  Future<void>? _syncInFlight;
+  final Map<String, Future<void>> _annotationPushQueues = {};
 
   /// Broadcasts every annotation the current user has, across all pages.
   /// Page-scoped screens filter this downstream by page_id.
@@ -57,6 +60,13 @@ class AnnotationRepository {
     Map<String, dynamic>? targetRange,
     String colorHex = kDefaultHighlightColor,
   }) async {
+    if (!AnnotationType.values.contains(annotationType)) {
+      throw ArgumentError.value(
+        annotationType,
+        'annotationType',
+        'Expected highlight, comment, or bookmark.',
+      );
+    }
     final now = DateTime.now().toUtc();
     final annotation = Annotation(
       id: _uuid.v4(),
@@ -72,18 +82,77 @@ class AnnotationRepository {
     );
     await _local.upsertAnnotation(annotation);
     await _emit(userId);
-    unawaited(_pushAnnotation(annotation, userId: userId));
+    unawaited(_queueLatestAnnotationPush(
+      annotationId: annotation.id,
+      userId: userId,
+    ));
     return annotation;
+  }
+
+  /// Creates a highlight or updates the existing highlight for the exact
+  /// same document range. This keeps the Quill formatting and annotations
+  /// table from accumulating duplicates when a user changes the color.
+  Future<Annotation> saveHighlight({
+    required String userId,
+    required String pageId,
+    required int start,
+    required int end,
+    required String content,
+    required String colorHex,
+  }) async {
+    if (start < 0 || end <= start) {
+      throw ArgumentError('A highlight requires a non-empty text range.');
+    }
+
+    final annotations = await _local.getAnnotationsForPage(pageId);
+    Annotation? existing;
+    for (final annotation in annotations) {
+      final range = annotation.targetRange;
+      if (annotation.annotationType == AnnotationType.highlight &&
+          range?['start'] == start &&
+          range?['end'] == end) {
+        existing = annotation;
+        break;
+      }
+    }
+
+    if (existing == null) {
+      return createAnnotation(
+        userId: userId,
+        pageId: pageId,
+        annotationType: AnnotationType.highlight,
+        content: content,
+        targetRange: {'start': start, 'end': end},
+        colorHex: colorHex,
+      );
+    }
+
+    final updated = existing.copyWith(
+      content: content,
+      targetRange: {'start': start, 'end': end},
+      colorHex: colorHex,
+      updatedAt: DateTime.now().toUtc(),
+      syncStatus: existing.syncStatus == SyncStatus.pendingCreate
+          ? SyncStatus.pendingCreate
+          : SyncStatus.pendingUpdate,
+    );
+    await _local.upsertAnnotation(updated);
+    await _emit(userId);
+    unawaited(_queueLatestAnnotationPush(
+      annotationId: updated.id,
+      userId: userId,
+    ));
+    return updated;
   }
 
   // ── Edit ────────────────────────────────────────────────────────────────
 
   Future<void> editAnnotation(
-      Annotation annotation, {
-        String? content,
-        Map<String, dynamic>? targetRange,
-        String? colorHex,
-      }) async {
+    Annotation annotation, {
+    String? content,
+    Map<String, dynamic>? targetRange,
+    String? colorHex,
+  }) async {
     final updated = annotation.copyWith(
       content: content,
       targetRange: targetRange,
@@ -95,7 +164,10 @@ class AnnotationRepository {
     );
     await _local.upsertAnnotation(updated);
     await _emit(annotation.userId);
-    unawaited(_pushAnnotation(updated, userId: annotation.userId));
+    unawaited(_queueLatestAnnotationPush(
+      annotationId: updated.id,
+      userId: annotation.userId,
+    ));
   }
 
   // ── Delete ──────────────────────────────────────────────────────────────
@@ -112,32 +184,90 @@ class AnnotationRepository {
     // is confirmed, then the local row is dropped entirely.
     final now = DateTime.now().toUtc();
     final deleted = annotation.copyWith(
+      deletedAt: now,
       updatedAt: now,
       syncStatus: SyncStatus.pendingDelete,
     );
     await _local.upsertAnnotation(deleted);
     await _emit(annotation.userId);
-    unawaited(_pushAnnotation(deleted, userId: annotation.userId));
+    unawaited(_queueLatestAnnotationPush(
+      annotationId: deleted.id,
+      userId: annotation.userId,
+    ));
   }
 
   // ── Sync ──────────────────────────────────────────────────────────────
 
-  Future<void> syncAll(String userId) async {
+  Future<void> syncAll(String userId) {
+    final inFlight = _syncInFlight;
+    if (inFlight != null) return inFlight;
+    final sync = _syncAllInternal(userId);
+    _syncInFlight = sync;
+    sync.then(
+      (_) {
+        if (identical(_syncInFlight, sync)) _syncInFlight = null;
+      },
+      onError: (_, __) {
+        if (identical(_syncInFlight, sync)) _syncInFlight = null;
+      },
+    );
+    return sync;
+  }
+
+  Future<void> _syncAllInternal(String userId) async {
     if (!await ConnectivityService.instance.checkNow()) return;
 
     final pending = await _local.getPendingAnnotations(userId);
     for (final annotation in pending) {
-      await _pushAnnotation(annotation, userId: userId, silent: true);
+      await _queueLatestAnnotationPush(
+        annotationId: annotation.id,
+        userId: userId,
+        silent: true,
+      );
     }
     await _pullRemote(userId);
     await _emit(userId);
   }
 
+  Future<void> _queueLatestAnnotationPush({
+    required String annotationId,
+    required String userId,
+    bool silent = false,
+  }) {
+    final previous =
+        _annotationPushQueues[annotationId] ?? Future<void>.value();
+
+    Future<void> pushLatest() async {
+      final latest = await _local.getAnnotationById(annotationId);
+      if (latest == null || latest.syncStatus == SyncStatus.synced) return;
+      await _pushAnnotation(latest, userId: userId, silent: silent);
+    }
+
+    final queued = previous.then<void>(
+      (_) => pushLatest(),
+      onError: (_, __) => pushLatest(),
+    );
+    _annotationPushQueues[annotationId] = queued;
+    unawaited(queued.then<void>(
+      (_) {
+        if (identical(_annotationPushQueues[annotationId], queued)) {
+          _annotationPushQueues.remove(annotationId);
+        }
+      },
+      onError: (_, __) {
+        if (identical(_annotationPushQueues[annotationId], queued)) {
+          _annotationPushQueues.remove(annotationId);
+        }
+      },
+    ));
+    return queued;
+  }
+
   Future<void> _pushAnnotation(
-      Annotation annotation, {
-        required String userId,
-        bool silent = false,
-      }) async {
+    Annotation annotation, {
+    required String userId,
+    bool silent = false,
+  }) async {
     if (!ConnectivityService.instance.isOnlineNow &&
         !await ConnectivityService.instance.checkNow()) {
       return;
@@ -157,16 +287,25 @@ class AnnotationRepository {
               .eq('id', annotation.id);
           break;
         case SyncStatus.pendingDelete:
-        // Real DELETE — annotations has no deleted_at to soft-delete via.
+          // Real DELETE — annotations has no deleted_at to soft-delete via.
           await _remote.from('annotations').delete().eq('id', annotation.id);
           break;
         case SyncStatus.synced:
           return;
       }
 
+      final latestLocal = await _local.getAnnotationById(annotation.id);
       if (annotation.syncStatus == SyncStatus.pendingDelete) {
-        await _local.deleteAnnotationRow(annotation.id);
-      } else {
+        if (latestLocal != null &&
+            !latestLocal.updatedAt.isAfter(annotation.updatedAt)) {
+          await _local.deleteAnnotationRow(annotation.id);
+        }
+      } else if (latestLocal == null) {
+        // A newly-created annotation can be deleted while its insert is in
+        // flight. Remove the just-created remote row instead of resurrecting
+        // it locally when that insert finishes.
+        await _remote.from('annotations').delete().eq('id', annotation.id);
+      } else if (!latestLocal.updatedAt.isAfter(annotation.updatedAt)) {
         await _local.upsertAnnotation(
           annotation.copyWith(syncStatus: SyncStatus.synced),
         );
@@ -185,9 +324,10 @@ class AnnotationRepository {
   }
 
   Future<void> _pullRemote(String userId) async {
-    final rows =
-    await _remote.from('annotations').select().eq('user_id', userId)
-    as List<dynamic>;
+    final rows = await _remote
+        .from('annotations')
+        .select()
+        .eq('user_id', userId) as List<dynamic>;
 
     final remoteIds = <String>{};
     for (final row in rows) {
