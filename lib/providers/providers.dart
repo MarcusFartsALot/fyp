@@ -50,12 +50,21 @@ final profileProvider = FutureProvider<UserProfile?>((ref) async {
   return ref.read(supabaseServiceProvider).getProfile();
 });
 
-// ── App Theme ──────────────────────────────────────────────────────────────
+// ── App-wide profile preferences ──────────────────────────────────────────
 
-enum AppThemeMode { system, light, dark }
+final appThemeModeProvider = Provider<AppThemeMode>((ref) {
+  return ref.watch(profileProvider).maybeWhen(
+        data: (profile) => profile?.themeMode ?? AppThemeMode.light,
+        orElse: () => AppThemeMode.light,
+      );
+});
 
-final appThemeModeProvider =
-    StateProvider<AppThemeMode>((ref) => AppThemeMode.system);
+final uiTextScaleProvider = Provider<UiTextScale>((ref) {
+  return ref.watch(profileProvider).maybeWhen(
+        data: (profile) => profile?.uiTextScale ?? UiTextScale.medium,
+        orElse: () => UiTextScale.medium,
+      );
+});
 
 // ── Folders (Offline-first) ─────────────────────────────────────────────────
 //

@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../data/models.dart';
 import '../../providers/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/jm_app_bar.dart';
@@ -38,7 +39,8 @@ class SettingsScreen extends ConsumerWidget {
                   children: [
                     CircleAvatar(
                       radius: 30,
-                      backgroundColor: AppColors.primary.withOpacity(0.15),
+                      backgroundColor:
+                          AppColors.primary.withValues(alpha: 0.15),
                       child: Text(
                         profile.fullName.isNotEmpty
                             ? profile.fullName[0].toUpperCase()
@@ -65,8 +67,7 @@ class SettingsScreen extends ConsumerWidget {
                               style: Theme.of(context)
                                   .textTheme
                                   .bodySmall
-                                  ?.copyWith(
-                                  color: AppColors.textSecondary)),
+                                  ?.copyWith(color: AppColors.textSecondary)),
                         ],
                       ),
                     ),
@@ -77,19 +78,26 @@ class SettingsScreen extends ConsumerWidget {
             ],
 
             // Appearance section
-            _SectionHeader(title: 'Appearance'),
+            const _SectionHeader(title: 'Appearance'),
             _SettingsTile(
               icon: Icons.palette_outlined,
               title: 'Theme',
               subtitle: themeMode.name.capitalize(),
-              onTap: () => _showThemePicker(context, ref, themeMode),
+              onTap: profile == null
+                  ? null
+                  : () => _showThemePicker(
+                        context,
+                        ref,
+                        profile,
+                        themeMode,
+                      ),
             ),
             if (profile != null) ...[
               _SettingsTile(
                 icon: Icons.text_fields_outlined,
-                title: 'Font Size',
-                subtitle: profile.fontSize.capitalize(),
-                onTap: () => _showFontSizePicker(context, ref, profile),
+                title: 'UI Text Scale',
+                subtitle: profile.uiTextScale.label,
+                onTap: () => _showUiTextScalePicker(context, ref, profile),
               ),
               _SettingsTile(
                 icon: Icons.view_agenda_outlined,
@@ -102,7 +110,7 @@ class SettingsScreen extends ConsumerWidget {
             // Accessibility section
             if (profile != null) ...[
               const SizedBox(height: 8),
-              _SectionHeader(title: 'Accessibility'),
+              const _SectionHeader(title: 'Accessibility'),
               _SettingsSwitchTile(
                 icon: Icons.contrast_outlined,
                 title: 'High Contrast',
@@ -112,7 +120,7 @@ class SettingsScreen extends ConsumerWidget {
                   await ref
                       .read(supabaseServiceProvider)
                       .updateProfile(profile.copyWith(highContrast: v));
-                  ref.refresh(profileProvider);
+                  ref.invalidate(profileProvider);
                 },
               ),
               _SettingsSwitchTile(
@@ -124,14 +132,14 @@ class SettingsScreen extends ConsumerWidget {
                   await ref
                       .read(supabaseServiceProvider)
                       .updateProfile(profile.copyWith(reduceMotion: v));
-                  ref.refresh(profileProvider);
+                  ref.invalidate(profileProvider);
                 },
               ),
             ],
 
             // AI section
             const SizedBox(height: 8),
-            _SectionHeader(title: 'AI & Capture'),
+            const _SectionHeader(title: 'AI & Capture'),
             _SettingsTile(
               icon: Icons.mic_outlined,
               title: 'Audio Quality',
@@ -147,7 +155,7 @@ class SettingsScreen extends ConsumerWidget {
 
             // About section
             const SizedBox(height: 8),
-            _SectionHeader(title: 'About'),
+            const _SectionHeader(title: 'About'),
             _SettingsTile(
               icon: Icons.info_outline,
               title: 'Version',
@@ -165,7 +173,7 @@ class SettingsScreen extends ConsumerWidget {
             ListTile(
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
-              tileColor: AppColors.error.withOpacity(0.08),
+              tileColor: AppColors.error.withValues(alpha: 0.08),
               leading: const Icon(Icons.logout, color: AppColors.error),
               title: const Text('Sign Out',
                   style: TextStyle(
@@ -193,7 +201,11 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   void _showThemePicker(
-      BuildContext context, WidgetRef ref, AppThemeMode current) {
+    BuildContext context,
+    WidgetRef ref,
+    UserProfile profile,
+    AppThemeMode current,
+  ) {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -210,26 +222,39 @@ class SettingsScreen extends ConsumerWidget {
                     .titleMedium
                     ?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
-            ...AppThemeMode.values.map((mode) => RadioListTile<AppThemeMode>(
-              title: Text(mode.name.capitalize()),
-              value: mode,
+            RadioGroup<AppThemeMode>(
               groupValue: current,
-              onChanged: (v) {
-                if (v != null) {
-                  ref.read(appThemeModeProvider.notifier).state = v;
-                  Navigator.pop(context);
-                }
+              onChanged: (value) async {
+                if (value == current) return;
+                await ref
+                    .read(supabaseServiceProvider)
+                    .updateProfile(profile.copyWith(themeMode: value));
+                ref.invalidate(profileProvider);
+                if (context.mounted) Navigator.pop(context);
               },
-            )),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: AppThemeMode.values
+                    .map(
+                      (mode) => RadioListTile<AppThemeMode>(
+                        title: Text(mode.name.capitalize()),
+                        value: mode,
+                      ),
+                    )
+                    .toList(growable: false),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  void _showFontSizePicker(
-      BuildContext context, WidgetRef ref, profile) {
-    final sizes = ['small', 'medium', 'large', 'x-large'];
+  void _showUiTextScalePicker(
+    BuildContext context,
+    WidgetRef ref,
+    UserProfile profile,
+  ) {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -239,26 +264,33 @@ class SettingsScreen extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Font Size',
+            Text('UI Text Scale',
                 style: Theme.of(context)
                     .textTheme
                     .titleMedium
                     ?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
-            ...sizes.map((s) => RadioListTile<String>(
-              title: Text(s.capitalize()),
-              value: s,
-              groupValue: profile.fontSize,
-              onChanged: (v) async {
-                if (v != null) {
-                  await ref
-                      .read(supabaseServiceProvider)
-                      .updateProfile(profile.copyWith(fontSize: v));
-                  ref.refresh(profileProvider);
-                  if (context.mounted) Navigator.pop(context);
-                }
+            RadioGroup<UiTextScale>(
+              groupValue: profile.uiTextScale,
+              onChanged: (value) async {
+                await ref
+                    .read(supabaseServiceProvider)
+                    .updateProfile(profile.copyWith(uiTextScale: value));
+                ref.invalidate(profileProvider);
+                if (context.mounted) Navigator.pop(context);
               },
-            )),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: UiTextScale.values
+                    .map(
+                      (scale) => RadioListTile<UiTextScale>(
+                        title: Text(scale.label),
+                        value: scale,
+                      ),
+                    )
+                    .toList(growable: false),
+              ),
+            ),
           ],
         ),
       ),
@@ -266,7 +298,10 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   void _showLayoutPicker(
-      BuildContext context, WidgetRef ref, profile) {
+    BuildContext context,
+    WidgetRef ref,
+    UserProfile profile,
+  ) {
     final layouts = ['standard', 'compact', 'comfortable'];
     showModalBottomSheet(
       context: context,
@@ -283,21 +318,27 @@ class SettingsScreen extends ConsumerWidget {
                     .titleMedium
                     ?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
-            ...layouts.map((l) => RadioListTile<String>(
-              title: Text(l.capitalize()),
-              value: l,
+            RadioGroup<String>(
               groupValue: profile.layoutPreference,
-              onChanged: (v) async {
-                if (v != null) {
-                  await ref
-                      .read(supabaseServiceProvider)
-                      .updateProfile(
-                      profile.copyWith(layoutPreference: v));
-                  ref.refresh(profileProvider);
-                  if (context.mounted) Navigator.pop(context);
-                }
+              onChanged: (value) async {
+                await ref
+                    .read(supabaseServiceProvider)
+                    .updateProfile(profile.copyWith(layoutPreference: value));
+                ref.invalidate(profileProvider);
+                if (context.mounted) Navigator.pop(context);
               },
-            )),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: layouts
+                    .map(
+                      (layout) => RadioListTile<String>(
+                        title: Text(layout.capitalize()),
+                        value: layout,
+                      ),
+                    )
+                    .toList(growable: false),
+              ),
+            ),
           ],
         ),
       ),
@@ -318,10 +359,10 @@ class _SectionHeader extends StatelessWidget {
       child: Text(
         title.toUpperCase(),
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: AppColors.textSecondary,
-          letterSpacing: 1.2,
-          fontWeight: FontWeight.w600,
-        ),
+              color: AppColors.textSecondary,
+              letterSpacing: 1.2,
+              fontWeight: FontWeight.w600,
+            ),
       ),
     );
   }
@@ -331,14 +372,12 @@ class _SettingsTile extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? subtitle;
-  final Widget? trailing;
   final VoidCallback? onTap;
 
   const _SettingsTile({
     required this.icon,
     required this.title,
     this.subtitle,
-    this.trailing,
     this.onTap,
   });
 
@@ -361,10 +400,10 @@ class _SettingsTile extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 15)),
         subtitle: subtitle != null
             ? Text(subtitle!,
-            style: const TextStyle(
-                color: AppColors.textSecondary, fontSize: 12))
+                style: const TextStyle(
+                    color: AppColors.textSecondary, fontSize: 12))
             : null,
-        trailing: trailing ??
+        trailing:
             const Icon(Icons.chevron_right, color: AppColors.textDisabled),
         onTap: onTap,
       ),
@@ -406,12 +445,12 @@ class _SettingsSwitchTile extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 15)),
         subtitle: subtitle != null
             ? Text(subtitle!,
-            style: const TextStyle(
-                color: AppColors.textSecondary, fontSize: 12))
+                style: const TextStyle(
+                    color: AppColors.textSecondary, fontSize: 12))
             : null,
         value: value,
         onChanged: onChanged,
-        activeColor: AppColors.primary,
+        activeThumbColor: AppColors.primary,
       ),
     );
   }

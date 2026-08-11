@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config/app_config.dart';
+import 'data/models.dart';
 import 'router/app_router.dart';
 import 'theme/app_theme.dart';
 import 'providers/providers.dart';
@@ -77,16 +78,24 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp> {
   Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(appThemeModeProvider);
+    final uiTextScale = ref.watch(uiTextScaleProvider);
 
     return MaterialApp.router(
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
-      themeMode: switch (themeMode) {
-        AppThemeMode.system => ThemeMode.system,
-        AppThemeMode.light => ThemeMode.light,
-        AppThemeMode.dark => ThemeMode.dark,
+      themeMode:
+          themeMode == AppThemeMode.dark ? ThemeMode.dark : ThemeMode.light,
+      builder: (context, child) {
+        final mediaQuery = MediaQuery.of(context);
+        final systemScale = mediaQuery.textScaler.scale(1);
+        return MediaQuery(
+          data: mediaQuery.copyWith(
+            textScaler: TextScaler.linear(systemScale * uiTextScale.factor),
+          ),
+          child: child ?? const SizedBox.shrink(),
+        );
       },
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,

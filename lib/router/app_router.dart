@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/folder_model.dart';
 import '../data/page_model.dart';
-import '../providers/providers.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
 import '../screens/auth/forgot_password_screen.dart';
@@ -13,7 +12,9 @@ import '../screens/home/home_screen.dart';
 import '../screens/home/home_shell.dart';
 import '../screens/settings/settings_screen.dart';
 import '../screens/folders/folder_detail_loader.dart';
-import '../screens/pages/page_detail_loader.dart';
+import '../screens/pages/notebooks/notebooks_editor_loader.dart';
+import '../screens/pages/quicknote/quicknote_editor_loader.dart';
+import '../screens/pages/textdoc/textdoc_editor_loader.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -77,16 +78,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
 
-      // Page detail (inside a folder) — same `extra`-first pattern as
-      // folder detail. Nested under /folders/:folderId for a readable URL,
-      // though page_detail_loader resolves the page purely by pageId.
+      // Type-specific page editor route inside a folder. Including pageType
+      // in the URL lets deep links select the relevant loader directly.
       GoRoute(
-        path: '/folders/:folderId/pages/:pageId',
+        path: '/folders/:folderId/pages/:pageType/:pageId',
         name: 'page-detail',
         builder: (context, state) {
           final pageId = state.pathParameters['pageId']!;
+          final pageType = state.pathParameters['pageType']!;
           final extraPage = state.extra as NotePage?;
-          return PageDetailLoader(
+          return _pageEditorLoaderFor(
+            pageType: extraPage?.pageType ?? pageType,
             pageId: pageId,
             initialPage: extraPage,
           );
@@ -94,12 +96,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
 
       GoRoute(
-        path: '/pages/:pageId',
+        path: '/pages/:pageType/:pageId',
         name: 'home-page-detail',
         builder: (context, state) {
           final pageId = state.pathParameters['pageId']!;
+          final pageType = state.pathParameters['pageType']!;
           final extraPage = state.extra as NotePage?;
-          return PageDetailLoader(
+          return _pageEditorLoaderFor(
+            pageType: extraPage?.pageType ?? pageType,
             pageId: pageId,
             initialPage: extraPage,
           );
@@ -131,6 +135,29 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+Widget _pageEditorLoaderFor({
+  required String pageType,
+  required String pageId,
+  NotePage? initialPage,
+}) =>
+    switch (pageType) {
+      PageType.textdoc => TextDocEditorLoader(
+          pageId: pageId,
+          initialPage: initialPage,
+        ),
+      PageType.quicknote => QuickNoteEditorLoader(
+          pageId: pageId,
+          initialPage: initialPage,
+        ),
+      PageType.notebook => NotebooksEditorLoader(
+          pageId: pageId,
+          initialPage: initialPage,
+        ),
+      _ => const Scaffold(
+          body: Center(child: Text('Unsupported page type')),
+        ),
+    };
 
 class GoRouterRefreshStream extends ChangeNotifier {
   GoRouterRefreshStream(Stream<dynamic> stream) {

@@ -17,7 +17,7 @@ import '../../providers/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/create_new_sheet.dart';
 import '../../widgets/pages/page_card.dart';
-import '../notebook/notebook_creation_dialog.dart';
+import '../pages/notebooks/notebook_creation_dialog.dart';
 import 'widgets/create_edit_folder_sheet.dart';
 
 class FolderScreen extends ConsumerWidget {
@@ -90,7 +90,10 @@ class FolderScreen extends ConsumerWidget {
   }
 
   void _openPage(BuildContext context, NotePage page) {
-    context.push('/folders/${folder.id}/pages/${page.id}', extra: page);
+    context.push(
+      '/folders/${folder.id}/pages/${page.pageType}/${page.id}',
+      extra: page,
+    );
   }
 
   Future<void> _renamePage(

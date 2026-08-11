@@ -18,7 +18,7 @@ import '../../widgets/folders/folder_card.dart';
 import '../../widgets/pages/page_card.dart';
 import '../debug/local_db_debug_screen.dart';
 import '../folders/widgets/create_edit_folder_sheet.dart';
-import '../notebook/notebook_creation_dialog.dart';
+import '../pages/notebooks/notebook_creation_dialog.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key, required this.userId});
@@ -173,7 +173,7 @@ class HomeScreen extends ConsumerWidget {
   }
 
   void _openHomePage(BuildContext context, NotePage page) {
-    context.push('/pages/${page.id}', extra: page);
+    context.push('/pages/${page.pageType}/${page.id}', extra: page);
   }
 
   Future<void> _renamePage(

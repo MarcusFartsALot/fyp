@@ -9,8 +9,43 @@ enum DeviceType { raybanMeta, manual, upload }
 
 enum NoiseEnvironment { quiet, moderate, loud }
 
-
 enum ExportFormat { pdf, docx, markdown, txt }
+
+enum AppThemeMode {
+  light,
+  dark;
+
+  String get value => name;
+
+  static AppThemeMode fromValue(Object? value) =>
+      value == 'dark' ? AppThemeMode.dark : AppThemeMode.light;
+}
+
+enum UiTextScale {
+  small('small', 0.9),
+  medium('medium', 1.0),
+  large('large', 1.15),
+  extraLarge('x-large', 1.3);
+
+  const UiTextScale(this.value, this.factor);
+
+  final String value;
+  final double factor;
+
+  String get label => switch (this) {
+        UiTextScale.small => 'Small',
+        UiTextScale.medium => 'Medium',
+        UiTextScale.large => 'Large',
+        UiTextScale.extraLarge => 'X-Large',
+      };
+
+  static UiTextScale fromValue(Object? value) => switch (value) {
+        'small' => UiTextScale.small,
+        'large' => UiTextScale.large,
+        'x-large' => UiTextScale.extraLarge,
+        _ => UiTextScale.medium,
+      };
+}
 
 extension ProcessingStatusX on ProcessingStatus {
   String get value => switch (this) {
@@ -35,7 +70,8 @@ class UserProfile {
   final String fullName;
   final String email;
   final String? mobilePhone;
-  final String fontSize;
+  final UiTextScale uiTextScale;
+  final AppThemeMode themeMode;
   final String layoutPreference;
   final String appLanguage;
   final bool highContrast;
@@ -48,7 +84,8 @@ class UserProfile {
     required this.fullName,
     required this.email,
     this.mobilePhone,
-    this.fontSize = 'medium',
+    this.uiTextScale = UiTextScale.medium,
+    this.themeMode = AppThemeMode.light,
     this.layoutPreference = 'standard',
     this.appLanguage = 'en',
     this.highContrast = false,
@@ -63,7 +100,10 @@ class UserProfile {
       fullName: map['full_name'] as String,
       email: map['email'] as String,
       mobilePhone: map['mobile_phone'] as String?,
-      fontSize: map['font_size'] as String? ?? 'medium',
+      uiTextScale: UiTextScale.fromValue(
+        map['ui_text_scale'] ?? map['font_size'],
+      ),
+      themeMode: AppThemeMode.fromValue(map['theme_mode']),
       layoutPreference: map['layout_preference'] as String? ?? 'standard',
       appLanguage: map['app_language'] as String? ?? 'en',
       highContrast: map['high_contrast'] as bool? ?? false,
@@ -78,7 +118,8 @@ class UserProfile {
         'full_name': fullName,
         'email': email,
         if (mobilePhone != null) 'mobile_phone': mobilePhone,
-        'font_size': fontSize,
+        'ui_text_scale': uiTextScale.value,
+        'theme_mode': themeMode.value,
         'layout_preference': layoutPreference,
         'app_language': appLanguage,
         'high_contrast': highContrast,
@@ -88,7 +129,8 @@ class UserProfile {
   UserProfile copyWith({
     String? fullName,
     String? mobilePhone,
-    String? fontSize,
+    UiTextScale? uiTextScale,
+    AppThemeMode? themeMode,
     String? layoutPreference,
     String? appLanguage,
     bool? highContrast,
@@ -99,7 +141,8 @@ class UserProfile {
         fullName: fullName ?? this.fullName,
         email: email,
         mobilePhone: mobilePhone ?? this.mobilePhone,
-        fontSize: fontSize ?? this.fontSize,
+        uiTextScale: uiTextScale ?? this.uiTextScale,
+        themeMode: themeMode ?? this.themeMode,
         layoutPreference: layoutPreference ?? this.layoutPreference,
         appLanguage: appLanguage ?? this.appLanguage,
         highContrast: highContrast ?? this.highContrast,
