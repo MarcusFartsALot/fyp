@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/notebook_element.dart';
+import '../../theme/app_theme.dart';
 
 class NotebookToolbar extends StatelessWidget {
   const NotebookToolbar({
@@ -17,6 +18,8 @@ class NotebookToolbar extends StatelessWidget {
     required this.onDelete,
     required this.onZoomIn,
     required this.onZoomOut,
+    this.onPagesPressed,
+    this.showHistoryActions = true,
   });
 
   final NotebookTool tool;
@@ -31,17 +34,31 @@ class NotebookToolbar extends StatelessWidget {
   final VoidCallback? onDelete;
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
+  final VoidCallback? onPagesPressed;
+  final bool showHistoryActions;
 
   @override
   Widget build(BuildContext context) => Material(
-        color: Theme.of(context).colorScheme.surface,
-        elevation: 2,
+        color: AppColors.surfaceOf(context),
+        elevation: 0,
+        shape: Border(
+          bottom: BorderSide(color: AppColors.borderOf(context)),
+        ),
         child: SizedBox(
           height: 58,
           child: ListView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             children: [
+              if (onPagesPressed != null) ...[
+                IconButton.filledTonal(
+                  key: const ValueKey('notebook_pages_button'),
+                  tooltip: 'Pages',
+                  onPressed: onPagesPressed,
+                  icon: const Icon(Icons.view_sidebar_outlined),
+                ),
+                const VerticalDivider(),
+              ],
               _toolButton(
                   NotebookTool.select, Icons.near_me_outlined, 'Select'),
               _toolButton(NotebookTool.pen, Icons.draw_outlined, 'Pen'),
@@ -88,16 +105,18 @@ class NotebookToolbar extends StatelessWidget {
                     ),
                   )),
               const VerticalDivider(),
-              IconButton(
-                tooltip: 'Undo',
-                onPressed: canUndo ? onUndo : null,
-                icon: const Icon(Icons.undo),
-              ),
-              IconButton(
-                tooltip: 'Redo',
-                onPressed: canRedo ? onRedo : null,
-                icon: const Icon(Icons.redo),
-              ),
+              if (showHistoryActions) ...[
+                IconButton(
+                  tooltip: 'Undo',
+                  onPressed: canUndo ? onUndo : null,
+                  icon: const Icon(Icons.undo),
+                ),
+                IconButton(
+                  tooltip: 'Redo',
+                  onPressed: canRedo ? onRedo : null,
+                  icon: const Icon(Icons.redo),
+                ),
+              ],
               IconButton(
                 tooltip: 'Delete selected element',
                 onPressed: hasSelection ? onDelete : null,

@@ -12,6 +12,7 @@ import 'data/models.dart';
 import 'router/app_router.dart';
 import 'theme/app_theme.dart';
 import 'providers/providers.dart';
+import 'services/sync_preference_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,6 +39,10 @@ void main() async {
     ),
   );
 
+  await SyncPreferenceService.instance.initializeForUser(
+    Supabase.instance.client.auth.currentUser?.id,
+  );
+
   runApp(
     const ProviderScope(
       child: JMNotesApp(),
@@ -61,11 +66,21 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp> {
 
     _authSubscription =
         Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+      unawaited(_applyLocalPreferencesFor(data.session?.user.id));
       final AuthChangeEvent event = data.event;
       if (event == AuthChangeEvent.passwordRecovery) {
         ref.read(appRouterProvider).go('/auth/update-password');
       }
     });
+  }
+
+  Future<void> _applyLocalPreferencesFor(String? userId) async {
+    await SyncPreferenceService.instance.initializeForUser(userId);
+    if (!mounted) return;
+    ref.invalidate(appThemeModeProvider);
+    ref.invalidate(uiTextScaleProvider);
+    ref.invalidate(syncEnabledProvider);
+    ref.invalidate(profileProvider);
   }
 
   @override

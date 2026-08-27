@@ -8,6 +8,7 @@ void main() {
   Map<String, dynamic> profileMap({
     Object? uiTextScale = 'medium',
     Object? themeMode = 'light',
+    bool syncStatus = true,
   }) =>
       {
         'id': 'profile-id',
@@ -15,17 +16,15 @@ void main() {
         'email': 'marcus@example.com',
         'ui_text_scale': uiTextScale,
         'theme_mode': themeMode,
-        'layout_preference': 'standard',
         'app_language': 'en',
-        'high_contrast': false,
-        'reduce_motion': false,
+        'sync_status': syncStatus,
         'created_at': createdAt.toIso8601String(),
         'updated_at': updatedAt.toIso8601String(),
       };
 
   test('profile preferences default invalid values safely', () {
     final profile = UserProfile.fromMap(
-      profileMap(uiTextScale: 'invalid', themeMode: 'system'),
+      profileMap(uiTextScale: 'x-large', themeMode: 'system'),
     );
 
     expect(profile.uiTextScale, UiTextScale.medium);
@@ -35,15 +34,24 @@ void main() {
   test('profile payload uses the renamed and constrained preference fields',
       () {
     final profile = UserProfile.fromMap(
-      profileMap(uiTextScale: 'x-large', themeMode: 'dark'),
+      profileMap(
+        uiTextScale: 'large',
+        themeMode: 'dark',
+        syncStatus: false,
+      ),
     );
     final payload = profile.toMap();
 
-    expect(profile.uiTextScale, UiTextScale.extraLarge);
+    expect(profile.uiTextScale, UiTextScale.large);
     expect(profile.themeMode, AppThemeMode.dark);
-    expect(payload['ui_text_scale'], 'x-large');
+    expect(profile.syncEnabled, isFalse);
+    expect(payload['ui_text_scale'], 'large');
     expect(payload['theme_mode'], 'dark');
+    expect(payload['sync_status'], isFalse);
     expect(payload, isNot(contains('font_size')));
+    expect(payload, isNot(contains('layout_preference')));
+    expect(payload, isNot(contains('high_contrast')));
+    expect(payload, isNot(contains('reduce_motion')));
   });
 
   test('legacy font_size is read during the database migration window', () {
@@ -51,5 +59,11 @@ void main() {
     map['font_size'] = 'large';
 
     expect(UserProfile.fromMap(map).uiTextScale, UiTextScale.large);
+  });
+
+  test('sync defaults to enabled for older profile payloads', () {
+    final map = profileMap()..remove('sync_status');
+
+    expect(UserProfile.fromMap(map).syncEnabled, isTrue);
   });
 }

@@ -17,6 +17,8 @@ import '../data/page_model.dart';
 import '../data/sync_status.dart';
 import '../local/local_database.dart';
 import '../services/connectivity_service.dart';
+import '../services/manual_sync_selection.dart';
+import '../services/sync_preference_service.dart';
 import 'textdoc_repository.dart';
 
 class NotebookSnapshot {
@@ -367,11 +369,23 @@ class NotebookRepository {
   Future<void> syncNotebook({
     required String pageId,
     required String userId,
+    bool manual = false,
+    ManualSyncSelection? selection,
   }) {
     final previous = _syncQueues[pageId] ?? Future<void>.value();
     final queued = previous.then<void>(
-      (_) => _syncNotebookInternal(pageId: pageId, userId: userId),
-      onError: (_, __) => _syncNotebookInternal(pageId: pageId, userId: userId),
+      (_) => _syncNotebookInternal(
+        pageId: pageId,
+        userId: userId,
+        manual: manual,
+        selection: selection,
+      ),
+      onError: (_, __) => _syncNotebookInternal(
+        pageId: pageId,
+        userId: userId,
+        manual: manual,
+        selection: selection,
+      ),
     );
     _syncQueues[pageId] = queued;
     unawaited(queued.then<void>(
@@ -381,12 +395,27 @@ class NotebookRepository {
     return queued;
   }
 
-  Future<void> syncAll(String userId) async {
-    await _pages.syncAll(userId);
+  Future<void> syncAll(
+    String userId, {
+    bool manual = false,
+    ManualSyncSelection? selection,
+  }) async {
+    if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
+    await _pages.syncAll(
+      userId,
+      manual: manual,
+      selection: selection,
+    );
     final notebookPages = (await _local.getPagesForUser(userId))
-        .where((page) => page.pageType == PageType.notebook);
+        .where((page) => page.pageType == PageType.notebook)
+        .where((page) => selection == null || selection.includesPage(page));
     for (final page in notebookPages) {
-      await syncNotebook(pageId: page.id, userId: userId);
+      await syncNotebook(
+        pageId: page.id,
+        userId: userId,
+        manual: manual,
+        selection: selection,
+      );
     }
   }
 
@@ -398,9 +427,16 @@ class NotebookRepository {
   Future<void> _syncNotebookInternal({
     required String pageId,
     required String userId,
+    required bool manual,
+    ManualSyncSelection? selection,
   }) async {
+    if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     if (!await ConnectivityService.instance.checkNow()) return;
-    await _pages.syncAll(userId);
+    await _pages.syncAll(
+      userId,
+      manual: manual,
+      selection: selection,
+    );
     final parent = await _local.getPageById(pageId);
     if (parent == null || parent.syncStatus != SyncStatus.synced) return;
 
@@ -505,6 +541,7 @@ class NotebookRepository {
   }
 
   Future<void> _pushLatestPage(String pageId, String userId) async {
+    if (!SyncPreferenceService.instance.canSync()) return;
     if (!await ConnectivityService.instance.checkNow()) return;
     final page = await _local.getNotebookPage(pageId);
     if (page == null || page.syncStatus == SyncStatus.synced) return;

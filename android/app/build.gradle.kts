@@ -8,7 +8,9 @@ plugins {
 android {
     namespace = "com.jm.notes"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // This machine already has stable NDK r28 installed. NDK r28+ produces
+    // 16 KB-aligned native libraries, including the local whisper.cpp build.
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

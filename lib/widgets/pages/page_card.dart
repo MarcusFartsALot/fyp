@@ -6,20 +6,21 @@
 import 'package:flutter/material.dart';
 import '../../data/page_model.dart';
 import '../../theme/app_theme.dart';
+import '../common/jm_surface_card.dart';
 
 IconData iconForPageType(String pageType) => switch (pageType) {
-  PageType.quicknote => Icons.bolt_outlined,
-  PageType.notebook => Icons.menu_book_outlined,
-  PageType.textdoc => Icons.description_outlined,
-  _ => Icons.insert_drive_file_outlined,
-};
+      PageType.quicknote => Icons.bolt_outlined,
+      PageType.notebook => Icons.menu_book_outlined,
+      PageType.textdoc => Icons.description_outlined,
+      _ => Icons.insert_drive_file_outlined,
+    };
 
 String labelForPageType(String pageType) => switch (pageType) {
-  PageType.quicknote => 'Quicknote',
-  PageType.notebook => 'Notebook',
-  PageType.textdoc => 'Text Doc',
-  _ => pageType,
-};
+      PageType.quicknote => 'Quicknote',
+      PageType.notebook => 'Notebook',
+      PageType.textdoc => 'Text Doc',
+      _ => pageType,
+    };
 
 class PageCard extends StatelessWidget {
   final NotePage page;
@@ -39,82 +40,78 @@ class PageCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final icon = iconForPageType(page.pageType);
 
-    return Material(
-      color: AppColors.cardBackground,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE8EAED)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
-                  shape: BoxShape.circle,
+    return JMSurfaceCard(
+      onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(14, 13, 8, 13),
+      child: Row(
+        children: [
+          JMIconBadge(icon: icon),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  page.displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                 ),
-                child: Icon(icon, color: AppColors.primary, size: 20),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(height: 4),
+                Row(
                   children: [
-                    Text(
-                      page.displayTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Text(
-                          labelForPageType(page.pageType),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        if (page.isPendingSync) ...[
-                          const SizedBox(width: 8),
-                          Icon(Icons.cloud_off_outlined,
-                              size: 12, color: AppColors.textSecondary),
-                          const SizedBox(width: 3),
-                          Text(
-                            'Pending sync',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textSecondary,
+                    Flexible(
+                      child: Text(
+                        labelForPageType(page.pageType),
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: AppColors.secondaryTextOf(context),
                             ),
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
+                    if (page.isPendingSync) ...[
+                      const SizedBox(width: 7),
+                      Icon(
+                        Icons.cloud_off_outlined,
+                        size: 13,
+                        color: AppColors.secondaryTextOf(context),
+                      ),
+                      const SizedBox(width: 3),
+                      Flexible(
+                        child: Text(
+                          'Pending sync',
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: AppColors.secondaryTextOf(context),
+                                  ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-              ),
-              PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert, size: 20),
-                onSelected: (value) {
-                  if (value == 'rename') onRename();
-                  if (value == 'delete') onDelete();
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'rename', child: Text('Rename')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete')),
-                ],
-              ),
+              ],
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Page actions',
+            icon: Icon(
+              Icons.more_horiz,
+              size: 22,
+              color: AppColors.secondaryTextOf(context),
+            ),
+            onSelected: (value) {
+              if (value == 'rename') onRename();
+              if (value == 'delete') onDelete();
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'rename', child: Text('Rename')),
+              PopupMenuItem(value: 'delete', child: Text('Delete')),
             ],
           ),
-        ),
+        ],
       ),
     );
   }

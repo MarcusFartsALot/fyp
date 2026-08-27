@@ -206,4 +206,15 @@ class SupabaseService {
 
   Future<void> updateProfile(UserProfile p) async =>
       _db.from('profiles').update(p.toMap()).eq('id', uid);
+
+  /// Patches only locally changed preference columns. Keeping this update
+  /// narrow avoids overwriting profile fields that may have changed on a
+  /// different device while the app was offline.
+  Future<void> updateProfilePreferences(Map<String, dynamic> values) async {
+    if (values.isEmpty) return;
+    await _db.from('profiles').update({
+      ...values,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', uid);
+  }
 }

@@ -31,7 +31,8 @@ class LocalDatabase {
   // v1: folders. v2: pages/page_drafts/annotations.
   // v3: page_drafts split into text_documents and quicknotes.
   // v4: notebooks and notebook_pages.
-  static const _dbVersion = 4;
+  // v5: canonical paper template values (`dotted_paper`, `squared_paper`).
+  static const _dbVersion = 5;
 
   Database? _db;
 
@@ -60,6 +61,9 @@ class LocalDatabase {
         }
         if (oldVersion < 4) {
           await _createNotebookTables(db);
+        }
+        if (oldVersion >= 4 && oldVersion < 5) {
+          await _migrateV4ToV5(db);
         }
       },
     );
@@ -260,7 +264,8 @@ class LocalDatabase {
         sync_status TEXT NOT NULL DEFAULT 'pendingCreate',
         CHECK (orientation IN ('portrait', 'landscape')),
         CHECK (default_paper_template IN (
-          'blank', 'dotted', 'squared', 'ruled_narrow', 'ruled_wide'
+          'blank', 'dotted_paper', 'squared_paper',
+          'ruled_narrow', 'ruled_wide'
         )),
         CHECK (
           imported_pdf_page_count IS NULL OR imported_pdf_page_count >= 1
@@ -293,13 +298,111 @@ class LocalDatabase {
         ),
         CHECK (canvas_width > 0),
         CHECK (canvas_height > 0),
-        CHECK (revision >= 1)
+        CHECK (revision >= 1),
+        CHECK (
+          paper_template IS NULL OR paper_template IN (
+            'blank', 'dotted_paper', 'squared_paper',
+            'ruled_narrow', 'ruled_wide'
+          )
+        )
       )
     ''');
     await db.execute(
       'CREATE INDEX idx_notebook_pages_notebook_id '
       'ON notebook_pages (notebook_id)',
     );
+  }
+
+  Future<void> _migrateV4ToV5(Database db) async {
+    // SQLite cannot replace a CHECK constraint in place. Rebuild both
+    // notebook tables so upgraded databases enforce the same canonical
+    // values as fresh installs, while normalizing rows created by v4.
+    await db.execute(
+      'DROP INDEX IF EXISTS idx_notebook_pages_notebook_id',
+    );
+    await db.execute('ALTER TABLE notebooks RENAME TO notebooks_v4');
+    await db.execute(
+      'ALTER TABLE notebook_pages RENAME TO notebook_pages_v4',
+    );
+
+    await _createNotebookTables(db);
+
+    await db.execute('''
+      INSERT INTO notebooks (
+        page_id,
+        cover_type,
+        size,
+        default_paper_template,
+        orientation,
+        imported_pdf_path,
+        imported_pdf_page_count,
+        local_pdf_path,
+        order_sync_pending,
+        created_at,
+        updated_at,
+        sync_status
+      )
+      SELECT
+        page_id,
+        cover_type,
+        size,
+        CASE default_paper_template
+          WHEN 'dotted' THEN 'dotted_paper'
+          WHEN 'squared' THEN 'squared_paper'
+          ELSE default_paper_template
+        END,
+        orientation,
+        imported_pdf_path,
+        imported_pdf_page_count,
+        local_pdf_path,
+        order_sync_pending,
+        created_at,
+        updated_at,
+        sync_status
+      FROM notebooks_v4
+    ''');
+
+    await db.execute('''
+      INSERT INTO notebook_pages (
+        id,
+        notebook_id,
+        page_number,
+        background_type,
+        paper_template,
+        pdf_page_number,
+        canvas_width,
+        canvas_height,
+        elements,
+        revision,
+        deleted_at,
+        created_at,
+        updated_at,
+        sync_status
+      )
+      SELECT
+        id,
+        notebook_id,
+        page_number,
+        background_type,
+        CASE paper_template
+          WHEN 'dotted' THEN 'dotted_paper'
+          WHEN 'squared' THEN 'squared_paper'
+          ELSE paper_template
+        END,
+        pdf_page_number,
+        canvas_width,
+        canvas_height,
+        elements,
+        revision,
+        deleted_at,
+        created_at,
+        updated_at,
+        sync_status
+      FROM notebook_pages_v4
+    ''');
+
+    await db.execute('DROP TABLE notebook_pages_v4');
+    await db.execute('DROP TABLE notebooks_v4');
   }
 
   // ── Folders ───────────────────────────────────────────────────────────

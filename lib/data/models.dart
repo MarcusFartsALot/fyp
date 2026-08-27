@@ -24,8 +24,7 @@ enum AppThemeMode {
 enum UiTextScale {
   small('small', 0.9),
   medium('medium', 1.0),
-  large('large', 1.15),
-  extraLarge('x-large', 1.3);
+  large('large', 1.15);
 
   const UiTextScale(this.value, this.factor);
 
@@ -36,13 +35,11 @@ enum UiTextScale {
         UiTextScale.small => 'Small',
         UiTextScale.medium => 'Medium',
         UiTextScale.large => 'Large',
-        UiTextScale.extraLarge => 'X-Large',
       };
 
   static UiTextScale fromValue(Object? value) => switch (value) {
         'small' => UiTextScale.small,
         'large' => UiTextScale.large,
-        'x-large' => UiTextScale.extraLarge,
         _ => UiTextScale.medium,
       };
 }
@@ -69,13 +66,10 @@ class UserProfile {
   final String id;
   final String fullName;
   final String email;
-  final String? mobilePhone;
   final UiTextScale uiTextScale;
   final AppThemeMode themeMode;
-  final String layoutPreference;
   final String appLanguage;
-  final bool highContrast;
-  final bool reduceMotion;
+  final bool syncEnabled;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -83,13 +77,10 @@ class UserProfile {
     required this.id,
     required this.fullName,
     required this.email,
-    this.mobilePhone,
     this.uiTextScale = UiTextScale.medium,
     this.themeMode = AppThemeMode.light,
-    this.layoutPreference = 'standard',
     this.appLanguage = 'en',
-    this.highContrast = false,
-    this.reduceMotion = false,
+    this.syncEnabled = true,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -99,15 +90,12 @@ class UserProfile {
       id: map['id'] as String,
       fullName: map['full_name'] as String,
       email: map['email'] as String,
-      mobilePhone: map['mobile_phone'] as String?,
       uiTextScale: UiTextScale.fromValue(
         map['ui_text_scale'] ?? map['font_size'],
       ),
       themeMode: AppThemeMode.fromValue(map['theme_mode']),
-      layoutPreference: map['layout_preference'] as String? ?? 'standard',
       appLanguage: map['app_language'] as String? ?? 'en',
-      highContrast: map['high_contrast'] as bool? ?? false,
-      reduceMotion: map['reduce_motion'] as bool? ?? false,
+      syncEnabled: map['sync_status'] as bool? ?? true,
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
     );
@@ -117,37 +105,29 @@ class UserProfile {
         'id': id,
         'full_name': fullName,
         'email': email,
-        if (mobilePhone != null) 'mobile_phone': mobilePhone,
         'ui_text_scale': uiTextScale.value,
         'theme_mode': themeMode.value,
-        'layout_preference': layoutPreference,
         'app_language': appLanguage,
-        'high_contrast': highContrast,
-        'reduce_motion': reduceMotion,
+        'sync_status': syncEnabled,
+        'updated_at': updatedAt.toUtc().toIso8601String(),
       };
 
   UserProfile copyWith({
     String? fullName,
-    String? mobilePhone,
     UiTextScale? uiTextScale,
     AppThemeMode? themeMode,
-    String? layoutPreference,
     String? appLanguage,
-    bool? highContrast,
-    bool? reduceMotion,
+    bool? syncEnabled,
   }) =>
       UserProfile(
         id: id,
         fullName: fullName ?? this.fullName,
         email: email,
-        mobilePhone: mobilePhone ?? this.mobilePhone,
         uiTextScale: uiTextScale ?? this.uiTextScale,
         themeMode: themeMode ?? this.themeMode,
-        layoutPreference: layoutPreference ?? this.layoutPreference,
         appLanguage: appLanguage ?? this.appLanguage,
-        highContrast: highContrast ?? this.highContrast,
-        reduceMotion: reduceMotion ?? this.reduceMotion,
+        syncEnabled: syncEnabled ?? this.syncEnabled,
         createdAt: createdAt,
-        updatedAt: DateTime.now(),
+        updatedAt: DateTime.now().toUtc(),
       );
 }

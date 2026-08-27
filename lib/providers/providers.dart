@@ -8,6 +8,8 @@ import '../data/text_document_model.dart';
 import '../data/annotation_model.dart';
 import '../services/supabase_service.dart';
 import '../services/connectivity_service.dart';
+import '../services/sync_coordinator.dart';
+import '../services/sync_preference_service.dart';
 import '../repositories/folder_repository.dart';
 import '../repositories/notebook_repository.dart';
 import '../repositories/textdoc_repository.dart';
@@ -47,23 +49,62 @@ final currentUserProvider = Provider<User?>((ref) {
 final profileProvider = FutureProvider<UserProfile?>((ref) async {
   final user = ref.watch(currentUserProvider);
   if (user == null) return null;
-  return ref.read(supabaseServiceProvider).getProfile();
+
+  final syncPreference = SyncPreferenceService.instance;
+  ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
+    final cameOnline = next.value == true && previous?.value != true;
+    if (cameOnline && syncPreference.hasPendingRemoteUpdate) {
+      ref.invalidateSelf();
+    }
+  });
+  await syncPreference.initializeForUser(user.id);
+  // Publish the device-local values before any network request. The app can
+  // therefore restore theme, text scale, and the sync switch while offline.
+  ref.read(appThemeModeProvider.notifier).state = syncPreference.themeMode;
+  ref.read(uiTextScaleProvider.notifier).state = syncPreference.uiTextScale;
+  ref.read(syncEnabledProvider.notifier).state = syncPreference.isEnabled;
+
+  final service = ref.read(supabaseServiceProvider);
+  final profile = await service.getProfile();
+  if (profile == null) return null;
+
+  await syncPreference.adoptRemoteProfile(profile);
+  if (syncPreference.hasPendingRemoteUpdate) {
+    final pendingValues = syncPreference.pendingRemoteValues;
+    try {
+      await service.updateProfilePreferences(pendingValues);
+      await syncPreference.markPendingRemoteValuesComplete(pendingValues);
+    } catch (_) {
+      // Local values remain authoritative until connectivity or profile
+      // access is restored and this provider retries.
+    }
+  }
+
+  final resolved = syncPreference.resolveProfile(profile);
+  ref.read(appThemeModeProvider.notifier).state = resolved.themeMode;
+  ref.read(uiTextScaleProvider.notifier).state = resolved.uiTextScale;
+  ref.read(syncEnabledProvider.notifier).state = resolved.syncEnabled;
+  return resolved;
 });
 
 // ── App-wide profile preferences ──────────────────────────────────────────
 
-final appThemeModeProvider = Provider<AppThemeMode>((ref) {
-  return ref.watch(profileProvider).maybeWhen(
-        data: (profile) => profile?.themeMode ?? AppThemeMode.light,
-        orElse: () => AppThemeMode.light,
-      );
+final appThemeModeProvider = StateProvider<AppThemeMode>(
+  (_) => SyncPreferenceService.instance.themeMode,
+);
+
+final uiTextScaleProvider = StateProvider<UiTextScale>(
+  (_) => SyncPreferenceService.instance.uiTextScale,
+);
+
+final syncEnabledProvider = StateProvider<bool>((ref) {
+  return SyncPreferenceService.instance.isEnabled;
 });
 
-final uiTextScaleProvider = Provider<UiTextScale>((ref) {
-  return ref.watch(profileProvider).maybeWhen(
-        data: (profile) => profile?.uiTextScale ?? UiTextScale.medium,
-        orElse: () => UiTextScale.medium,
-      );
+final manualSyncInProgressProvider = StateProvider<bool>((_) => false);
+
+final syncCoordinatorProvider = Provider<SyncCoordinator>((_) {
+  return SyncCoordinator();
 });
 
 // ── Folders (Offline-first) ─────────────────────────────────────────────────

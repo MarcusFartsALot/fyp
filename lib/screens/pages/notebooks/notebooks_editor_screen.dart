@@ -12,9 +12,14 @@ import '../../../data/notebook_page_model.dart';
 import '../../../data/page_model.dart';
 import '../../../providers/providers.dart';
 import '../../../repositories/notebook_repository.dart';
+import '../../../theme/app_theme.dart';
 import '../../../widgets/notebook/notebook_background.dart';
 import '../../../widgets/notebook/notebook_canvas.dart';
+import '../../../widgets/notebook/notebook_audio_sheet.dart';
+import '../../../widgets/notebook/notebook_continuous_pages.dart';
+import '../../../widgets/notebook/notebook_pages_sheet.dart';
 import '../../../widgets/notebook/notebook_toolbar.dart';
+import '../../../widgets/pages/editor_chrome.dart';
 
 class NotebooksEditorScreen extends ConsumerStatefulWidget {
   const NotebooksEditorScreen({super.key, required this.page});
@@ -26,12 +31,13 @@ class NotebooksEditorScreen extends ConsumerStatefulWidget {
       _NotebooksEditorScreenState();
 }
 
-class _NotebooksEditorScreenState
-    extends ConsumerState<NotebooksEditorScreen> {
+class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen> {
   static const Uuid _uuid = Uuid();
 
   final TransformationController _transformationController =
       TransformationController();
+  final NotebookPageNavigationController _pageNavigationController =
+      NotebookPageNavigationController();
   Timer? _saveDebounce;
   Future<void> _saveQueue = Future<void>.value();
   Notebook? _notebook;
@@ -46,6 +52,7 @@ class _NotebooksEditorScreenState
   Color _color = Colors.black;
   bool _hasPendingEdits = false;
   bool _isImporting = false;
+  bool _isCanvasZoomed = false;
   int _editGeneration = 0;
 
   NotebookPage? get _currentPage {
@@ -65,14 +72,28 @@ class _NotebooksEditorScreenState
       1;
 
   @override
+  void initState() {
+    super.initState();
+    _transformationController.addListener(_handleTransformationChanged);
+  }
+
+  @override
   void dispose() {
     _saveDebounce?.cancel();
+    _transformationController.removeListener(_handleTransformationChanged);
     _transformationController.dispose();
     super.dispose();
   }
 
+  void _handleTransformationChanged() {
+    final zoomed = _transformationController.value.getMaxScaleOnAxis() > 1.001;
+    if (zoomed == _isCanvasZoomed || !mounted) return;
+    setState(() => _isCanvasZoomed = zoomed);
+  }
+
   void _adoptSnapshot(NotebookSnapshot snapshot) {
-    final signature = '${snapshot.notebook.updatedAt.toIso8601String()}:'
+    final signature =
+        '${snapshot.notebook.updatedAt.toIso8601String()}:'
         '${snapshot.pages.map((page) => '${page.id}:${page.revision}:${page.pageNumber}').join('|')}';
     if (_snapshotSignature == signature) return;
     _snapshotSignature = signature;
@@ -82,9 +103,10 @@ class _NotebooksEditorScreenState
       setState(() {
         _notebook = snapshot.notebook;
         _pages = List<NotebookPage>.from(snapshot.pages);
-        _currentPageId = snapshot.pages.any((page) => page.id == previousPageId)
-            ? previousPageId
-            : snapshot.pages.firstOrNull?.id;
+        _currentPageId =
+            snapshot.pages.any((page) => page.id == previousPageId)
+                ? previousPageId
+                : snapshot.pages.firstOrNull?.id;
         if (!_hasPendingEdits) {
           _elements = List<NotebookElement>.from(
             _currentPage?.elements ?? const [],
@@ -133,16 +155,21 @@ class _NotebooksEditorScreenState
     final elements = _cloneElements(_elements);
     final generation = _editGeneration;
     _saveQueue = _saveQueue.then(
-      (_) => ref.read(notebookRepositoryProvider).updateElements(
+      (_) => ref
+          .read(notebookRepositoryProvider)
+          .updateElements(
             page: widget.page,
             notebookPageId: notebookPageId,
             elements: elements,
           ),
-      onError: (_, __) => ref.read(notebookRepositoryProvider).updateElements(
-            page: widget.page,
-            notebookPageId: notebookPageId,
-            elements: elements,
-          ),
+      onError:
+          (_, __) => ref
+              .read(notebookRepositoryProvider)
+              .updateElements(
+                page: widget.page,
+                notebookPageId: notebookPageId,
+                elements: elements,
+              ),
     );
     _saveQueue.then<void>(
       (_) {
@@ -229,86 +256,99 @@ class _NotebooksEditorScreenState
     var underline = current.underline;
     final updated = await showDialog<TextElement>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Edit text box'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  minLines: 3,
-                  maxLines: 8,
-                  style: TextStyle(
-                    fontSize: fontSize,
-                    fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-                    fontStyle: italic ? FontStyle.italic : FontStyle.normal,
-                    decoration: underline
-                        ? TextDecoration.underline
-                        : TextDecoration.none,
+      builder:
+          (dialogContext) => StatefulBuilder(
+            builder:
+                (context, setDialogState) => AlertDialog(
+                  title: const Text('Edit text box'),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextField(
+                          controller: controller,
+                          autofocus: true,
+                          minLines: 3,
+                          maxLines: 8,
+                          style: TextStyle(
+                            fontSize: fontSize,
+                            fontWeight:
+                                bold ? FontWeight.bold : FontWeight.normal,
+                            fontStyle:
+                                italic ? FontStyle.italic : FontStyle.normal,
+                            decoration:
+                                underline
+                                    ? TextDecoration.underline
+                                    : TextDecoration.none,
+                          ),
+                          decoration: const InputDecoration(
+                            hintText: 'Enter text',
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            IconButton(
+                              tooltip: 'Bold',
+                              isSelected: bold,
+                              onPressed:
+                                  () => setDialogState(() => bold = !bold),
+                              icon: const Icon(Icons.format_bold),
+                            ),
+                            IconButton(
+                              tooltip: 'Italic',
+                              isSelected: italic,
+                              onPressed:
+                                  () => setDialogState(() => italic = !italic),
+                              icon: const Icon(Icons.format_italic),
+                            ),
+                            IconButton(
+                              tooltip: 'Underline',
+                              isSelected: underline,
+                              onPressed:
+                                  () => setDialogState(
+                                    () => underline = !underline,
+                                  ),
+                              icon: const Icon(Icons.format_underline),
+                            ),
+                            Expanded(
+                              child: Slider(
+                                value: fontSize,
+                                min: 10,
+                                max: 42,
+                                divisions: 16,
+                                label: fontSize.round().toString(),
+                                onChanged:
+                                    (value) =>
+                                        setDialogState(() => fontSize = value),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                  decoration: const InputDecoration(hintText: 'Enter text'),
-                ),
-                Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'Bold',
-                      isSelected: bold,
-                      onPressed: () => setDialogState(() => bold = !bold),
-                      icon: const Icon(Icons.format_bold),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Cancel'),
                     ),
-                    IconButton(
-                      tooltip: 'Italic',
-                      isSelected: italic,
-                      onPressed: () => setDialogState(() => italic = !italic),
-                      icon: const Icon(Icons.format_italic),
-                    ),
-                    IconButton(
-                      tooltip: 'Underline',
-                      isSelected: underline,
-                      onPressed: () =>
-                          setDialogState(() => underline = !underline),
-                      icon: const Icon(Icons.format_underline),
-                    ),
-                    Expanded(
-                      child: Slider(
-                        value: fontSize,
-                        min: 10,
-                        max: 42,
-                        divisions: 16,
-                        label: fontSize.round().toString(),
-                        onChanged: (value) =>
-                            setDialogState(() => fontSize = value),
-                      ),
+                    FilledButton(
+                      onPressed:
+                          () => Navigator.pop(
+                            dialogContext,
+                            current.copyWith(
+                              text: controller.text,
+                              fontSize: fontSize,
+                              bold: bold,
+                              italic: italic,
+                              underline: underline,
+                            ),
+                          ),
+                      child: const Text('Save'),
                     ),
                   ],
                 ),
-              ],
-            ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(
-                dialogContext,
-                current.copyWith(
-                  text: controller.text,
-                  fontSize: fontSize,
-                  bold: bold,
-                  italic: italic,
-                  underline: underline,
-                ),
-              ),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
     );
     controller.dispose();
     if (updated == null || !mounted) return;
@@ -327,17 +367,17 @@ class _NotebooksEditorScreenState
     final element = _elements[index];
     final updated = switch (element) {
       TextElement value => value.copyWith(
-          x: (value.x + delta.dx).clamp(0, 1 - value.width),
-          y: (value.y + delta.dy).clamp(0, 1 - value.height),
-        ),
+        x: (value.x + delta.dx).clamp(0, 1 - value.width),
+        y: (value.y + delta.dy).clamp(0, 1 - value.height),
+      ),
       ImageElement value => value.copyWith(
-          x: (value.x + delta.dx).clamp(0, 1 - value.width),
-          y: (value.y + delta.dy).clamp(0, 1 - value.height),
-        ),
+        x: (value.x + delta.dx).clamp(0, 1 - value.width),
+        y: (value.y + delta.dy).clamp(0, 1 - value.height),
+      ),
       ShapeElement value => value.copyWith(
-          x: (value.x + delta.dx).clamp(0, 1 - value.width),
-          y: (value.y + delta.dy).clamp(0, 1 - value.height),
-        ),
+        x: (value.x + delta.dx).clamp(0, 1 - value.width),
+        y: (value.y + delta.dy).clamp(0, 1 - value.height),
+      ),
       _ => element,
     };
     setState(() {
@@ -353,17 +393,17 @@ class _NotebooksEditorScreenState
     final element = _elements[index];
     final updated = switch (element) {
       TextElement value => value.copyWith(
-          width: (value.width + delta.dx).clamp(.08, 1 - value.x),
-          height: (value.height + delta.dy).clamp(.05, 1 - value.y),
-        ),
+        width: (value.width + delta.dx).clamp(.08, 1 - value.x),
+        height: (value.height + delta.dy).clamp(.05, 1 - value.y),
+      ),
       ImageElement value => value.copyWith(
-          width: (value.width + delta.dx).clamp(.08, 1 - value.x),
-          height: (value.height + delta.dy).clamp(.05, 1 - value.y),
-        ),
+        width: (value.width + delta.dx).clamp(.08, 1 - value.x),
+        height: (value.height + delta.dy).clamp(.05, 1 - value.y),
+      ),
       ShapeElement value => value.copyWith(
-          width: (value.width + delta.dx).clamp(.05, 1 - value.x),
-          height: (value.height + delta.dy).clamp(.05, 1 - value.y),
-        ),
+        width: (value.width + delta.dx).clamp(.05, 1 - value.x),
+        height: (value.height + delta.dy).clamp(.05, 1 - value.y),
+      ),
       _ => element,
     };
     setState(() {
@@ -418,12 +458,31 @@ class _NotebooksEditorScreenState
     if (id != null) _eraseElement(id);
   }
 
-  Future<void> _switchPage(String pageId) async {
-    if (pageId == _currentPageId) return;
-    await _flushSave();
-    final page = _pages.firstWhere((value) => value.id == pageId);
-    if (!mounted) return;
+  void _cacheCurrentPageElements() {
+    final currentPageId = _currentPageId;
+    if (currentPageId == null) return;
+    final index = _pages.indexWhere((page) => page.id == currentPageId);
+    if (index < 0) return;
+    final next = List<NotebookPage>.from(_pages);
+    next[index] = next[index].copyWith(elements: _cloneElements(_elements));
+    _pages = next;
+  }
+
+  /// Changes the editing target without moving the document viewport.
+  ///
+  /// Pending edits for the previous page are captured before the active page
+  /// changes. The repository write remains serialized through [_saveQueue], so
+  /// quickly scrolling across pages cannot save one page's elements into
+  /// another page.
+  void _activatePage(String pageId) {
+    if (pageId == _currentPageId || !_pages.any((page) => page.id == pageId)) {
+      return;
+    }
+    _saveDebounce?.cancel();
+    if (_hasPendingEdits) _persistElements();
     setState(() {
+      _cacheCurrentPageElements();
+      final page = _pages.firstWhere((value) => value.id == pageId);
       _currentPageId = page.id;
       _elements = List<NotebookElement>.from(page.elements);
       _selectedElementId = null;
@@ -432,6 +491,17 @@ class _NotebooksEditorScreenState
       _hasPendingEdits = false;
       _transformationController.value = Matrix4.identity();
     });
+  }
+
+  Future<void> _switchPage(String pageId, {bool scrollToPage = true}) async {
+    _activatePage(pageId);
+    if (scrollToPage) {
+      await _pageNavigationController.animateToPage(pageId);
+    }
+  }
+
+  void _activatePageForInteraction(String pageId) {
+    if (pageId != _currentPageId) _activatePage(pageId);
   }
 
   Future<void> _addPage() async {
@@ -455,6 +525,11 @@ class _NotebooksEditorScreenState
       _hasPendingEdits = false;
       _transformationController.value = Matrix4.identity();
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(_pageNavigationController.animateToPage(newPage.id));
+      }
+    });
   }
 
   Future<void> _changeTemplate() async {
@@ -467,7 +542,9 @@ class _NotebooksEditorScreenState
       title: 'Paper template',
     );
     if (template == null || !mounted) return;
-    await ref.read(notebookRepositoryProvider).updatePageTemplate(
+    await ref
+        .read(notebookRepositoryProvider)
+        .updatePageTemplate(
           page: widget.page,
           notebookPage: page,
           paperTemplate: template,
@@ -477,57 +554,62 @@ class _NotebooksEditorScreenState
   Future<PaperTemplate?> _chooseTemplate(
     PaperTemplate initial, {
     required String title,
-  }) =>
-      showDialog<PaperTemplate>(
-        context: context,
-        builder: (dialogContext) => SimpleDialog(
+  }) => showDialog<PaperTemplate>(
+    context: context,
+    builder:
+        (dialogContext) => SimpleDialog(
           title: Text(title),
-          children: PaperTemplate.values
-              .map((template) => SimpleDialogOption(
-                    onPressed: () => Navigator.pop(dialogContext, template),
-                    child: Row(
-                      children: [
-                        Expanded(child: Text(template.label)),
-                        if (template == initial) const Icon(Icons.check),
-                      ],
+          children:
+              PaperTemplate.values
+                  .map(
+                    (template) => SimpleDialogOption(
+                      onPressed: () => Navigator.pop(dialogContext, template),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(template.label)),
+                          if (template == initial) const Icon(Icons.check),
+                        ],
+                      ),
                     ),
-                  ))
-              .toList(),
+                  )
+                  .toList(),
         ),
-      );
+  );
 
   Future<void> _deleteCurrentPage() async {
     final page = _currentPage;
     if (page == null) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete notebook page?'),
-        content: const Text('Its drawing, text, and images will be removed.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Delete notebook page?'),
+            content: const Text(
+              'Its drawing, text, and images will be removed.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Delete'),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
     );
     if (confirmed != true || !mounted) return;
     await _flushSave();
     try {
-      await ref.read(notebookRepositoryProvider).deleteNotebookPage(
-            page: widget.page,
-            notebookPage: page,
-          );
+      await ref
+          .read(notebookRepositoryProvider)
+          .deleteNotebookPage(page: widget.page, notebookPage: page);
     } on StateError catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.message)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
       }
     }
   }
@@ -536,54 +618,114 @@ class _NotebooksEditorScreenState
     final ordered = List<NotebookPage>.from(_pages);
     final result = await showDialog<List<String>>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Reorder pages'),
-          content: SizedBox(
-            width: 360,
-            height: 420,
-            child: ReorderableListView.builder(
-              itemCount: ordered.length,
-              onReorder: (oldIndex, newIndex) {
-                setDialogState(() {
-                  if (newIndex > oldIndex) newIndex--;
-                  final moved = ordered.removeAt(oldIndex);
-                  ordered.insert(newIndex, moved);
-                });
-              },
-              itemBuilder: (context, index) => ListTile(
-                key: ValueKey(ordered[index].id),
-                leading: const Icon(Icons.drag_handle),
-                title: Text('Page ${index + 1}'),
-                subtitle: Text(
-                  ordered[index].backgroundType == NotebookBackgroundType.pdf
-                      ? 'PDF page ${ordered[index].pdfPageNumber}'
-                      : ordered[index].paperTemplate?.label ?? 'Paper',
+      builder:
+          (dialogContext) => StatefulBuilder(
+            builder:
+                (context, setDialogState) => AlertDialog(
+                  title: const Text('Reorder pages'),
+                  content: SizedBox(
+                    width: 360,
+                    height: 420,
+                    child: ReorderableListView.builder(
+                      itemCount: ordered.length,
+                      onReorder: (oldIndex, newIndex) {
+                        setDialogState(() {
+                          if (newIndex > oldIndex) newIndex--;
+                          final moved = ordered.removeAt(oldIndex);
+                          ordered.insert(newIndex, moved);
+                        });
+                      },
+                      itemBuilder:
+                          (context, index) => ListTile(
+                            key: ValueKey(ordered[index].id),
+                            leading: const Icon(Icons.drag_handle),
+                            title: Text('Page ${index + 1}'),
+                            subtitle: Text(
+                              ordered[index].backgroundType ==
+                                      NotebookBackgroundType.pdf
+                                  ? 'PDF page ${ordered[index].pdfPageNumber}'
+                                  : ordered[index].paperTemplate?.label ??
+                                      'Paper',
+                            ),
+                          ),
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      onPressed:
+                          () => Navigator.pop(
+                            dialogContext,
+                            ordered.map((page) => page.id).toList(),
+                          ),
+                      child: const Text('Save order'),
+                    ),
+                  ],
                 ),
-              ),
-            ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(
-                dialogContext,
-                ordered.map((page) => page.id).toList(),
-              ),
-              child: const Text('Save order'),
-            ),
-          ],
-        ),
-      ),
     );
     if (result == null || !mounted) return;
-    await ref.read(notebookRepositoryProvider).reorderNotebookPages(
-          page: widget.page,
-          orderedPageIds: result,
-        );
+    await ref
+        .read(notebookRepositoryProvider)
+        .reorderNotebookPages(page: widget.page, orderedPageIds: result);
+  }
+
+  Future<void> _showPages() async {
+    final notebook = _notebook;
+    final currentPageId = _currentPageId;
+    if (notebook == null || currentPageId == null || _pages.isEmpty) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black54,
+      builder:
+          (sheetContext) => NotebookPagesSheet(
+            notebook: notebook,
+            pages: List<NotebookPage>.unmodifiable(_pages),
+            currentPageId: currentPageId,
+            onPageSelected: _switchPage,
+            onAddPage: _addPage,
+            onReorderPages: _showPageOrganizer,
+            onDeletePage: _deleteCurrentPage,
+            onChangeTemplate: _changeTemplate,
+            onAudioPressed: _showAudioAfterPanelClose,
+          ),
+    );
+  }
+
+  void _showAudioAfterPanelClose() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_showAudio());
+    });
+  }
+
+  void _showPagesAfterPanelClose() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_showPages());
+    });
+  }
+
+  Future<void> _showAudio() async {
+    final notebook = _notebook;
+    if (notebook == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black54,
+      builder:
+          (sheetContext) => NotebookAudioSheet(
+            notebookId: notebook.pageId,
+            onPagesPressed: _showPagesAfterPanelClose,
+            initialTranscriptionLanguage: widget.page.language,
+          ),
+    );
   }
 
   Future<void> _importPdf() async {
@@ -602,15 +744,14 @@ class _NotebooksEditorScreenState
     await _flushSave();
     setState(() => _isImporting = true);
     try {
-      await ref.read(notebookRepositoryProvider).importPdf(
-            page: widget.page,
-            sourcePath: sourcePath,
-          );
+      await ref
+          .read(notebookRepositoryProvider)
+          .importPdf(page: widget.page, sourcePath: sourcePath);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not import PDF: $error')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not import PDF: $error')));
       }
     } finally {
       if (mounted) setState(() => _isImporting = false);
@@ -625,74 +766,97 @@ class _NotebooksEditorScreenState
     var template = notebook.defaultPaperTemplate;
     final shouldSave = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Notebook settings'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: size,
-                decoration: const InputDecoration(labelText: 'Paper size'),
-                items: const ['A4', 'A5', 'Letter']
-                    .map((value) => DropdownMenuItem(
-                          value: value,
-                          child: Text(value),
-                        ))
-                    .toList(),
-                onChanged: (value) =>
-                    setDialogState(() => size = value ?? 'A4'),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<NotebookOrientation>(
-                initialValue: orientation,
-                decoration: const InputDecoration(labelText: 'Orientation'),
-                items: NotebookOrientation.values
-                    .map((value) => DropdownMenuItem(
-                          value: value,
-                          child: Text(
-                            value == NotebookOrientation.portrait
-                                ? 'Portrait'
-                                : 'Landscape',
-                          ),
-                        ))
-                    .toList(),
-                onChanged: (value) => setDialogState(
-                  () => orientation = value ?? NotebookOrientation.portrait,
+      builder:
+          (dialogContext) => StatefulBuilder(
+            builder:
+                (context, setDialogState) => AlertDialog(
+                  title: const Text('Notebook settings'),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        initialValue: size,
+                        decoration: const InputDecoration(
+                          labelText: 'Paper size',
+                        ),
+                        items:
+                            const ['A4', 'A5', 'Letter']
+                                .map(
+                                  (value) => DropdownMenuItem(
+                                    value: value,
+                                    child: Text(value),
+                                  ),
+                                )
+                                .toList(),
+                        onChanged:
+                            (value) =>
+                                setDialogState(() => size = value ?? 'A4'),
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<NotebookOrientation>(
+                        initialValue: orientation,
+                        decoration: const InputDecoration(
+                          labelText: 'Orientation',
+                        ),
+                        items:
+                            NotebookOrientation.values
+                                .map(
+                                  (value) => DropdownMenuItem(
+                                    value: value,
+                                    child: Text(
+                                      value == NotebookOrientation.portrait
+                                          ? 'Portrait'
+                                          : 'Landscape',
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                        onChanged:
+                            (value) => setDialogState(
+                              () =>
+                                  orientation =
+                                      value ?? NotebookOrientation.portrait,
+                            ),
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<PaperTemplate>(
+                        initialValue: template,
+                        decoration: const InputDecoration(
+                          labelText: 'Default new-page paper',
+                        ),
+                        items:
+                            PaperTemplate.values
+                                .map(
+                                  (value) => DropdownMenuItem(
+                                    value: value,
+                                    child: Text(value.label),
+                                  ),
+                                )
+                                .toList(),
+                        onChanged:
+                            (value) => setDialogState(
+                              () => template = value ?? PaperTemplate.blank,
+                            ),
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, false),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      child: const Text('Save'),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<PaperTemplate>(
-                initialValue: template,
-                decoration:
-                    const InputDecoration(labelText: 'Default new-page paper'),
-                items: PaperTemplate.values
-                    .map((value) => DropdownMenuItem(
-                          value: value,
-                          child: Text(value.label),
-                        ))
-                    .toList(),
-                onChanged: (value) => setDialogState(
-                  () => template = value ?? PaperTemplate.blank,
-                ),
-              ),
-            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
     );
     if (shouldSave != true || !mounted) return;
-    await ref.read(notebookRepositoryProvider).updateNotebookSettings(
+    await ref
+        .read(notebookRepositoryProvider)
+        .updateNotebookSettings(
           page: widget.page,
           size: size,
           orientation: orientation,
@@ -714,8 +878,11 @@ class _NotebooksEditorScreenState
   void _zoom(double factor) {
     final currentScale = _transformationController.value.getMaxScaleOnAxis();
     final target = (currentScale * factor).clamp(.5, 5.0);
-    _transformationController.value =
-        Matrix4.diagonal3Values(target, target, 1);
+    _transformationController.value = Matrix4.diagonal3Values(
+      target,
+      target,
+      1,
+    );
   }
 
   Future<void> _leave() async {
@@ -723,14 +890,75 @@ class _NotebooksEditorScreenState
     if (mounted) Navigator.of(context).pop();
   }
 
+  Widget _buildNotebookMoreMenu() => PopupMenuButton<String>(
+    key: const ValueKey('editor_more'),
+    tooltip: 'More options',
+    enabled: !_isImporting,
+    onSelected: (value) {
+      if (value == 'import') _importPdf();
+      if (value == 'organize') _showPageOrganizer();
+      if (value == 'settings') _showNotebookSettings();
+    },
+    itemBuilder:
+        (_) => const [
+          PopupMenuItem(value: 'import', child: Text('Import PDF')),
+          PopupMenuItem(value: 'organize', child: Text('Reorder pages')),
+          PopupMenuItem(value: 'settings', child: Text('Notebook settings')),
+        ],
+    child: SizedBox.square(
+      dimension: 40,
+      child: Icon(
+        Icons.more_horiz_rounded,
+        size: 22,
+        color:
+            _isImporting
+                ? AppColors.disabledTextOf(context)
+                : Theme.of(context).colorScheme.onSurface,
+      ),
+    ),
+  );
+
+  Widget _buildNotebookTitle() => ColoredBox(
+    color: AppColors.surfaceOf(context),
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.page.displayTitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+              ),
+              if (_isImporting) ...[
+                const SizedBox(width: 12),
+                const SizedBox.square(
+                  key: ValueKey('notebook_import_progress'),
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Divider(height: 1, color: AppColors.borderOf(context)),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final notebookAsync = ref.watch(notebookProvider(widget.page));
     ref.listen<AsyncValue<String>>(notebookSyncErrorProvider, (_, next) {
       next.whenData((message) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(message)));
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(message)));
         }
       });
     });
@@ -741,195 +969,141 @@ class _NotebooksEditorScreenState
         if (!didPop) _leave();
       },
       child: Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            tooltip: 'Save and go back',
-            onPressed: _leave,
-            icon: const Icon(Icons.arrow_back),
-          ),
-          title: Text(widget.page.displayTitle),
-          actions: [
-            if (_isImporting)
-              const Padding(
-                padding: EdgeInsets.all(14),
-                child: SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+        appBar: JMEditorTopBar(
+          onBack: _leave,
+          onUndo: _undoEdit,
+          onRedo: _redoEdit,
+          canUndo: _undo.isNotEmpty,
+          canRedo: _redo.isNotEmpty,
+          moreMenu: _buildNotebookMoreMenu(),
+        ),
+        body: Column(
+          children: [
+            _buildNotebookTitle(),
+            Expanded(
+              child: notebookAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error:
+                    (error, _) =>
+                        Center(child: Text('Could not load notebook: $error')),
+                data: (snapshot) {
+                  _adoptSnapshot(snapshot);
+                  final notebook = _notebook ?? snapshot.notebook;
+                  final pages = _pages.isEmpty ? snapshot.pages : _pages;
+                  final currentPage = _currentPage ?? pages.firstOrNull;
+                  if (currentPage == null) {
+                    return const Center(child: Text('Notebook has no pages.'));
+                  }
+                  return Column(
+                    children: [
+                      NotebookToolbar(
+                        tool: _tool,
+                        color: _color,
+                        canUndo: _undo.isNotEmpty,
+                        canRedo: _redo.isNotEmpty,
+                        hasSelection: _selectedElementId != null,
+                        onToolChanged: _setTool,
+                        onColorChanged:
+                            (color) => setState(() => _color = color),
+                        onUndo: _undoEdit,
+                        onRedo: _redoEdit,
+                        onDelete: _deleteSelected,
+                        onZoomIn: () => _zoom(1.25),
+                        onZoomOut: () => _zoom(.8),
+                        onPagesPressed: _showPages,
+                        showHistoryActions: false,
+                      ),
+                      Expanded(child: _canvasArea(notebook, pages)),
+                    ],
+                  );
+                },
               ),
-            PopupMenuButton<String>(
-              onSelected: (value) {
-                if (value == 'import') _importPdf();
-                if (value == 'organize') _showPageOrganizer();
-                if (value == 'settings') _showNotebookSettings();
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'import', child: Text('Import PDF')),
-                PopupMenuItem(value: 'organize', child: Text('Reorder pages')),
-                PopupMenuItem(
-                  value: 'settings',
-                  child: Text('Notebook settings'),
-                ),
-              ],
             ),
           ],
         ),
-        body: notebookAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) =>
-              Center(child: Text('Could not load notebook: $error')),
-          data: (snapshot) {
-            _adoptSnapshot(snapshot);
-            final notebook = _notebook ?? snapshot.notebook;
-            final pages = _pages.isEmpty ? snapshot.pages : _pages;
-            final currentPage = _currentPage ?? pages.firstOrNull;
-            if (currentPage == null) {
-              return const Center(child: Text('Notebook has no pages.'));
-            }
-            return Column(
-              children: [
-                NotebookToolbar(
-                  tool: _tool,
-                  color: _color,
-                  canUndo: _undo.isNotEmpty,
-                  canRedo: _redo.isNotEmpty,
-                  hasSelection: _selectedElementId != null,
-                  onToolChanged: _setTool,
-                  onColorChanged: (color) => setState(() => _color = color),
-                  onUndo: _undoEdit,
-                  onRedo: _redoEdit,
-                  onDelete: _deleteSelected,
-                  onZoomIn: () => _zoom(1.25),
-                  onZoomOut: () => _zoom(.8),
-                ),
-                Expanded(child: _canvasArea(notebook, currentPage)),
-                _pageBar(currentPage, pages),
-              ],
-            );
-          },
-        ),
       ),
     );
   }
 
-  Widget _canvasArea(Notebook notebook, NotebookPage page) => ColoredBox(
-        color: const Color(0xFFE5E7EB),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final aspectRatio =
-                page.backgroundType == NotebookBackgroundType.pdf
-                    ? page.canvasWidth / page.canvasHeight
-                    : notebook.orientation == NotebookOrientation.portrait
-                        ? 1 / math.sqrt2
-                        : math.sqrt2;
-            var width = constraints.maxWidth - 32;
-            var height = width / aspectRatio;
-            if (height > constraints.maxHeight - 32) {
-              height = constraints.maxHeight - 32;
-              width = height * aspectRatio;
-            }
-            return Center(
-              child: InteractiveViewer(
-                transformationController: _transformationController,
-                minScale: .5,
-                maxScale: 5,
-                panEnabled: _tool == NotebookTool.select,
-                scaleEnabled: _tool == NotebookTool.select,
-                boundaryMargin: const EdgeInsets.all(300),
-                clipBehavior: Clip.none,
-                child: SizedBox(
-                  width: width,
-                  height: height,
-                  child: Material(
-                    elevation: 5,
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: NotebookBackground(
-                            notebook: notebook,
-                            page: page,
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: NotebookCanvas(
-                            elements: _elements,
-                            tool: _tool,
-                            color: _color,
-                            selectedElementId: _selectedElementId,
-                            onStrokeCompleted: _addStroke,
-                            onEraseElement: _eraseElement,
-                            onCanvasTap: _canvasTapped,
-                            onSelectElement: (id) =>
-                                setState(() => _selectedElementId = id),
-                            onEditText: _editText,
-                            onInteractionStart: _recordHistory,
-                            onMoveElement: _moveElement,
-                            onResizeElement: _resizeElement,
-                            onInteractionEnd: _scheduleSave,
-                          ),
-                        ),
-                      ],
-                    ),
+  Widget _canvasArea(
+    Notebook notebook,
+    List<NotebookPage> pages,
+  ) => NotebookContinuousPages(
+    key: const ValueKey('notebook_edge_to_edge_canvas'),
+    pages: pages,
+    activePageId: _currentPageId ?? pages.first.id,
+    navigationController: _pageNavigationController,
+    onVisiblePageChanged:
+        (pageId) => unawaited(_switchPage(pageId, scrollToPage: false)),
+    pageBuilder:
+        (context, page, isActive) => InteractiveViewer(
+          key: ValueKey('notebook_page_canvas_${page.id}'),
+          transformationController: isActive ? _transformationController : null,
+          minScale: .5,
+          maxScale: 5,
+          // At the base scale a one-finger vertical drag belongs to the
+          // continuous document. Once zoomed, it pans the active page.
+          panEnabled:
+              isActive && _tool == NotebookTool.select && _isCanvasZoomed,
+          // Keep the base-scale canvas out of Flutter's scale gesture arena so
+          // one-finger drags reliably reach the vertical ListView. The toolbar
+          // starts zooming; pinch zoom and pan remain available while zoomed.
+          scaleEnabled:
+              isActive && _tool == NotebookTool.select && _isCanvasZoomed,
+          boundaryMargin: const EdgeInsets.all(300),
+          clipBehavior: Clip.hardEdge,
+          child: SizedBox.expand(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: NotebookBackground(notebook: notebook, page: page),
+                ),
+                Positioned.fill(
+                  child: NotebookCanvas(
+                    elements: isActive ? _elements : page.elements,
+                    tool: _tool,
+                    color: _color,
+                    selectedElementId: isActive ? _selectedElementId : null,
+                    onStrokeCompleted: (stroke) {
+                      _activatePageForInteraction(page.id);
+                      _addStroke(stroke);
+                    },
+                    onEraseElement: (elementId) {
+                      _activatePageForInteraction(page.id);
+                      _eraseElement(elementId);
+                    },
+                    onCanvasTap: (point) {
+                      _activatePageForInteraction(page.id);
+                      _canvasTapped(point);
+                    },
+                    onSelectElement: (elementId) {
+                      _activatePageForInteraction(page.id);
+                      setState(() => _selectedElementId = elementId);
+                    },
+                    onEditText: (elementId) {
+                      _activatePageForInteraction(page.id);
+                      unawaited(_editText(elementId));
+                    },
+                    onInteractionStart: () {
+                      _activatePageForInteraction(page.id);
+                      _recordHistory();
+                    },
+                    onMoveElement: (elementId, delta) {
+                      _activatePageForInteraction(page.id);
+                      _moveElement(elementId, delta);
+                    },
+                    onResizeElement: (elementId, delta) {
+                      _activatePageForInteraction(page.id);
+                      _resizeElement(elementId, delta);
+                    },
+                    onInteractionEnd: _scheduleSave,
                   ),
                 ),
-              ),
-            );
-          },
-        ),
-      );
-
-  Widget _pageBar(NotebookPage current, List<NotebookPage> pages) {
-    final index = pages.indexWhere((page) => page.id == current.id);
-    return SafeArea(
-      top: false,
-      child: Material(
-        elevation: 5,
-        color: Theme.of(context).colorScheme.surface,
-        child: SizedBox(
-          height: 58,
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: 'Previous page',
-                onPressed:
-                    index > 0 ? () => _switchPage(pages[index - 1].id) : null,
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Expanded(
-                child: Text(
-                  'Page ${index + 1} of ${pages.length}',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Next page',
-                onPressed: index < pages.length - 1
-                    ? () => _switchPage(pages[index + 1].id)
-                    : null,
-                icon: const Icon(Icons.chevron_right),
-              ),
-              if (current.backgroundType == NotebookBackgroundType.paper)
-                IconButton(
-                  tooltip: 'Change paper template',
-                  onPressed: _changeTemplate,
-                  icon: const Icon(Icons.grid_on_outlined),
-                ),
-              IconButton(
-                tooltip: 'Add page',
-                onPressed: _addPage,
-                icon: const Icon(Icons.note_add_outlined),
-              ),
-              IconButton(
-                tooltip: 'Delete page',
-                onPressed: _deleteCurrentPage,
-                icon: const Icon(Icons.delete_outline),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
-    );
-  }
+  );
 }
 
 List<NotebookElement> _cloneElements(List<NotebookElement> elements) => elements

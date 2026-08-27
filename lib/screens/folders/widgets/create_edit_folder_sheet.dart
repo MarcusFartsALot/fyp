@@ -82,7 +82,7 @@ class _CreateEditFolderSheetState extends State<CreateEditFolderSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
+                  color: AppColors.borderOf(context),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -120,8 +120,11 @@ class _CreateEditFolderSheetState extends State<CreateEditFolderSheet> {
                       color: hexToColor(hex),
                       shape: BoxShape.circle,
                       border: selected
-                          ? Border.all(color: Colors.black87, width: 2.5)
-                          : null,
+                          ? Border.all(
+                              color: Theme.of(context).colorScheme.onSurface,
+                              width: 2.5,
+                            )
+                          : Border.all(color: AppColors.borderOf(context)),
                     ),
                     child: selected
                         ? const Icon(Icons.check, color: Colors.white, size: 18)
@@ -146,12 +149,12 @@ class _CreateEditFolderSheetState extends State<CreateEditFolderSheet> {
                     height: 44,
                     decoration: BoxDecoration(
                       color: selected
-                          ? activeColor.withOpacity(0.15)
-                          : AppColors.surfaceVariant,
-                      shape: BoxShape.circle,
+                          ? activeColor.withValues(alpha: 0.14)
+                          : AppColors.subtleSurfaceOf(context),
+                      borderRadius: BorderRadius.circular(AppRadii.control),
                       border: selected
                           ? Border.all(color: activeColor, width: 2)
-                          : null,
+                          : Border.all(color: AppColors.borderOf(context)),
                     ),
                     child: Icon(
                       entry.value,

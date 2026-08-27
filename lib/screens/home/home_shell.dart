@@ -32,7 +32,7 @@ class HomeShell extends StatelessWidget {
         decoration: BoxDecoration(
           border: Border(
             top: BorderSide(
-              color: AppColors.primary.withOpacity(0.08),
+              color: AppColors.borderOf(context),
               width: 1,
             ),
           ),

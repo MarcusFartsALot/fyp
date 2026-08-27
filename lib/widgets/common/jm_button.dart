@@ -33,7 +33,7 @@ class JMButton extends StatelessWidget {
           padding:
           const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12)),
+              borderRadius: BorderRadius.circular(AppRadii.control)),
           textStyle: const TextStyle(
               fontFamily: 'Inter',
               fontSize: 15,
@@ -49,12 +49,12 @@ class JMButton extends StatelessWidget {
       style: ElevatedButton.styleFrom(
         backgroundColor: effectiveColor,
         foregroundColor: Colors.white,
-        disabledBackgroundColor: effectiveColor.withOpacity(0.5),
+        disabledBackgroundColor: effectiveColor.withValues(alpha: 0.5),
         disabledForegroundColor: Colors.white70,
         padding:
         const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12)),
+            borderRadius: BorderRadius.circular(AppRadii.control)),
         elevation: 0,
         textStyle: const TextStyle(
             fontFamily: 'Inter',

@@ -16,6 +16,7 @@ import '../../data/page_model.dart';
 import '../../providers/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/create_new_sheet.dart';
+import '../../widgets/common/jm_surface_card.dart';
 import '../../widgets/pages/page_card.dart';
 import '../pages/notebooks/notebook_creation_dialog.dart';
 import 'widgets/create_edit_folder_sheet.dart';
@@ -55,7 +56,8 @@ class FolderScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
       ),
       builder: (_) => const CreateNewSheet(
         title: 'Add to Folder',
@@ -164,7 +166,8 @@ class FolderScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
       ),
       builder: (_) => CreateEditFolderSheet(existing: folder),
     );
@@ -227,7 +230,25 @@ class FolderScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(folder.folderName),
+        toolbarHeight: 68,
+        title: Row(
+          children: [
+            JMIconBadge(
+              icon: folder.displayIcon,
+              color: color,
+              size: 38,
+              iconSize: 20,
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Text(
+                folder.folderName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
         actions: [
           PopupMenuButton<String>(
             onSelected: (value) {
@@ -258,19 +279,26 @@ class FolderScreen extends ConsumerWidget {
           return RefreshIndicator(
             onRefresh: () =>
                 ref.read(textDocRepositoryProvider).syncAll(userId),
-            child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-              itemCount: pages.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (context, i) {
-                final page = pages[i];
-                return PageCard(
-                  page: page,
-                  onTap: () => _openPage(context, page),
-                  onRename: () => _renamePage(context, ref, page),
-                  onDelete: () => _confirmDeletePage(context, ref, page),
-                );
-              },
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+              children: [
+                JMSectionLabel(
+                  title: 'Pages',
+                  trailing:
+                      '${pages.length} ${pages.length == 1 ? 'page' : 'pages'}',
+                ),
+                ...pages.map(
+                  (page) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: PageCard(
+                      page: page,
+                      onTap: () => _openPage(context, page),
+                      onRename: () => _renamePage(context, ref, page),
+                      onDelete: () => _confirmDeletePage(context, ref, page),
+                    ),
+                  ),
+                ),
+              ],
             ),
           );
         },
@@ -296,38 +324,34 @@ class _EmptyFolder extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.15),
-                shape: BoxShape.circle,
+        padding: const EdgeInsets.all(24),
+        child: JMSurfaceCard(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              JMIconBadge(icon: icon, color: color, size: 64, iconSize: 30),
+              const SizedBox(height: 20),
+              Text(
+                'This folder is empty',
+                style: Theme.of(context).textTheme.titleLarge,
               ),
-              child: Icon(icon, color: color, size: 32),
-            ),
-            const SizedBox(height: 20),
-            Text('This folder is empty',
-                style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text(
-              'Add a quicknote or text doc to get started.',
-              textAlign: TextAlign.center,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: onCreate,
-              icon: const Icon(Icons.add),
-              label: const Text('New Page'),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                'Add a quicknote, notebook, or text doc to get started.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppColors.secondaryTextOf(context),
+                    ),
+              ),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: onCreate,
+                icon: const Icon(Icons.add),
+                label: const Text('New Page'),
+              ),
+            ],
+          ),
         ),
       ),
     );

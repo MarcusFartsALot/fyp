@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import '../../data/folder_model.dart';
 import '../../theme/app_theme.dart';
+import '../common/jm_surface_card.dart';
 
 class FolderCard extends StatelessWidget {
   final Folder folder;
@@ -25,73 +26,53 @@ class FolderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = folder.displayColor;
 
-    return Material(
-      color: AppColors.cardBackground,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE8EAED)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return JMSurfaceCard(
+      onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(16, 14, 10, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: color.withOpacity(0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(folder.displayIcon, color: color, size: 20),
-                  ),
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert, size: 20),
-                    onSelected: (value) {
-                      if (value == 'edit') onEdit();
-                      if (value == 'delete') onDelete();
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Edit')),
-                      PopupMenuItem(value: 'delete', child: Text('Delete')),
-                    ],
-                  ),
+              JMIconBadge(icon: folder.displayIcon, color: color),
+              PopupMenuButton<String>(
+                tooltip: 'Folder actions',
+                icon: Icon(
+                  Icons.more_horiz,
+                  size: 22,
+                  color: AppColors.secondaryTextOf(context),
+                ),
+                onSelected: (value) {
+                  if (value == 'edit') onEdit();
+                  if (value == 'delete') onDelete();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
                 ],
               ),
-              const Spacer(),
-              Text(
-                folder.folderName,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              if (folder.isPendingSync) ...[
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Icon(Icons.cloud_off_outlined,
-                        size: 13, color: AppColors.textSecondary),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Pending sync',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
             ],
           ),
-        ),
+          const Spacer(),
+          Text(
+            folder.folderName,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            folder.isPendingSync ? 'Folder · Pending sync' : 'Folder',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppColors.secondaryTextOf(context),
+                ),
+          ),
+        ],
       ),
     );
   }

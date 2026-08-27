@@ -5,8 +5,8 @@ enum PaperTemplate { blank, dotted, squared, ruledNarrow, ruledWide }
 extension PaperTemplateX on PaperTemplate {
   String get value => switch (this) {
         PaperTemplate.blank => 'blank',
-        PaperTemplate.dotted => 'dotted',
-        PaperTemplate.squared => 'squared',
+        PaperTemplate.dotted => 'dotted_paper',
+        PaperTemplate.squared => 'squared_paper',
         PaperTemplate.ruledNarrow => 'ruled_narrow',
         PaperTemplate.ruledWide => 'ruled_wide',
       };
@@ -20,8 +20,12 @@ extension PaperTemplateX on PaperTemplate {
       };
 
   static PaperTemplate fromString(String? value) => switch (value) {
-        'dotted' => PaperTemplate.dotted,
-        'squared' => PaperTemplate.squared,
+        // `dotted` and `squared` were written by app/database versions before
+        // the public.paper_template_enum labels were made explicit. Continue
+        // accepting them so an offline row can be opened and rewritten using
+        // the canonical value during its next local/remote upsert.
+        'dotted_paper' || 'dotted' => PaperTemplate.dotted,
+        'squared_paper' || 'squared' => PaperTemplate.squared,
         'ruled_narrow' => PaperTemplate.ruledNarrow,
         'ruled_wide' => PaperTemplate.ruledWide,
         _ => PaperTemplate.blank,

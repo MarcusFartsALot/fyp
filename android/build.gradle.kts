@@ -15,6 +15,19 @@ subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
+
+// whisper_ggml 2.6.0 hard-pins an NDK 29 beta even though its native CMake
+// build only needs NDK r28's default 16 KB alignment. Use the already-installed
+// stable r28 toolchain for this dependency as well as the app.
+subprojects {
+    afterEvaluate {
+        if (name == "whisper_ggml") {
+            extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+                ndkVersion = "28.2.13676358"
+            }
+        }
+    }
+}
 subprojects {
     project.evaluationDependsOn(":app")
 }

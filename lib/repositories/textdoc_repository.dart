@@ -11,6 +11,8 @@ import '../data/sync_status.dart';
 import '../data/text_document_model.dart';
 import '../local/local_database.dart';
 import '../services/connectivity_service.dart';
+import '../services/manual_sync_selection.dart';
+import '../services/sync_preference_service.dart';
 
 /// Offline-first repository for page metadata and its text-based subtypes.
 ///
@@ -81,7 +83,7 @@ class TextDocRepository {
     return page;
   }
 
-  Future<void> editPage(
+  Future<NotePage> editPage(
     NotePage page, {
     String? pageTitle,
     String? color,
@@ -99,6 +101,7 @@ class TextDocRepository {
     await _local.upsertPage(updated);
     await _emit(page.userId);
     unawaited(_pushPage(updated));
+    return updated;
   }
 
   Future<TextDocument> getOrCreateTextDocument(String pageId) async {
@@ -127,6 +130,7 @@ class TextDocRepository {
     required List<dynamic> contentDelta,
     required String plainText,
   }) async {
+    await _requireOwnedPage(pageId: pageId, userId: userId);
     final current = await getOrCreateTextDocument(pageId);
     final unchanged =
         jsonEncode(current.contentDelta) == jsonEncode(contentDelta) &&
@@ -160,6 +164,7 @@ class TextDocRepository {
     String? backgroundColor,
     bool? isPinned,
   }) async {
+    await _requireOwnedPage(pageId: pageId, userId: userId);
     final current = await getOrCreateQuickNote(pageId);
     final nextBackground = backgroundColor ?? current.backgroundColor;
     final nextPinned = isPinned ?? current.isPinned;
@@ -208,11 +213,19 @@ class TextDocRepository {
     unawaited(_pushPage(deleted));
   }
 
-  Future<void> syncAll(String userId) {
+  Future<void> syncAll(
+    String userId, {
+    bool manual = false,
+    ManualSyncSelection? selection,
+  }) {
     final inFlight = _syncInFlight;
     if (inFlight != null) return inFlight;
 
-    final sync = _syncAllInternal(userId);
+    final sync = _syncAllInternal(
+      userId,
+      manual: manual,
+      selection: selection,
+    );
     _syncInFlight = sync;
     sync.then(
       (_) {
@@ -225,22 +238,43 @@ class TextDocRepository {
     return sync;
   }
 
-  Future<void> _syncAllInternal(String userId) async {
+  Future<void> _syncAllInternal(
+    String userId, {
+    required bool manual,
+    ManualSyncSelection? selection,
+  }) async {
+    if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     if (!await ConnectivityService.instance.checkNow()) return;
 
-    for (final page in await _local.getPendingPages(userId)) {
-      await _pushPage(page, silent: true);
+    for (final page in (await _local.getPendingPages(userId)).where(
+      (page) => selection == null || selection.includesPage(page),
+    )) {
+      await _pushPage(page, silent: true, manual: manual);
     }
     for (final document in await _local.getPendingTextDocuments(userId)) {
       final page = await _local.getPageById(document.pageId);
-      if (page != null) await _queueLatestContentPush(page, silent: true);
+      if (page != null &&
+          (selection == null || selection.includesPage(page))) {
+        await _queueLatestContentPush(
+          page,
+          silent: true,
+          manual: manual,
+        );
+      }
     }
     for (final quickNote in await _local.getPendingQuickNotes(userId)) {
       final page = await _local.getPageById(quickNote.pageId);
-      if (page != null) await _queueLatestContentPush(page, silent: true);
+      if (page != null &&
+          (selection == null || selection.includesPage(page))) {
+        await _queueLatestContentPush(
+          page,
+          silent: true,
+          manual: manual,
+        );
+      }
     }
 
-    await _pullRemotePages(userId);
+    await _pullRemotePages(userId, selection: selection);
     await _emit(userId);
   }
 
@@ -248,7 +282,12 @@ class TextDocRepository {
     await _pushPage(page);
   }
 
-  Future<void> _pushPage(NotePage page, {bool silent = false}) async {
+  Future<void> _pushPage(
+    NotePage page, {
+    bool silent = false,
+    bool manual = false,
+  }) async {
+    if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     if (!ConnectivityService.instance.isOnlineNow &&
         !await ConnectivityService.instance.checkNow()) {
       return;
@@ -290,7 +329,11 @@ class TextDocRepository {
       }
       if (!silent) await _emit(page.userId);
       if (syncedPage != null) {
-        unawaited(_queueLatestContentPush(syncedPage, silent: silent));
+        unawaited(_queueLatestContentPush(
+          syncedPage,
+          silent: silent,
+          manual: manual,
+        ));
       }
     } on PostgrestException catch (error) {
       _reportError(
@@ -305,11 +348,20 @@ class TextDocRepository {
   Future<void> _queueLatestContentPush(
     NotePage page, {
     bool silent = false,
+    bool manual = false,
   }) {
     final previous = _contentPushQueues[page.id] ?? Future<void>.value();
     final queued = previous.then<void>(
-      (_) => _pushLatestContent(page.id, silent: silent),
-      onError: (_, __) => _pushLatestContent(page.id, silent: silent),
+      (_) => _pushLatestContent(
+        page.id,
+        silent: silent,
+        manual: manual,
+      ),
+      onError: (_, __) => _pushLatestContent(
+        page.id,
+        silent: silent,
+        manual: manual,
+      ),
     );
     _contentPushQueues[page.id] = queued;
     unawaited(queued.then<void>(
@@ -330,7 +382,9 @@ class TextDocRepository {
   Future<void> _pushLatestContent(
     String pageId, {
     required bool silent,
+    bool manual = false,
   }) async {
+    if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     final page = await _local.getPageById(pageId);
     if (page == null || page.syncStatus != SyncStatus.synced) return;
 
@@ -400,12 +454,16 @@ class TextDocRepository {
     }
   }
 
-  Future<void> _pullRemotePages(String userId) async {
+  Future<void> _pullRemotePages(
+    String userId, {
+    ManualSyncSelection? selection,
+  }) async {
     final rows = await _remote.from('pages').select().eq('user_id', userId);
     final remotePages = <NotePage>[];
 
     for (final raw in rows) {
       final remote = NotePage.fromSupabaseMap(raw);
+      if (selection != null && !selection.includesPage(remote)) continue;
       remotePages.add(remote);
       final local = await _local.getPageById(remote.id);
       if (local == null) {
@@ -489,5 +547,16 @@ class TextDocRepository {
   void _reportError(String message) {
     debugPrint('[TextDocRepository] $message');
     _errorController.add(message);
+  }
+
+  Future<NotePage> _requireOwnedPage({
+    required String pageId,
+    required String userId,
+  }) async {
+    final page = await _local.getPageById(pageId);
+    if (page == null || page.deletedAt != null || page.userId != userId) {
+      throw StateError('The page is unavailable for the current user.');
+    }
+    return page;
   }
 }

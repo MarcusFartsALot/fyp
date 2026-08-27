@@ -16,6 +16,8 @@ import '../data/annotation_model.dart';
 import '../data/sync_status.dart';
 import '../local/local_database.dart';
 import '../services/connectivity_service.dart';
+import '../services/manual_sync_selection.dart';
+import '../services/sync_preference_service.dart';
 
 class AnnotationRepository {
   static final AnnotationRepository _instance = AnnotationRepository._();
@@ -198,10 +200,18 @@ class AnnotationRepository {
 
   // ── Sync ──────────────────────────────────────────────────────────────
 
-  Future<void> syncAll(String userId) {
+  Future<void> syncAll(
+    String userId, {
+    bool manual = false,
+    ManualSyncSelection? selection,
+  }) {
     final inFlight = _syncInFlight;
     if (inFlight != null) return inFlight;
-    final sync = _syncAllInternal(userId);
+    final sync = _syncAllInternal(
+      userId,
+      manual: manual,
+      selection: selection,
+    );
     _syncInFlight = sync;
     sync.then(
       (_) {
@@ -214,18 +224,28 @@ class AnnotationRepository {
     return sync;
   }
 
-  Future<void> _syncAllInternal(String userId) async {
+  Future<void> _syncAllInternal(
+    String userId, {
+    required bool manual,
+    ManualSyncSelection? selection,
+  }) async {
+    if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     if (!await ConnectivityService.instance.checkNow()) return;
 
     final pending = await _local.getPendingAnnotations(userId);
     for (final annotation in pending) {
+      if (selection != null) {
+        final page = await _local.getPageById(annotation.pageId);
+        if (page == null || !selection.includesPage(page)) continue;
+      }
       await _queueLatestAnnotationPush(
         annotationId: annotation.id,
         userId: userId,
         silent: true,
+        manual: manual,
       );
     }
-    await _pullRemote(userId);
+    await _pullRemote(userId, selection: selection);
     await _emit(userId);
   }
 
@@ -233,6 +253,7 @@ class AnnotationRepository {
     required String annotationId,
     required String userId,
     bool silent = false,
+    bool manual = false,
   }) {
     final previous =
         _annotationPushQueues[annotationId] ?? Future<void>.value();
@@ -240,7 +261,12 @@ class AnnotationRepository {
     Future<void> pushLatest() async {
       final latest = await _local.getAnnotationById(annotationId);
       if (latest == null || latest.syncStatus == SyncStatus.synced) return;
-      await _pushAnnotation(latest, userId: userId, silent: silent);
+      await _pushAnnotation(
+        latest,
+        userId: userId,
+        silent: silent,
+        manual: manual,
+      );
     }
 
     final queued = previous.then<void>(
@@ -267,7 +293,9 @@ class AnnotationRepository {
     Annotation annotation, {
     required String userId,
     bool silent = false,
+    bool manual = false,
   }) async {
+    if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     if (!ConnectivityService.instance.isOnlineNow &&
         !await ConnectivityService.instance.checkNow()) {
       return;
@@ -323,7 +351,10 @@ class AnnotationRepository {
     }
   }
 
-  Future<void> _pullRemote(String userId) async {
+  Future<void> _pullRemote(
+    String userId, {
+    ManualSyncSelection? selection,
+  }) async {
     final rows = await _remote
         .from('annotations')
         .select()
@@ -332,6 +363,10 @@ class AnnotationRepository {
     final remoteIds = <String>{};
     for (final row in rows) {
       final remote = Annotation.fromSupabaseMap(row as Map<String, dynamic>);
+      if (selection != null) {
+        final page = await _local.getPageById(remote.pageId);
+        if (page == null || !selection.includesPage(page)) continue;
+      }
       remoteIds.add(remote.id);
       final local = await _local.getAnnotationById(remote.id);
 
@@ -348,10 +383,26 @@ class AnnotationRepository {
     // No deleted_at to detect remote deletes with — instead, any locally
     // synced annotation whose id is missing from this fresh SELECT was
     // deleted on another device (or another session), so drop it here too.
-    final syncedLocalIds = await _local.getSyncedAnnotationIds(userId);
+    final syncedLocalIds = selection == null
+        ? await _local.getSyncedAnnotationIds(userId)
+        : {
+            for (final annotation
+                in await _local.getAnnotationsForUser(userId))
+              if (annotation.syncStatus == SyncStatus.synced &&
+                  await _annotationMatchesSelection(annotation, selection))
+                annotation.id,
+          };
     final goneRemotely = syncedLocalIds.difference(remoteIds);
     for (final id in goneRemotely) {
       await _local.deleteAnnotationRow(id);
     }
+  }
+
+  Future<bool> _annotationMatchesSelection(
+    Annotation annotation,
+    ManualSyncSelection selection,
+  ) async {
+    final page = await _local.getPageById(annotation.pageId);
+    return page != null && selection.includesPage(page);
   }
 }

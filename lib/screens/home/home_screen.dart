@@ -14,6 +14,7 @@ import '../../data/page_model.dart';
 import '../../providers/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/create_new_sheet.dart';
+import '../../widgets/common/jm_surface_card.dart';
 import '../../widgets/folders/folder_card.dart';
 import '../../widgets/pages/page_card.dart';
 import '../debug/local_db_debug_screen.dart';
@@ -57,7 +58,8 @@ class HomeScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
       ),
       builder: (_) => const CreateNewSheet(
         title: 'Create New',
@@ -97,7 +99,8 @@ class HomeScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
       ),
       builder: (_) => const CreateEditFolderSheet(),
     );
@@ -120,7 +123,8 @@ class HomeScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
       ),
       builder: (_) => CreateEditFolderSheet(existing: folder),
     );
@@ -250,14 +254,44 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('J&M Notes'),
+        toolbarHeight: 72,
+        title: Row(
+          children: [
+            const JMIconBadge(
+              icon: Icons.auto_stories_outlined,
+              size: 42,
+              iconSize: 21,
+            ),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'J&M Notes',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  'SMART NOTE WORKSPACE',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: AppColors.secondaryTextOf(context),
+                        letterSpacing: 1.1,
+                      ),
+                ),
+              ],
+            ),
+          ],
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 4),
             child: Icon(
               isOnline ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
               size: 20,
-              color: isOnline ? AppColors.success : AppColors.textSecondary,
+              color: isOnline
+                  ? AppColors.success
+                  : AppColors.secondaryTextOf(context),
             ),
           ),
           if (kDebugMode)
@@ -290,9 +324,14 @@ class HomeScreen extends ConsumerWidget {
               onRefresh: () =>
                   ref.read(folderRepositoryProvider).syncAll(userId),
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
                 children: [
-                  if (folders.isNotEmpty)
+                  if (folders.isNotEmpty) ...[
+                    JMSectionLabel(
+                      title: 'Folders',
+                      trailing:
+                          '${folders.length} ${folders.length == 1 ? 'folder' : 'folders'}',
+                    ),
                     GridView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
@@ -315,11 +354,13 @@ class HomeScreen extends ConsumerWidget {
                         );
                       },
                     ),
+                  ],
                   if (homePages.isNotEmpty) ...[
-                    const SizedBox(height: 24),
-                    Text('My notes',
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 12),
+                    JMSectionLabel(
+                      title: 'My notes',
+                      trailing:
+                          '${homePages.length} ${homePages.length == 1 ? 'page' : 'pages'}',
+                    ),
                     ...homePages.map((page) => Padding(
                           padding: const EdgeInsets.only(bottom: 10),
                           child: PageCard(
@@ -354,30 +395,38 @@ class _EmptyHome extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.home_outlined, size: 80, color: AppColors.textDisabled),
-            const SizedBox(height: 20),
-            Text('Welcome to J&M',
-                style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            Text(
-              'Create a folder, quicknote, notebook, or text doc to get started.',
-              textAlign: TextAlign.center,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: onCreate,
-              icon: const Icon(Icons.add),
-              label: const Text('Create New'),
-            ),
-          ],
+        padding: const EdgeInsets.all(24),
+        child: JMSurfaceCard(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const JMIconBadge(
+                icon: Icons.auto_stories_outlined,
+                size: 64,
+                iconSize: 30,
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'Welcome to J&M',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Create a folder, quicknote, notebook, or text doc to get started.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppColors.secondaryTextOf(context),
+                    ),
+              ),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: onCreate,
+                icon: const Icon(Icons.add),
+                label: const Text('Create New'),
+              ),
+            ],
+          ),
         ),
       ),
     );

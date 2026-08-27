@@ -18,6 +18,8 @@ import 'package:uuid/uuid.dart';
 import '../data/folder_model.dart';
 import '../local/local_database.dart';
 import '../services/connectivity_service.dart';
+import '../services/manual_sync_selection.dart';
+import '../services/sync_preference_service.dart';
 
 class FolderRepository {
   static final FolderRepository _instance = FolderRepository._();
@@ -29,12 +31,13 @@ class FolderRepository {
   SupabaseClient get _remote => Supabase.instance.client;
 
   final StreamController<List<Folder>> _controller =
-  StreamController<List<Folder>>.broadcast();
+      StreamController<List<Folder>>.broadcast();
 
   /// Emits a human-readable message whenever a push to Supabase fails, so
   /// the UI can show it directly instead of it only existing in debug logs.
   final StreamController<String> _errorController =
-  StreamController<String>.broadcast();
+      StreamController<String>.broadcast();
+  Future<void>? _syncInFlight;
 
   Stream<List<Folder>> watchFolders() => _controller.stream;
 
@@ -82,11 +85,11 @@ class FolderRepository {
   // ── Edit ────────────────────────────────────────────────────────────────
 
   Future<void> editFolder(
-      Folder folder, {
-        String? folderName,
-        String? icon,
-        String? color,
-      }) async {
+    Folder folder, {
+    String? folderName,
+    String? icon,
+    String? color,
+  }) async {
     final updated = folder.copyWith(
       folderName: folderName,
       icon: icon,
@@ -129,22 +132,64 @@ class FolderRepository {
 
   /// Pushes every pending local change, then pulls remote changes down.
   /// Safe to call repeatedly — on app start, on reconnect, or pull-to-refresh.
-  Future<void> syncAll(String userId) async {
+  Future<void> syncAll(
+    String userId, {
+    bool manual = false,
+    ManualSyncSelection? selection,
+  }) {
+    final inFlight = _syncInFlight;
+    if (inFlight != null) return inFlight;
+
+    final sync = _syncAllInternal(
+      userId,
+      manual: manual,
+      selection: selection,
+    );
+    _syncInFlight = sync;
+    sync.then(
+      (_) {
+        if (identical(_syncInFlight, sync)) _syncInFlight = null;
+      },
+      onError: (_, __) {
+        if (identical(_syncInFlight, sync)) _syncInFlight = null;
+      },
+    );
+    return sync;
+  }
+
+  Future<void> _syncAllInternal(
+    String userId, {
+    required bool manual,
+    ManualSyncSelection? selection,
+  }) async {
+    if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     if (!await ConnectivityService.instance.checkNow()) return;
 
-    final pending = await _local.getPendingFolders(userId);
+    final pending = (await _local.getPendingFolders(userId))
+        .where(
+          (folder) =>
+              selection == null || selection.includesFolderId(folder.id),
+        )
+        .toList(growable: false);
     for (final folder in pending) {
-      await _pushFolder(folder, userId: userId, silent: true);
+      await _pushFolder(
+        folder,
+        userId: userId,
+        silent: true,
+        manual: manual,
+      );
     }
-    await _pullRemote(userId);
+    await _pullRemote(userId, selection: selection);
     await _emit(userId);
   }
 
   Future<void> _pushFolder(
-      Folder folder, {
-        required String userId,
-        bool silent = false,
-      }) async {
+    Folder folder, {
+    required String userId,
+    bool silent = false,
+    bool manual = false,
+  }) async {
+    if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     if (!ConnectivityService.instance.isOnlineNow &&
         !await ConnectivityService.instance.checkNow()) {
       return; // stays pending locally; picked up by the next syncAll()
@@ -195,13 +240,18 @@ class FolderRepository {
     }
   }
 
-  Future<void> _pullRemote(String userId) async {
-    final rows =
-    await _remote.from('folders').select().eq('user_id', userId)
-    as List<dynamic>;
+  Future<void> _pullRemote(
+    String userId, {
+    ManualSyncSelection? selection,
+  }) async {
+    final rows = await _remote.from('folders').select().eq('user_id', userId)
+        as List<dynamic>;
 
     for (final row in rows) {
       final remote = Folder.fromSupabaseMap(row as Map<String, dynamic>);
+      if (selection != null && !selection.includesFolderId(remote.id)) {
+        continue;
+      }
       final local = await _local.getFolderById(remote.id);
 
       if (local == null) {
