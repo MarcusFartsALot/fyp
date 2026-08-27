@@ -1,0 +1,512 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jm_notes/data/notebook_audio_recording.dart';
+import 'package:jm_notes/services/audio_transcription_service.dart';
+import 'package:jm_notes/services/notebook_audio_player.dart';
+import 'package:jm_notes/services/notebook_audio_service.dart';
+import 'package:jm_notes/services/notebook_audio_storage.dart';
+import 'package:jm_notes/theme/app_theme.dart';
+import 'package:jm_notes/widgets/notebook/notebook_audio_sheet.dart';
+
+void main() {
+  testWidgets(
+    'audio panel opens clip details and explicitly transcribes on device',
+    (tester) async {
+      final now = DateTime.utc(2026, 8, 26, 2);
+      final recording = NotebookAudioRecording(
+        id: 'clip-1',
+        notebookId: 'notebook-1',
+        title: 'Audio Clip 1',
+        localPath: 'C:/test/audio.m4a',
+        durationMilliseconds: 6000,
+        sizeBytes: 42,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final store = _MemoryAudioStore([recording]);
+      final transcriber = _FakeTranscriptionService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: NotebookAudioSheet(
+              notebookId: 'notebook-1',
+              onPagesPressed: () {},
+              store: store,
+              transcriptionService: transcriber,
+              recorder: _FakeRecorder(),
+              player: _FakeAudioPlayer(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('notebook_audio_sheet')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('notebook_pages_tab')), findsOneWidget);
+      expect(find.byKey(const ValueKey('notebook_audio_tab')), findsOneWidget);
+      expect(find.text('Audio Clip 1'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('notebook_audio_clip-1')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Summary'), findsOneWidget);
+      expect(find.text('Transcript'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('notebook_generate_notes_placeholder')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('notebook_audio_transcript_tab')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('notebook_transcribe_button')),
+        findsOneWidget,
+      );
+      expect(find.text('Transcribe on Device'), findsOneWidget);
+      expect(
+        find.textContaining('Transcription runs privately on this device.'),
+        findsOneWidget,
+      );
+      expect(transcriber.callCount, 0);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('notebook_transcribe_button')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('notebook_transcribe_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hello from Whisper.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('notebook_selectable_transcript')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('notebook_copy_transcript')),
+        findsOneWidget,
+      );
+      expect(transcriber.callCount, 1);
+      expect(store.recordings.single.hasTranscript, isTrue);
+    },
+  );
+
+  testWidgets('plays, pauses, and seeks a recording inside the audio sheet', (
+    tester,
+  ) async {
+    final now = DateTime.utc(2026, 8, 26, 2);
+    final recording = NotebookAudioRecording(
+      id: 'clip-1',
+      notebookId: 'notebook-1',
+      title: 'Audio Clip 1',
+      localPath: 'C:/test/audio.m4a',
+      durationMilliseconds: 6000,
+      sizeBytes: 42,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final player = _FakeAudioPlayer();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: NotebookAudioSheet(
+            notebookId: 'notebook-1',
+            onPagesPressed: () {},
+            store: _MemoryAudioStore([recording]),
+            transcriptionService: _FakeTranscriptionService(),
+            recorder: _FakeRecorder(),
+            player: player,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notebook_audio_clip-1')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('notebook_audio_play')));
+    await tester.pump();
+
+    expect(player.loadedPath, recording.localPath);
+    expect(player.playCalls, 1);
+    expect(find.text('Pause'), findsOneWidget);
+
+    player.emitPosition(const Duration(seconds: 3));
+    await tester.pump();
+    expect(find.text('00:03'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('notebook_audio_play')));
+    await tester.pump();
+    expect(player.pauseCalls, 1);
+    expect(find.text('Play'), findsOneWidget);
+
+    final slider = tester.widget<Slider>(
+      find.byKey(const ValueKey('notebook_audio_seek')),
+    );
+    slider.onChanged!(4500);
+    await tester.pump();
+    expect(player.lastSeek, const Duration(milliseconds: 4500));
+
+    await tester.tap(find.byKey(const ValueKey('notebook_audio_detail_back')));
+    await tester.pump();
+    expect(player.stopCalls, 1);
+  });
+
+  testWidgets('shows and persists Whisper text while recording', (
+    tester,
+  ) async {
+    final store = _MemoryAudioStore(<NotebookAudioRecording>[]);
+    final transcriber = _FakeLiveTranscriptionService();
+    final recorder = _FakeStreamingRecorder();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: NotebookAudioSheet(
+            notebookId: 'notebook-1',
+            onPagesPressed: () {},
+            store: store,
+            transcriptionService: transcriber,
+            recorder: recorder,
+            player: _FakeAudioPlayer(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('notebook_transcription_language')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('English'), findsWidgets);
+    expect(find.text('Bahasa Melayu'), findsOneWidget);
+    expect(find.text('中文'), findsOneWidget);
+    await tester.tap(find.text('Bahasa Melayu'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('notebook_record_button')));
+    for (var attempt = 0; attempt < 20; attempt++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      final button = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('notebook_record_button')),
+      );
+      if (button.onPressed != null) break;
+    }
+    expect(transcriber.prepareCalls, 1);
+    expect(transcriber.startCalls, 1);
+    expect(transcriber.language, 'ms');
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('notebook_record_button')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    expect(
+      find.byKey(const ValueKey('notebook_live_transcript_preview')),
+      findsOneWidget,
+    );
+
+    recorder.emit(Uint8List.fromList(<int>[1, 2, 3, 4]));
+    transcriber.session.emit('The lecturer is introducing the topic.');
+    await tester.pump();
+    expect(find.text('The lecturer is introducing the topic.'), findsOneWidget);
+    expect(transcriber.session.audio, <int>[1, 2, 3, 4]);
+
+    transcriber.session.finalText =
+        'The lecturer is introducing the final topic.';
+    await tester.tap(find.byKey(const ValueKey('notebook_record_button')));
+    for (
+      var attempt = 0;
+      attempt < 20 &&
+          (store.recordings.isEmpty || !store.recordings.single.hasTranscript);
+      attempt++
+    ) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(store.recordings, hasLength(1));
+    expect(transcriber.session.stopCalls, 1);
+    expect(transcriber.session.stopCompleted, isTrue);
+    expect(transcriber.session.returnedText, transcriber.session.finalText);
+    expect(store.upsertCalls, 1);
+    expect(
+      store.recordings.single.transcript,
+      'The lecturer is introducing the final topic.',
+    );
+    expect(
+      store.recordings.single.transcriptionStatus,
+      NotebookAudioTranscriptionStatus.completed,
+    );
+    expect(
+      find.byKey(const ValueKey('notebook_live_transcript_preview')),
+      findsNothing,
+    );
+  });
+}
+
+class _MemoryAudioStore implements NotebookAudioStore {
+  _MemoryAudioStore(this.recordings);
+
+  List<NotebookAudioRecording> recordings;
+  int upsertCalls = 0;
+
+  @override
+  Future<String> createRecordingPath(String notebookId) async =>
+      'C:/test/new.m4a';
+
+  @override
+  Future<List<NotebookAudioRecording>> load(String notebookId) async =>
+      List<NotebookAudioRecording>.from(recordings);
+
+  @override
+  Future<NotebookAudioRecording> registerRecording({
+    required String notebookId,
+    required String localPath,
+    required Duration duration,
+    String? title,
+  }) async {
+    final now = DateTime.utc(2026, 8, 26, 3);
+    final recording = NotebookAudioRecording(
+      id: 'new-clip',
+      notebookId: notebookId,
+      title: title ?? 'Audio Clip 2',
+      localPath: localPath,
+      durationMilliseconds: duration.inMilliseconds,
+      sizeBytes: 0,
+      createdAt: now,
+      updatedAt: now,
+    );
+    recordings = [recording, ...recordings];
+    return recording;
+  }
+
+  @override
+  Future<void> remove({
+    required String notebookId,
+    required String recordingId,
+  }) async {
+    recordings = recordings
+        .where((recording) => recording.id != recordingId)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<void> upsert(NotebookAudioRecording recording) async {
+    upsertCalls += 1;
+    final index = recordings.indexWhere((item) => item.id == recording.id);
+    if (index == -1) {
+      recordings = [recording, ...recordings];
+      return;
+    }
+    final updated = List<NotebookAudioRecording>.from(recordings);
+    updated[index] = recording;
+    recordings = updated;
+  }
+}
+
+class _FakeTranscriptionService implements JMAudioTranscriptionService {
+  int callCount = 0;
+
+  @override
+  Future<String> transcribe({
+    required String audioPath,
+    String? language,
+  }) async {
+    callCount += 1;
+    return 'Hello from Whisper.';
+  }
+}
+
+class _FakeLiveTranscriptionService
+    implements JMAudioTranscriptionService, JMLiveAudioTranscriptionService {
+  int prepareCalls = 0;
+  int startCalls = 0;
+  String? language;
+  final _FakeLiveTranscriptionSession session = _FakeLiveTranscriptionSession();
+
+  @override
+  Future<void> prepareLiveTranscription() async {
+    prepareCalls += 1;
+  }
+
+  @override
+  Future<JMLiveAudioTranscriptionSession> startLiveTranscription({
+    String? language,
+  }) async {
+    startCalls += 1;
+    this.language = language;
+    return session;
+  }
+
+  @override
+  Future<String> transcribe({
+    required String audioPath,
+    String? language,
+  }) async => 'File fallback';
+}
+
+class _FakeLiveTranscriptionSession implements JMLiveAudioTranscriptionSession {
+  final StreamController<String> _partials = StreamController<String>();
+  final List<int> audio = <int>[];
+  String finalText = '';
+  String? returnedText;
+  int stopCalls = 0;
+  bool stopCompleted = false;
+  Future<String>? _stopFuture;
+
+  @override
+  Stream<String> get partials => _partials.stream;
+
+  void emit(String text) => _partials.add(text);
+
+  @override
+  void addAudio(Uint8List pcm16Bytes) => audio.addAll(pcm16Bytes);
+
+  @override
+  Future<String> stop() {
+    stopCalls += 1;
+    return _stopFuture ??= _finish();
+  }
+
+  Future<String> _finish() async {
+    await _partials.close();
+    stopCompleted = true;
+    returnedText = finalText;
+    return returnedText!;
+  }
+}
+
+class _FakeAudioPlayer implements NotebookAudioPlayerController {
+  final ValueNotifier<NotebookAudioPlaybackState> notifier =
+      ValueNotifier<NotebookAudioPlaybackState>(
+        const NotebookAudioPlaybackState(),
+      );
+
+  String? loadedPath;
+  int playCalls = 0;
+  int pauseCalls = 0;
+  int stopCalls = 0;
+  Duration? lastSeek;
+
+  @override
+  ValueListenable<NotebookAudioPlaybackState> get state => notifier;
+
+  @override
+  Future<void> load({
+    required String localPath,
+    required Duration fallbackDuration,
+  }) async {
+    loadedPath = localPath;
+    notifier.value = NotebookAudioPlaybackState(
+      localPath: localPath,
+      duration: fallbackDuration,
+    );
+  }
+
+  @override
+  Future<void> play() async {
+    playCalls += 1;
+    notifier.value = notifier.value.copyWith(isPlaying: true);
+  }
+
+  @override
+  Future<void> pause() async {
+    pauseCalls += 1;
+    notifier.value = notifier.value.copyWith(isPlaying: false);
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    lastSeek = position;
+    notifier.value = notifier.value.copyWith(position: position);
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCalls += 1;
+    loadedPath = null;
+    notifier.value = const NotebookAudioPlaybackState();
+  }
+
+  @override
+  Future<void> dispose() async {
+    notifier.dispose();
+  }
+
+  void emitPosition(Duration position) {
+    notifier.value = notifier.value.copyWith(position: position);
+  }
+}
+
+class _FakeRecorder implements NotebookAudioRecorderDriver {
+  @override
+  Future<void> cancel() async {}
+
+  @override
+  Future<void> dispose() async {}
+
+  @override
+  Future<bool> hasPermission() async => true;
+
+  @override
+  Future<void> start({required String path}) async {}
+
+  @override
+  Future<String?> stop() async => 'C:/test/new.m4a';
+}
+
+class _FakeStreamingRecorder
+    implements
+        NotebookAudioRecorderDriver,
+        NotebookAudioStreamingRecorderDriver {
+  final StreamController<Uint8List> _audio = StreamController<Uint8List>();
+  String? path;
+
+  void emit(Uint8List bytes) => _audio.add(bytes);
+
+  @override
+  Future<bool> hasPermission() async => true;
+
+  @override
+  Future<void> start({required String path}) async {
+    this.path = path;
+  }
+
+  @override
+  Future<Stream<Uint8List>> startPcm16Stream({required String path}) async {
+    this.path = path;
+    return _audio.stream;
+  }
+
+  @override
+  Future<String?> stop() async {
+    await _audio.close();
+    return path;
+  }
+
+  @override
+  Future<void> cancel() async {
+    if (!_audio.isClosed) await _audio.close();
+  }
+
+  @override
+  Future<void> dispose() async {
+    if (!_audio.isClosed) await _audio.close();
+  }
+}

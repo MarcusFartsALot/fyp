@@ -1,0 +1,1392 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+
+import '../../data/notebook_audio_recording.dart';
+import '../../services/audio_transcription_service.dart';
+import '../../services/local_whisper_service.dart';
+import '../../services/notebook_audio_player.dart';
+import '../../services/notebook_audio_service.dart';
+import '../../services/notebook_audio_storage.dart';
+import '../../theme/app_theme.dart';
+import '../common/jm_surface_card.dart';
+
+enum _AudioDetailTab { summary, transcript }
+
+enum _AudioClipAction { rename, delete }
+
+enum _TranscriptionLanguage {
+  english('en', 'English'),
+  malay('ms', 'Bahasa Melayu'),
+  chinese('zh', '中文');
+
+  const _TranscriptionLanguage(this.code, this.label);
+
+  final String code;
+  final String label;
+
+  static _TranscriptionLanguage fromCode(String? value) {
+    final primaryCode =
+        value?.trim().toLowerCase().split(RegExp('[-_]')).firstOrNull;
+    return switch (primaryCode) {
+      'ms' || 'may' => _TranscriptionLanguage.malay,
+      'zh' || 'cmn' => _TranscriptionLanguage.chinese,
+      _ => _TranscriptionLanguage.english,
+    };
+  }
+}
+
+/// Device-local recording, playback, and Whisper transcription panel for a
+/// Notebook. The panel deliberately has only Pages and Audio destinations.
+class NotebookAudioSheet extends StatefulWidget {
+  const NotebookAudioSheet({
+    super.key,
+    required this.notebookId,
+    required this.onPagesPressed,
+    this.initialTranscriptionLanguage = 'en',
+    this.store,
+    this.transcriptionService,
+    this.recorder,
+    this.player,
+  });
+
+  final String notebookId;
+  final VoidCallback onPagesPressed;
+  final String initialTranscriptionLanguage;
+
+  /// Optional dependencies keep the widget deterministic in tests.
+  final NotebookAudioStore? store;
+  final JMAudioTranscriptionService? transcriptionService;
+  final NotebookAudioRecorderDriver? recorder;
+  final NotebookAudioPlayerController? player;
+
+  @override
+  State<NotebookAudioSheet> createState() => _NotebookAudioSheetState();
+}
+
+class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
+  late final NotebookAudioStore _store;
+  late final JMAudioTranscriptionService _transcriptionService;
+  late final NotebookAudioRepository _repository;
+  late final NotebookAudioCaptureService _captureService;
+  late final NotebookAudioPlayerController _player;
+  late final bool _ownsTranscriptionService;
+  late final bool _ownsPlayer;
+
+  List<NotebookAudioRecording> _recordings = const [];
+  NotebookAudioRecording? _selectedRecording;
+  _AudioDetailTab _detailTab = _AudioDetailTab.summary;
+  Timer? _recordingTicker;
+  DateTime? _recordingStartedAt;
+  JMLiveAudioTranscriptionSession? _liveTranscriptionSession;
+  StreamSubscription<Uint8List>? _liveAudioSubscription;
+  StreamSubscription<String>? _livePartialSubscription;
+  String _liveTranscript = '';
+  String? _liveTranscriptionWarning;
+  bool _recordingWithoutLiveTranscript = false;
+  late _TranscriptionLanguage _transcriptionLanguage;
+  bool _isLoading = true;
+  bool _isRecordBusy = false;
+  bool _isTranscribing = false;
+  bool _isDisposing = false;
+  Future<void>? _recordingOperation;
+  String? _loadError;
+
+  bool get _isRecording => _captureService.isRecording;
+
+  Duration get _recordingElapsed {
+    final startedAt = _recordingStartedAt;
+    return startedAt == null
+        ? Duration.zero
+        : DateTime.now().difference(startedAt);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _transcriptionLanguage = _TranscriptionLanguage.fromCode(
+      widget.initialTranscriptionLanguage,
+    );
+    _store = widget.store ?? LocalNotebookAudioStore();
+    _ownsTranscriptionService = widget.transcriptionService == null;
+    _transcriptionService =
+        widget.transcriptionService ?? LocalWhisperTranscriptionService();
+    _repository = NotebookAudioRepository(
+      store: _store,
+      transcriptionService: _transcriptionService,
+    );
+    _captureService = NotebookAudioCaptureService(
+      store: _store,
+      recorder: widget.recorder ?? RecordNotebookAudioRecorder(),
+    );
+    _ownsPlayer = widget.player == null;
+    _player = widget.player ?? JustAudioNotebookAudioPlayerController();
+    unawaited(_loadRecordings());
+  }
+
+  @override
+  void dispose() {
+    _isDisposing = true;
+    _recordingTicker?.cancel();
+    unawaited(_disposeCaptureAndTranscription());
+    if (_ownsPlayer) {
+      unawaited(_player.dispose());
+    } else {
+      unawaited(_player.stop());
+    }
+    super.dispose();
+  }
+
+  Future<void> _disposeCaptureAndTranscription() async {
+    final recordingOperation = _recordingOperation;
+    if (recordingOperation != null) {
+      try {
+        await recordingOperation;
+      } on Object {
+        // The active operation already reports a user-safe error.
+      }
+    }
+    try {
+      await _captureService.dispose();
+    } on Object {
+      // The sheet is already closing; continue releasing Whisper resources.
+    }
+    await _liveAudioSubscription?.cancel();
+    final liveSession = _liveTranscriptionSession;
+    if (liveSession != null) {
+      try {
+        await liveSession.stop();
+      } on Object {
+        // Best-effort shutdown; the owned service releases the model below.
+      }
+    }
+    await _livePartialSubscription?.cancel();
+
+    final transcriptionService = _transcriptionService;
+    if (_ownsTranscriptionService &&
+        transcriptionService is JMDisposableAudioTranscriptionService) {
+      await (transcriptionService as JMDisposableAudioTranscriptionService)
+          .dispose();
+    }
+  }
+
+  Future<void> _loadRecordings() async {
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+      });
+    }
+    try {
+      final recordings = await _repository.list(widget.notebookId);
+      if (!mounted) return;
+      setState(() {
+        _recordings = recordings;
+        final selectedId = _selectedRecording?.id;
+        if (selectedId != null) {
+          _selectedRecording =
+              recordings
+                  .where((recording) => recording.id == selectedId)
+                  .firstOrNull;
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loadError = 'Could not load this notebook\'s audio.');
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _toggleRecording() async {
+    if (_isRecordBusy) return;
+    final wasRecording = _isRecording;
+    setState(() => _isRecordBusy = true);
+    try {
+      if (_isRecording) {
+        final completed = await _stopRecordingAndFinalizeTranscript();
+        final recording = completed.recording;
+        _recordingTicker?.cancel();
+        if (!mounted) return;
+        setState(() {
+          _recordingStartedAt = null;
+          _recordings = <NotebookAudioRecording>[
+            recording,
+            ..._recordings.where((item) => item.id != recording.id),
+          ];
+        });
+        _showMessage(completed.message);
+      } else {
+        await _startRecording();
+        if (!mounted) return;
+        setState(() => _recordingStartedAt = DateTime.now());
+        _recordingTicker?.cancel();
+        _recordingTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (mounted) setState(() {});
+        });
+      }
+    } on NotebookAudioPermissionException catch (error) {
+      _showMessage(error.toString());
+    } catch (_) {
+      _showMessage(
+        wasRecording
+            ? 'Could not stop the audio recording.'
+            : 'Could not start the audio recording.',
+      );
+    } finally {
+      if (wasRecording && !_isRecording) {
+        _recordingTicker?.cancel();
+        _recordingStartedAt = null;
+      }
+      if (mounted) setState(() => _isRecordBusy = false);
+    }
+  }
+
+  void _beginRecordingToggle() {
+    final operation = _toggleRecording();
+    _recordingOperation = operation;
+    unawaited(operation);
+  }
+
+  Future<void> _startRecording() async {
+    _liveTranscript = '';
+    _liveTranscriptionWarning = null;
+    _recordingWithoutLiveTranscript = false;
+
+    final liveTranscriptionService =
+        _transcriptionService is JMLiveAudioTranscriptionService
+            ? _transcriptionService as JMLiveAudioTranscriptionService
+            : null;
+    if (liveTranscriptionService == null ||
+        !_captureService.supportsLiveStreaming) {
+      await _captureService.start(widget.notebookId);
+      if (_isDisposing && _captureService.isRecording) {
+        await _captureService.cancel();
+      }
+      return;
+    }
+
+    JMLiveAudioTranscriptionSession? session;
+    try {
+      // Model preparation happens before opening the microphone so no speech
+      // is lost while Tiny is loaded (or downloaded on first use).
+      await liveTranscriptionService.prepareLiveTranscription();
+      if (_isDisposing) return;
+      final startedSession = await liveTranscriptionService
+          .startLiveTranscription(language: _transcriptionLanguage.code);
+      if (_isDisposing) {
+        await startedSession.stop();
+        return;
+      }
+      session = startedSession;
+      _liveTranscriptionSession = startedSession;
+      _livePartialSubscription = startedSession.partials.listen(
+        (text) {
+          final normalized = text.trim();
+          if (normalized.isEmpty || normalized == _liveTranscript) return;
+          _liveTranscript = normalized;
+          if (mounted) setState(() {});
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          _handleLiveTranscriptionError();
+        },
+      );
+
+      final pcm16Stream = await _captureService.startLive(widget.notebookId);
+      if (_isDisposing) {
+        await _captureService.cancel();
+        await _discardLiveSession(startedSession);
+        return;
+      }
+      _liveAudioSubscription = pcm16Stream.listen(
+        (chunk) {
+          try {
+            startedSession.addAudio(chunk);
+          } on Object {
+            _handleLiveTranscriptionError();
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          _handleLiveTranscriptionError();
+        },
+      );
+    } on NotebookAudioPermissionException {
+      await _discardLiveSession(session);
+      rethrow;
+    } on Object {
+      if (_captureService.isRecording) await _captureService.cancel();
+      await _discardLiveSession(session);
+      if (_isDisposing) return;
+      _recordingWithoutLiveTranscript = true;
+      _liveTranscriptionWarning =
+          'Live transcription is unavailable for this recording.';
+      // Recording must remain usable even when model setup or live inference
+      // fails. The saved clip can still use file transcription afterward.
+      await _captureService.start(widget.notebookId);
+      _showMessage(
+        'Live transcription is unavailable. Audio will still be recorded.',
+      );
+    }
+  }
+
+  Future<_CompletedAudioCapture> _stopRecordingAndFinalizeTranscript() async {
+    NotebookAudioRecording? recording;
+    var finalTranscript = _liveTranscript;
+    Object? captureError;
+    try {
+      recording = await _captureService.stop();
+    } catch (error) {
+      captureError = error;
+    }
+
+    // Capture.stop() drains and closes the PCM stream before returning, so all
+    // queued microphone chunks have already reached Whisper at this point.
+    final session = _liveTranscriptionSession;
+    if (session != null) {
+      try {
+        final transcript = (await session.stop()).trim();
+        if (transcript.isNotEmpty) finalTranscript = transcript;
+      } on Object {
+        _handleLiveTranscriptionError(notify: false);
+      }
+    }
+    _liveAudioSubscription = null;
+    _livePartialSubscription = null;
+    _liveTranscriptionSession = null;
+
+    if (captureError != null || recording == null) throw captureError!;
+
+    var savedRecording = recording;
+    if (finalTranscript.trim().isNotEmpty) {
+      try {
+        savedRecording = await _repository.saveTranscript(
+          recording,
+          finalTranscript,
+        );
+      } on Object {
+        _liveTranscriptionWarning =
+            'The audio was saved, but its live transcript was not.';
+      }
+    }
+
+    final message =
+        savedRecording.hasTranscript
+            ? 'Audio and live transcript saved.'
+            : _recordingWithoutLiveTranscript ||
+                _liveTranscriptionWarning != null
+            ? 'Audio saved. You can transcribe it from the Transcript tab.'
+            : 'Audio saved. No speech was detected for a live transcript.';
+    _liveTranscript = '';
+    _liveTranscriptionWarning = null;
+    _recordingWithoutLiveTranscript = false;
+    return _CompletedAudioCapture(savedRecording, message);
+  }
+
+  Future<void> _discardLiveSession(
+    JMLiveAudioTranscriptionSession? session,
+  ) async {
+    await _liveAudioSubscription?.cancel();
+    await _livePartialSubscription?.cancel();
+    if (session != null) {
+      try {
+        await session.stop();
+      } on Object {
+        // The caller is already falling back to ordinary WAV recording.
+      }
+    }
+    _liveAudioSubscription = null;
+    _livePartialSubscription = null;
+    _liveTranscriptionSession = null;
+  }
+
+  void _handleLiveTranscriptionError({bool notify = true}) {
+    final alreadyReported = _liveTranscriptionWarning != null;
+    _liveTranscriptionWarning =
+        'Live transcription stopped. The audio recording is still safe.';
+    if (mounted) setState(() {});
+    if (notify && !alreadyReported) {
+      _showMessage(
+        'Live transcription stopped, but audio recording will continue.',
+      );
+    }
+  }
+
+  Future<void> _togglePlayback(NotebookAudioRecording recording) async {
+    try {
+      var playback = _player.state.value;
+      if (playback.localPath != recording.localPath) {
+        await _player.load(
+          localPath: recording.localPath,
+          fallbackDuration: recording.duration,
+        );
+        playback = _player.state.value;
+      }
+      if (playback.isPlaying) {
+        await _player.pause();
+      } else {
+        await _player.play();
+      }
+    } catch (_) {
+      _showMessage('Could not play this recording inside J&M Notes.');
+    }
+  }
+
+  Future<void> _seekPlayback(
+    NotebookAudioRecording recording,
+    Duration position,
+  ) async {
+    try {
+      if (_player.state.value.localPath != recording.localPath) {
+        await _player.load(
+          localPath: recording.localPath,
+          fallbackDuration: recording.duration,
+        );
+      }
+      await _player.seek(position);
+    } catch (_) {
+      _showMessage('Could not seek in this recording.');
+    }
+  }
+
+  Future<void> _copyTranscript(NotebookAudioRecording recording) async {
+    final transcript = recording.transcript?.trim();
+    if (transcript == null || transcript.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: transcript));
+    _showMessage('Transcript copied.');
+  }
+
+  Future<void> _transcribeSelected() async {
+    final recording = _selectedRecording;
+    if (recording == null || _isTranscribing) return;
+    setState(() => _isTranscribing = true);
+    try {
+      final updated = await _repository.transcribe(
+        recording,
+        language: _transcriptionLanguage.code,
+      );
+      if (!mounted) return;
+      setState(() {
+        _selectedRecording = updated;
+        _recordings = _recordings
+            .map((item) => item.id == updated.id ? updated : item)
+            .toList(growable: false);
+        _detailTab = _AudioDetailTab.transcript;
+      });
+    } on NotebookAudioTranscriptionFailure catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _selectedRecording = error.recording;
+        _recordings = _recordings
+            .map(
+              (item) => item.id == error.recording.id ? error.recording : item,
+            )
+            .toList(growable: false);
+      });
+      _showMessage(error.toString());
+    } finally {
+      if (mounted) setState(() => _isTranscribing = false);
+    }
+  }
+
+  Future<void> _handleClipAction(_AudioClipAction action) async {
+    final recording = _selectedRecording;
+    if (recording == null) return;
+    switch (action) {
+      case _AudioClipAction.rename:
+        await _renameRecording(recording);
+      case _AudioClipAction.delete:
+        await _deleteRecording(recording);
+    }
+  }
+
+  Future<void> _renameRecording(NotebookAudioRecording recording) async {
+    final controller = TextEditingController(text: recording.title);
+    final title = await showDialog<String>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Rename audio clip'),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Clip name'),
+              onSubmitted: (value) => Navigator.pop(dialogContext, value),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, controller.text),
+                child: const Text('Save'),
+              ),
+            ],
+          ),
+    );
+    controller.dispose();
+    if (title == null || title.trim().isEmpty || !mounted) return;
+    final updated = await _repository.rename(recording, title);
+    if (!mounted) return;
+    setState(() {
+      _selectedRecording = updated;
+      _recordings = _recordings
+          .map((item) => item.id == updated.id ? updated : item)
+          .toList(growable: false);
+    });
+  }
+
+  Future<void> _deleteRecording(NotebookAudioRecording recording) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Delete audio clip?'),
+            content: const Text(
+              'This removes the device recording and its transcript.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+    );
+    if (confirmed != true || !mounted) return;
+    if (_player.state.value.localPath == recording.localPath) {
+      await _player.stop();
+    }
+    await _repository.delete(recording);
+    if (!mounted) return;
+    setState(() {
+      _recordings = _recordings
+          .where((item) => item.id != recording.id)
+          .toList(growable: false);
+      _selectedRecording = null;
+    });
+  }
+
+  void _closeThen(VoidCallback action) {
+    unawaited(_player.stop());
+    Navigator.of(context).pop();
+    action();
+  }
+
+  void _returnToAudioList() {
+    unawaited(_player.stop());
+    setState(() => _selectedRecording = null);
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: FractionallySizedBox(
+      heightFactor: .82,
+      alignment: Alignment.bottomCenter,
+      child: JMSurfaceCard(
+        key: const ValueKey('notebook_audio_sheet'),
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        padding: EdgeInsets.zero,
+        radius: AppRadii.sheet,
+        child: Column(
+          children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.strongBorderOf(context),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            if (_selectedRecording == null)
+              _buildListHeader()
+            else
+              _buildDetailHeader(_selectedRecording!),
+            Divider(height: 1, color: AppColors.borderOf(context)),
+            Expanded(
+              child:
+                  _selectedRecording == null
+                      ? _buildRecordingList()
+                      : _buildRecordingDetail(_selectedRecording!),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildListHeader() => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 8, 4),
+        child: Row(
+          children: [
+            const SizedBox(width: 48),
+            Expanded(
+              child: Text(
+                'Audio',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            IconButton(
+              key: const ValueKey('notebook_audio_close'),
+              tooltip: 'Close audio',
+              onPressed: () => Navigator.of(context).pop(),
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+        child: _AudioModeSelector(
+          onPagesPressed: () => _closeThen(widget.onPagesPressed),
+        ),
+      ),
+    ],
+  );
+
+  Widget _buildDetailHeader(NotebookAudioRecording recording) => Padding(
+    padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+    child: Row(
+      children: [
+        IconButton(
+          key: const ValueKey('notebook_audio_detail_back'),
+          tooltip: 'Back to audio clips',
+          onPressed: _returnToAudioList,
+          icon: const Icon(Icons.arrow_back_rounded),
+        ),
+        Expanded(
+          child: Text(
+            recording.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+        ),
+        PopupMenuButton<_AudioClipAction>(
+          key: const ValueKey('notebook_audio_more'),
+          tooltip: 'Audio clip options',
+          onSelected: _handleClipAction,
+          itemBuilder:
+              (_) => const [
+                PopupMenuItem(
+                  value: _AudioClipAction.rename,
+                  child: Text('Rename'),
+                ),
+                PopupMenuItem(
+                  value: _AudioClipAction.delete,
+                  child: Text('Delete'),
+                ),
+              ],
+          icon: const Icon(Icons.more_horiz_rounded),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildRecordingList() {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_loadError != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cloud_off_outlined, size: 36),
+              const SizedBox(height: 12),
+              Text(_loadError!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: _loadRecordings,
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        Expanded(
+          child:
+              _recordings.isEmpty
+                  ? _buildEmptyAudioState()
+                  : ListView.separated(
+                    key: const ValueKey('notebook_audio_list'),
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+                    itemCount: _recordings.length,
+                    separatorBuilder:
+                        (_, __) => Divider(
+                          height: 1,
+                          color: AppColors.borderOf(context),
+                        ),
+                    itemBuilder: (context, index) {
+                      final recording = _recordings[index];
+                      return ListTile(
+                        key: ValueKey('notebook_audio_${recording.id}'),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 5),
+                        leading: JMIconBadge(
+                          icon:
+                              recording.hasTranscript
+                                  ? Icons.graphic_eq_rounded
+                                  : Icons.mic_none_rounded,
+                          size: 44,
+                          iconSize: 21,
+                        ),
+                        title: Text(recording.title),
+                        subtitle: Text(
+                          '${_formatDate(recording.createdAt)}  ·  '
+                          '${_formatDuration(recording.duration)}',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap:
+                            () => setState(() {
+                              _selectedRecording = recording;
+                              _detailTab = _AudioDetailTab.summary;
+                            }),
+                      );
+                    },
+                  ),
+        ),
+        _buildRecordBar(),
+      ],
+    );
+  }
+
+  Widget _buildEmptyAudioState() => LayoutBuilder(
+    builder: (context, constraints) {
+      final minimumHeight =
+          constraints.maxHeight.isFinite
+              ? (constraints.maxHeight - 32).clamp(0.0, double.infinity)
+              : 0.0;
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minimumHeight),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const JMIconBadge(
+                  icon: Icons.mic_none_rounded,
+                  size: 52,
+                  iconSize: 25,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'No audio clips yet',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  'Record audio for this notebook and Whisper will create '
+                  'the transcript while you speak.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.secondaryTextOf(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _buildRecordBar() => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (_isRecording) _buildLiveTranscriptPreview(),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceOf(context),
+          border: Border(top: BorderSide(color: AppColors.borderOf(context))),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!_isRecording) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Transcription language',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
+              const SizedBox(height: 7),
+              _buildLanguageSelector(),
+              const SizedBox(height: 12),
+            ],
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                FilledButton.icon(
+                  key: const ValueKey('notebook_record_button'),
+                  onPressed: _isRecordBusy ? null : _beginRecordingToggle,
+                  style:
+                      _isRecording
+                          ? FilledButton.styleFrom(
+                            backgroundColor: AppColors.error,
+                          )
+                          : null,
+                  icon:
+                      _isRecordBusy
+                          ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                          : Icon(
+                            _isRecording
+                                ? Icons.stop_rounded
+                                : Icons.mic_none_rounded,
+                          ),
+                  label: Text(
+                    _isRecording
+                        ? 'Stop  ${_formatDuration(_recordingElapsed)}'
+                        : 'Record',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Widget _buildLiveTranscriptPreview() {
+    final warning = _liveTranscriptionWarning;
+    final hasLiveSession = _liveTranscriptionSession != null;
+    final previewText =
+        warning ??
+        (_liveTranscript.isNotEmpty
+            ? _liveTranscript
+            : hasLiveSession
+            ? 'Listening… Start speaking to see text here.'
+            : 'Recording audio. A transcript can be created after saving.');
+    return Container(
+      key: const ValueKey('notebook_live_transcript_preview'),
+      width: double.infinity,
+      constraints: const BoxConstraints(maxHeight: 132),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+      decoration: BoxDecoration(
+        color: AppColors.subtleSurfaceOf(context),
+        border: Border(top: BorderSide(color: AppColors.borderOf(context))),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            warning == null
+                ? Icons.graphic_eq_rounded
+                : Icons.info_outline_rounded,
+            color:
+                warning == null
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.error,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  hasLiveSession
+                      ? 'Live transcript · ${_transcriptionLanguage.label}'
+                      : 'Recording',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  previewText,
+                  key: const ValueKey('notebook_live_transcript_text'),
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.secondaryTextOf(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLanguageSelector() => Container(
+    key: const ValueKey('notebook_transcription_language'),
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    decoration: BoxDecoration(
+      color: AppColors.subtleSurfaceOf(context),
+      border: Border.all(color: AppColors.borderOf(context)),
+      borderRadius: BorderRadius.circular(AppRadii.control),
+    ),
+    child: DropdownButtonHideUnderline(
+      child: DropdownButton<_TranscriptionLanguage>(
+        value: _transcriptionLanguage,
+        isExpanded: true,
+        icon: const Icon(Icons.expand_more_rounded),
+        items: _TranscriptionLanguage.values
+            .map(
+              (language) => DropdownMenuItem<_TranscriptionLanguage>(
+                value: language,
+                child: Text(language.label),
+              ),
+            )
+            .toList(growable: false),
+        onChanged:
+            _isRecordBusy || _isRecording
+                ? null
+                : (language) {
+                  if (language != null) {
+                    setState(() => _transcriptionLanguage = language);
+                  }
+                },
+      ),
+    ),
+  );
+
+  Widget _buildRecordingDetail(NotebookAudioRecording recording) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+        child: _DetailTabSelector(
+          selected: _detailTab,
+          onChanged: (tab) => setState(() => _detailTab = tab),
+        ),
+      ),
+      Expanded(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child:
+              _detailTab == _AudioDetailTab.summary
+                  ? _buildSummary(recording)
+                  : _buildTranscript(recording),
+        ),
+      ),
+      _buildPlaybackFooter(recording),
+    ],
+  );
+
+  Widget _buildSummary(NotebookAudioRecording recording) =>
+      SingleChildScrollView(
+        key: const ValueKey('notebook_audio_summary'),
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              recording.hasTranscript
+                  ? 'The transcript is ready. Summary generation will be '
+                      'connected in a future update.'
+                  : 'To generate a summary, transcribe this recording first.',
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+            const SizedBox(height: 18),
+            OutlinedButton.icon(
+              key: const ValueKey('notebook_generate_notes_placeholder'),
+              onPressed: () => _showMessage('Generate Notes is coming soon.'),
+              icon: const Icon(Icons.auto_awesome_outlined),
+              label: const Text('Generate Notes'),
+            ),
+            if (!recording.hasTranscript) ...[
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed:
+                    () =>
+                        setState(() => _detailTab = _AudioDetailTab.transcript),
+                child: const Text('Open Transcript'),
+              ),
+            ],
+          ],
+        ),
+      );
+
+  Widget _buildTranscript(NotebookAudioRecording recording) {
+    if (_isTranscribing ||
+        recording.transcriptionStatus ==
+            NotebookAudioTranscriptionStatus.transcribing) {
+      return const Center(
+        key: ValueKey('notebook_audio_transcribing'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 14),
+            Text('Preparing on-device Whisper…'),
+          ],
+        ),
+      );
+    }
+    if (recording.hasTranscript) {
+      return SingleChildScrollView(
+        key: const ValueKey('notebook_audio_transcript'),
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    recording.transcribedAt == null
+                        ? 'Transcript'
+                        : 'Transcribed ${_formatDate(recording.transcribedAt!)}',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: AppColors.secondaryTextOf(context),
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  key: const ValueKey('notebook_copy_transcript'),
+                  onPressed: () => _copyTranscript(recording),
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: const Text('Copy'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SelectableText(
+              recording.transcript!,
+              key: const ValueKey('notebook_selectable_transcript'),
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final failed =
+        recording.transcriptionStatus ==
+        NotebookAudioTranscriptionStatus.failed;
+    return LayoutBuilder(
+      key: const ValueKey('notebook_audio_transcript_empty'),
+      builder: (context, constraints) {
+        final minimumContentHeight =
+            constraints.maxHeight > 56 ? constraints.maxHeight - 56 : 0.0;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(28),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minimumContentHeight),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const JMIconBadge(
+                    icon: Icons.subtitles_outlined,
+                    size: 58,
+                    iconSize: 28,
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    failed
+                        ? 'Transcription did not finish'
+                        : 'Create a transcript',
+                    style: Theme.of(context).textTheme.titleMedium,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    failed
+                        ? recording.transcriptionError ??
+                            'Please try again on this device.'
+                        : 'Transcription runs privately on this device. The '
+                            'first use downloads the faster Whisper Tiny model '
+                            '(about 75 MB); later transcriptions work offline.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color:
+                          failed
+                              ? Theme.of(context).colorScheme.error
+                              : AppColors.secondaryTextOf(context),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 300),
+                    child: _buildLanguageSelector(),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    key: const ValueKey('notebook_transcribe_button'),
+                    onPressed: _transcribeSelected,
+                    icon: const Icon(Icons.graphic_eq_rounded),
+                    label: Text(
+                      failed ? 'Retry Transcription' : 'Transcribe on Device',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPlaybackFooter(
+    NotebookAudioRecording recording,
+  ) => ValueListenableBuilder<NotebookAudioPlaybackState>(
+    valueListenable: _player.state,
+    builder: (context, playback, _) {
+      final isCurrent = playback.localPath == recording.localPath;
+      final isPlaying = isCurrent && playback.isPlaying;
+      final isLoading = isCurrent && playback.isLoading;
+      final duration =
+          isCurrent && playback.duration > Duration.zero
+              ? playback.duration
+              : recording.duration;
+      final position =
+          isCurrent
+              ? _clampPlaybackPosition(playback.position, duration)
+              : Duration.zero;
+      final maximumMilliseconds =
+          duration.inMilliseconds <= 0 ? 1 : duration.inMilliseconds;
+      final currentMilliseconds =
+          position.inMilliseconds.clamp(0, maximumMilliseconds).toDouble();
+
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+        decoration: BoxDecoration(
+          color: AppColors.subtleSurfaceOf(context),
+          border: Border(top: BorderSide(color: AppColors.borderOf(context))),
+        ),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceOf(context),
+                    borderRadius: BorderRadius.circular(AppRadii.small),
+                    border: Border.all(color: AppColors.borderOf(context)),
+                  ),
+                  child: const Text('1.0×'),
+                ),
+                const Spacer(),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('notebook_audio_play'),
+                  onPressed:
+                      isLoading ? null : () => _togglePlayback(recording),
+                  icon:
+                      isLoading
+                          ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                          : Icon(
+                            isPlaying
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                          ),
+                  label: Text(isPlaying ? 'Pause' : 'Play'),
+                ),
+                const Spacer(),
+                const SizedBox(width: 50),
+              ],
+            ),
+            Slider(
+              key: const ValueKey('notebook_audio_seek'),
+              min: 0,
+              max: maximumMilliseconds.toDouble(),
+              value: currentMilliseconds,
+              onChanged:
+                  !isCurrent || isLoading
+                      ? null
+                      : (value) => unawaited(
+                        _seekPlayback(
+                          recording,
+                          Duration(milliseconds: value.round()),
+                        ),
+                      ),
+            ),
+            Row(
+              children: [
+                Text(_formatDuration(position)),
+                const Spacer(),
+                Text(_formatDuration(duration)),
+              ],
+            ),
+            if (isCurrent && playback.errorMessage != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                playback.errorMessage!,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _CompletedAudioCapture {
+  const _CompletedAudioCapture(this.recording, this.message);
+
+  final NotebookAudioRecording recording;
+  final String message;
+}
+
+class _AudioModeSelector extends StatelessWidget {
+  const _AudioModeSelector({required this.onPagesPressed});
+
+  final VoidCallback onPagesPressed;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 44,
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: AppColors.subtleSurfaceOf(context),
+      border: Border.all(color: AppColors.borderOf(context)),
+      borderRadius: BorderRadius.circular(AppRadii.control),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: IconButton(
+            key: const ValueKey('notebook_pages_tab'),
+            tooltip: 'Pages',
+            onPressed: onPagesPressed,
+            icon: const Icon(Icons.description_outlined),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Material(
+            key: const ValueKey('notebook_audio_tab'),
+            color: AppColors.surfaceOf(context),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.small),
+              side: BorderSide(color: AppColors.borderOf(context)),
+            ),
+            child: const SizedBox.expand(
+              child: Tooltip(
+                message: 'Recorded audio',
+                child: Icon(Icons.mic_none_rounded),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _DetailTabSelector extends StatelessWidget {
+  const _DetailTabSelector({required this.selected, required this.onChanged});
+
+  final _AudioDetailTab selected;
+  final ValueChanged<_AudioDetailTab> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 44,
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: AppColors.subtleSurfaceOf(context),
+      border: Border.all(color: AppColors.borderOf(context)),
+      borderRadius: BorderRadius.circular(AppRadii.control),
+    ),
+    child: Row(
+      children: _AudioDetailTab.values
+          .map(
+            (tab) => Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Material(
+                  color:
+                      selected == tab
+                          ? AppColors.surfaceOf(context)
+                          : Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadii.small),
+                    side:
+                        selected == tab
+                            ? BorderSide(color: AppColors.borderOf(context))
+                            : BorderSide.none,
+                  ),
+                  child: InkWell(
+                    key: ValueKey('notebook_audio_${tab.name}_tab'),
+                    onTap: () => onChanged(tab),
+                    borderRadius: BorderRadius.circular(AppRadii.small),
+                    child: Center(
+                      child: Text(
+                        tab == _AudioDetailTab.summary
+                            ? 'Summary'
+                            : 'Transcript',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color:
+                              selected == tab
+                                  ? Theme.of(context).colorScheme.primary
+                                  : AppColors.secondaryTextOf(context),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          )
+          .toList(growable: false),
+    ),
+  );
+}
+
+String _formatDuration(Duration duration) {
+  final totalSeconds = duration.inSeconds.clamp(0, 359999);
+  final minutes = totalSeconds ~/ 60;
+  final seconds = totalSeconds % 60;
+  return '${minutes.toString().padLeft(2, '0')}:'
+      '${seconds.toString().padLeft(2, '0')}';
+}
+
+Duration _clampPlaybackPosition(Duration position, Duration duration) {
+  if (position.isNegative) return Duration.zero;
+  if (duration > Duration.zero && position > duration) return duration;
+  return position;
+}
+
+String _formatDate(DateTime value) =>
+    DateFormat('MMM d, yyyy').format(value.toLocal());
