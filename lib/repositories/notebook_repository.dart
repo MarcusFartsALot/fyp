@@ -49,12 +49,13 @@ class NotebookRepository {
 
   Stream<String> get syncErrors => _errorController.stream;
 
-  Stream<NotebookSnapshot> watchNotebook(String pageId) => _controllers
-      .putIfAbsent(
-        pageId,
-        () => StreamController<NotebookSnapshot>.broadcast(),
-      )
-      .stream;
+  Stream<NotebookSnapshot> watchNotebook(String pageId) =>
+      _controllers
+          .putIfAbsent(
+            pageId,
+            () => StreamController<NotebookSnapshot>.broadcast(),
+          )
+          .stream;
 
   Future<void> loadInitial({
     required String pageId,
@@ -139,9 +140,10 @@ class NotebookRepository {
       defaultPaperTemplate: defaultPaperTemplate,
       orientation: orientation,
       updatedAt: DateTime.now().toUtc(),
-      syncStatus: current.syncStatus == SyncStatus.pendingCreate
-          ? SyncStatus.pendingCreate
-          : SyncStatus.pendingUpdate,
+      syncStatus:
+          current.syncStatus == SyncStatus.pendingCreate
+              ? SyncStatus.pendingCreate
+              : SyncStatus.pendingUpdate,
     );
     await _local.upsertNotebook(updated);
     await _emit(page.id);
@@ -167,19 +169,58 @@ class NotebookRepository {
     return notebookPage;
   }
 
+  Future<NotebookPage> copyNotebookPage({
+    required NotePage page,
+    required NotebookPage source,
+  }) async {
+    final snapshot = await getOrCreateNotebook(page);
+    final now = DateTime.now().toUtc();
+    final copied = NotebookPage(
+      id: _uuid.v4(),
+      notebookId: page.id,
+      pageNumber: snapshot.pages.length + 1,
+      backgroundType: source.backgroundType,
+      paperTemplate: source.paperTemplate,
+      pdfPageNumber: source.pdfPageNumber,
+      canvasWidth: source.canvasWidth,
+      canvasHeight: source.canvasHeight,
+      elements:
+          source.elements
+              .map(
+                (element) => NotebookElement.fromJson(
+                  element.toJson()..['id'] = _uuid.v4(),
+                ),
+              )
+              .toList(),
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: SyncStatus.pendingCreate,
+    );
+    await _local.upsertNotebookPage(copied);
+    final order = snapshot.pages.map((p) => p.id).toList();
+    final index = order.indexOf(source.id);
+    order.insert(index < 0 ? order.length : index + 1, copied.id);
+    await reorderNotebookPages(page: page, orderedPageIds: order);
+    return (await _local.getNotebookPage(copied.id))!;
+  }
+
   Future<void> updatePageTemplate({
     required NotePage page,
     required NotebookPage notebookPage,
     required PaperTemplate paperTemplate,
   }) async {
     if (notebookPage.backgroundType != NotebookBackgroundType.paper) return;
-    final updated = notebookPage.copyWith(
+    // The dialog may have opened before the editor flushed newer ink.
+    final current = await _local.getNotebookPage(notebookPage.id);
+    if (current == null || current.deletedAt != null) return;
+    final updated = current.copyWith(
       paperTemplate: paperTemplate,
-      revision: notebookPage.revision + 1,
+      revision: current.revision + 1,
       updatedAt: DateTime.now().toUtc(),
-      syncStatus: notebookPage.syncStatus == SyncStatus.pendingCreate
-          ? SyncStatus.pendingCreate
-          : SyncStatus.pendingUpdate,
+      syncStatus:
+          current.syncStatus == SyncStatus.pendingCreate
+              ? SyncStatus.pendingCreate
+              : SyncStatus.pendingUpdate,
     );
     await _local.upsertNotebookPage(updated);
     await _emit(page.id);
@@ -196,8 +237,9 @@ class NotebookRepository {
     final oldJson = jsonEncode(
       current.elements.map((element) => element.toJson()).toList(),
     );
-    final newJson =
-        jsonEncode(elements.map((element) => element.toJson()).toList());
+    final newJson = jsonEncode(
+      elements.map((element) => element.toJson()).toList(),
+    );
     if (oldJson == newJson) {
       if (current.syncStatus != SyncStatus.synced) {
         unawaited(_queueLatestPagePush(current.id, page.userId));
@@ -209,9 +251,10 @@ class NotebookRepository {
       elements: List<NotebookElement>.from(elements),
       revision: current.revision + 1,
       updatedAt: DateTime.now().toUtc(),
-      syncStatus: current.syncStatus == SyncStatus.pendingCreate
-          ? SyncStatus.pendingCreate
-          : SyncStatus.pendingUpdate,
+      syncStatus:
+          current.syncStatus == SyncStatus.pendingCreate
+              ? SyncStatus.pendingCreate
+              : SyncStatus.pendingUpdate,
     );
     await _local.upsertNotebookPage(updated);
     await _emit(page.id);
@@ -234,30 +277,37 @@ class NotebookRepository {
         page.id,
         includeDeleted: true,
       );
-      final tombstoneNumber = allPages.fold<int>(
+      final tombstoneNumber =
+          allPages.fold<int>(
             2000000,
             (highest, value) => math.max(highest, value.pageNumber),
           ) +
           1;
-      await _local.upsertNotebookPage(notebookPage.copyWith(
-        pageNumber: tombstoneNumber,
-        deletedAt: DateTime.now().toUtc(),
-        updatedAt: DateTime.now().toUtc(),
-        syncStatus: SyncStatus.pendingDelete,
-      ));
+      await _local.upsertNotebookPage(
+        notebookPage.copyWith(
+          pageNumber: tombstoneNumber,
+          deletedAt: DateTime.now().toUtc(),
+          updatedAt: DateTime.now().toUtc(),
+          syncStatus: SyncStatus.pendingDelete,
+        ),
+      );
     }
-    final remaining = (await _local.getNotebookPages(page.id))
-        .asMap()
-        .entries
-        .map((entry) => entry.value.copyWith(
-              pageNumber: entry.key + 1,
-              revision: entry.value.revision + 1,
-              updatedAt: DateTime.now().toUtc(),
-              syncStatus: entry.value.syncStatus == SyncStatus.pendingCreate
-                  ? SyncStatus.pendingCreate
-                  : SyncStatus.pendingUpdate,
-            ))
-        .toList();
+    final remaining =
+        (await _local.getNotebookPages(page.id))
+            .asMap()
+            .entries
+            .map(
+              (entry) => entry.value.copyWith(
+                pageNumber: entry.key + 1,
+                revision: entry.value.revision + 1,
+                updatedAt: DateTime.now().toUtc(),
+                syncStatus:
+                    entry.value.syncStatus == SyncStatus.pendingCreate
+                        ? SyncStatus.pendingCreate
+                        : SyncStatus.pendingUpdate,
+              ),
+            )
+            .toList();
     await _local.replaceNotebookPageOrder(remaining);
     await _markOrderSyncPending(page.id);
     await _emit(page.id);
@@ -271,21 +321,24 @@ class NotebookRepository {
     final current = await _local.getNotebookPages(page.id);
     if (current.length != orderedPageIds.length) return;
     final byId = {
-      for (final notebookPage in current) notebookPage.id: notebookPage
+      for (final notebookPage in current) notebookPage.id: notebookPage,
     };
     final now = DateTime.now().toUtc();
     final reordered = <NotebookPage>[];
     for (var index = 0; index < orderedPageIds.length; index++) {
       final notebookPage = byId[orderedPageIds[index]];
       if (notebookPage == null) return;
-      reordered.add(notebookPage.copyWith(
-        pageNumber: index + 1,
-        revision: notebookPage.revision + 1,
-        updatedAt: now,
-        syncStatus: notebookPage.syncStatus == SyncStatus.pendingCreate
-            ? SyncStatus.pendingCreate
-            : SyncStatus.pendingUpdate,
-      ));
+      reordered.add(
+        notebookPage.copyWith(
+          pageNumber: index + 1,
+          revision: notebookPage.revision + 1,
+          updatedAt: now,
+          syncStatus:
+              notebookPage.syncStatus == SyncStatus.pendingCreate
+                  ? SyncStatus.pendingCreate
+                  : SyncStatus.pendingUpdate,
+        ),
+      );
     }
     await _local.replaceNotebookPageOrder(reordered);
     await _markOrderSyncPending(page.id);
@@ -317,23 +370,26 @@ class NotebookRepository {
         importedPdfPageCount: pageCount,
         localPdfPath: localPath,
         updatedAt: now,
-        syncStatus: snapshot.notebook.syncStatus == SyncStatus.pendingCreate
-            ? SyncStatus.pendingCreate
-            : SyncStatus.pendingUpdate,
+        syncStatus:
+            snapshot.notebook.syncStatus == SyncStatus.pendingCreate
+                ? SyncStatus.pendingCreate
+                : SyncStatus.pendingUpdate,
       );
       await _local.upsertNotebook(updatedNotebook);
 
       for (var index = 0; index < pageCount; index++) {
         final pdfPage = document.pages[index];
-        await _local.upsertNotebookPage(NotebookPage.pdf(
-          id: _uuid.v4(),
-          notebookId: page.id,
-          pageNumber: snapshot.pages.length + index + 1,
-          pdfPageNumber: index + 1,
-          canvasWidth: pdfPage.width,
-          canvasHeight: pdfPage.height,
-          now: now,
-        ));
+        await _local.upsertNotebookPage(
+          NotebookPage.pdf(
+            id: _uuid.v4(),
+            notebookId: page.id,
+            pageNumber: snapshot.pages.length + index + 1,
+            pdfPageNumber: index + 1,
+            canvasWidth: pdfPage.width,
+            canvasHeight: pdfPage.height,
+            now: now,
+          ),
+        );
       }
       await _emit(page.id);
       unawaited(syncNotebook(pageId: page.id, userId: page.userId));
@@ -350,8 +406,9 @@ class NotebookRepository {
   }) async {
     final extension = path.extension(sourcePath).toLowerCase();
     final notebookDirectory = await _notebookDirectory(page.id);
-    final imagesDirectory =
-        Directory(path.join(notebookDirectory.path, 'images'));
+    final imagesDirectory = Directory(
+      path.join(notebookDirectory.path, 'images'),
+    );
     await imagesDirectory.create(recursive: true);
     final destination = path.join(imagesDirectory.path, '$assetId$extension');
     await File(sourcePath).copy(destination);
@@ -380,18 +437,21 @@ class NotebookRepository {
         manual: manual,
         selection: selection,
       ),
-      onError: (_, __) => _syncNotebookInternal(
-        pageId: pageId,
-        userId: userId,
-        manual: manual,
-        selection: selection,
-      ),
+      onError:
+          (_, __) => _syncNotebookInternal(
+            pageId: pageId,
+            userId: userId,
+            manual: manual,
+            selection: selection,
+          ),
     );
     _syncQueues[pageId] = queued;
-    unawaited(queued.then<void>(
-      (_) => _removeSyncQueue(pageId, queued),
-      onError: (_, __) => _removeSyncQueue(pageId, queued),
-    ));
+    unawaited(
+      queued.then<void>(
+        (_) => _removeSyncQueue(pageId, queued),
+        onError: (_, __) => _removeSyncQueue(pageId, queued),
+      ),
+    );
     return queued;
   }
 
@@ -401,11 +461,7 @@ class NotebookRepository {
     ManualSyncSelection? selection,
   }) async {
     if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
-    await _pages.syncAll(
-      userId,
-      manual: manual,
-      selection: selection,
-    );
+    await _pages.syncAll(userId, manual: manual, selection: selection);
     final notebookPages = (await _local.getPagesForUser(userId))
         .where((page) => page.pageType == PageType.notebook)
         .where((page) => selection == null || selection.includesPage(page));
@@ -432,11 +488,7 @@ class NotebookRepository {
   }) async {
     if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     if (!await ConnectivityService.instance.checkNow()) return;
-    await _pages.syncAll(
-      userId,
-      manual: manual,
-      selection: selection,
-    );
+    await _pages.syncAll(userId, manual: manual, selection: selection);
     final parent = await _local.getPageById(pageId);
     if (parent == null || parent.syncStatus != SyncStatus.synced) return;
 
@@ -458,17 +510,18 @@ class NotebookRepository {
       if (notebook.localPdfPath != null && notebook.importedPdfPath != null) {
         final pdf = File(notebook.localPdfPath!);
         if (await pdf.exists()) {
-          await _remote.storage.from(_storageBucket).upload(
+          await _remote.storage
+              .from(_storageBucket)
+              .upload(
                 notebook.importedPdfPath!,
                 pdf,
                 fileOptions: const FileOptions(upsert: true),
               );
         }
       }
-      await _remote.from('notebooks').upsert(
-            notebook.toSupabaseUpsertMap(),
-            onConflict: 'page_id',
-          );
+      await _remote
+          .from('notebooks')
+          .upsert(notebook.toSupabaseUpsertMap(), onConflict: 'page_id');
       final latest = await _local.getNotebook(notebook.pageId);
       if (latest != null && !latest.updatedAt.isAfter(notebook.updatedAt)) {
         await _local.upsertNotebook(
@@ -485,23 +538,27 @@ class NotebookRepository {
   }
 
   Future<void> _pushPendingPages(String notebookId, String userId) async {
-    final pending = (await _local.getPendingNotebookPages(userId))
-        .where((page) => page.notebookId == notebookId)
-        .toList();
+    final pending =
+        (await _local.getPendingNotebookPages(
+          userId,
+        )).where((page) => page.notebookId == notebookId).toList();
     for (final page in pending.where(
       (page) => page.syncStatus == SyncStatus.pendingDelete,
     )) {
       await _pushNotebookPage(page);
     }
-    final updates = pending
-        .where((page) => page.syncStatus == SyncStatus.pendingUpdate)
-        .toList();
+    final updates =
+        pending
+            .where((page) => page.syncStatus == SyncStatus.pendingUpdate)
+            .toList();
     final notebook = await _local.getNotebook(notebookId);
     if (notebook?.orderSyncPending == true) {
       for (var index = 0; index < updates.length; index++) {
         try {
-          await _remote.from('notebook_pages').update(
-              {'page_number': 1000000 + index}).eq('id', updates[index].id);
+          await _remote
+              .from('notebook_pages')
+              .update({'page_number': 1000000 + index})
+              .eq('id', updates[index].id);
         } on PostgrestException catch (error) {
           _reportPostgrest('Notebook reorder staging failed', error);
           return;
@@ -517,12 +574,11 @@ class NotebookRepository {
       await _pushNotebookPage(page);
     }
 
-    final remaining = (await _local.getPendingNotebookPages(userId))
-        .where((page) => page.notebookId == notebookId);
+    final remaining = (await _local.getPendingNotebookPages(
+      userId,
+    )).where((page) => page.notebookId == notebookId);
     if (notebook?.orderSyncPending == true && remaining.isEmpty) {
-      await _local.upsertNotebook(notebook!.copyWith(
-        orderSyncPending: false,
-      ));
+      await _local.upsertNotebook(notebook!.copyWith(orderSyncPending: false));
     }
   }
 
@@ -533,10 +589,12 @@ class NotebookRepository {
       onError: (_, __) => _pushLatestPage(pageId, userId),
     );
     _pagePushQueues[pageId] = queued;
-    unawaited(queued.then<void>(
-      (_) => _removePageQueue(pageId, queued),
-      onError: (_, __) => _removePageQueue(pageId, queued),
-    ));
+    unawaited(
+      queued.then<void>(
+        (_) => _removePageQueue(pageId, queued),
+        onError: (_, __) => _removePageQueue(pageId, queued),
+      ),
+    );
     return queued;
   }
 
@@ -562,11 +620,12 @@ class NotebookRepository {
       }
 
       var pageToPush = page;
-      final remoteRevisionRow = await _remote
-          .from('notebook_pages')
-          .select('revision')
-          .eq('id', page.id)
-          .maybeSingle();
+      final remoteRevisionRow =
+          await _remote
+              .from('notebook_pages')
+              .select('revision')
+              .eq('id', page.id)
+              .maybeSingle();
       final remoteRevision = remoteRevisionRow?['revision'] as int?;
       if (remoteRevision != null && remoteRevision >= page.revision) {
         pageToPush = page.copyWith(
@@ -577,10 +636,9 @@ class NotebookRepository {
       }
 
       await _uploadPendingImages(pageToPush);
-      await _remote.from('notebook_pages').upsert(
-            pageToPush.toSupabaseUpsertMap(),
-            onConflict: 'id',
-          );
+      await _remote
+          .from('notebook_pages')
+          .upsert(pageToPush.toSupabaseUpsertMap(), onConflict: 'id');
       final latest = await _local.getNotebookPage(pageToPush.id);
       if (latest != null &&
           latest.revision == pageToPush.revision &&
@@ -603,7 +661,9 @@ class NotebookRepository {
       if (element.storagePath == null || element.localPath == null) continue;
       final file = File(element.localPath!);
       if (!await file.exists()) continue;
-      await _remote.storage.from(_storageBucket).upload(
+      await _remote.storage
+          .from(_storageBucket)
+          .upload(
             element.storagePath!,
             file,
             fileOptions: const FileOptions(upsert: true),
@@ -612,11 +672,12 @@ class NotebookRepository {
   }
 
   Future<void> _pullRemoteNotebook(String pageId, String userId) async {
-    final notebookRow = await _remote
-        .from('notebooks')
-        .select()
-        .eq('page_id', pageId)
-        .maybeSingle();
+    final notebookRow =
+        await _remote
+            .from('notebooks')
+            .select()
+            .eq('page_id', pageId)
+            .maybeSingle();
     if (notebookRow == null) return;
 
     var remoteNotebook = Notebook.fromSupabaseMap(notebookRow);
@@ -696,8 +757,9 @@ class NotebookRepository {
       final file = File(path.join(directory.path, filename));
       if (await file.exists()) return file.path;
       await file.parent.create(recursive: true);
-      final bytes =
-          await _remote.storage.from(_storageBucket).download(storagePath);
+      final bytes = await _remote.storage
+          .from(_storageBucket)
+          .download(storagePath);
       await file.writeAsBytes(bytes, flush: true);
       return file.path;
     } catch (error) {
@@ -718,13 +780,16 @@ class NotebookRepository {
   Future<void> _markOrderSyncPending(String notebookId) async {
     final notebook = await _local.getNotebook(notebookId);
     if (notebook == null) return;
-    await _local.upsertNotebook(notebook.copyWith(
-      orderSyncPending: true,
-      updatedAt: DateTime.now().toUtc(),
-      syncStatus: notebook.syncStatus == SyncStatus.pendingCreate
-          ? SyncStatus.pendingCreate
-          : SyncStatus.pendingUpdate,
-    ));
+    await _local.upsertNotebook(
+      notebook.copyWith(
+        orderSyncPending: true,
+        updatedAt: DateTime.now().toUtc(),
+        syncStatus:
+            notebook.syncStatus == SyncStatus.pendingCreate
+                ? SyncStatus.pendingCreate
+                : SyncStatus.pendingUpdate,
+      ),
+    );
   }
 
   Future<void> _emit(String pageId) async {

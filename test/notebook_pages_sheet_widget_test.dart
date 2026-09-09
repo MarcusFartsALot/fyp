@@ -34,6 +34,9 @@ void main() {
     Future<void> Function(String)? onPageSelected,
     VoidCallback? onAddPage,
     VoidCallback? onAudioPressed,
+    ValueChanged<String>? onEditPage,
+    ValueChanged<String>? onDeletePage,
+    ValueChanged<String>? onChangeTemplate,
   }) async {
     tester.view.physicalSize = const Size(600, 900);
     tester.view.devicePixelRatio = 1;
@@ -50,8 +53,9 @@ void main() {
             onPageSelected: onPageSelected ?? (_) async {},
             onAddPage: onAddPage ?? () {},
             onReorderPages: () {},
-            onDeletePage: () {},
-            onChangeTemplate: () {},
+            onDeletePage: onDeletePage ?? (_) {},
+            onChangeTemplate: onChangeTemplate ?? (_) {},
+            onEditPage: onEditPage ?? (_) {},
             onAudioPressed: onAudioPressed,
           ),
         ),
@@ -59,8 +63,9 @@ void main() {
     );
   }
 
-  testWidgets('shows only Pages and Audio destinations with page thumbnails',
-      (tester) async {
+  testWidgets('shows only Pages and Audio destinations with page thumbnails', (
+    tester,
+  ) async {
     await pumpSheet(tester, onAudioPressed: () {});
 
     expect(find.byTooltip('Pages'), findsOneWidget);
@@ -88,13 +93,79 @@ void main() {
     expect(selectedId, 'page-2');
   });
 
-  testWidgets('add tile invokes the existing add-page operation',
-      (tester) async {
+  testWidgets('add tile invokes the existing add-page operation', (
+    tester,
+  ) async {
     var addCount = 0;
     await pumpSheet(tester, onAddPage: () => addCount++);
 
     await tester.tap(find.byKey(const ValueKey('notebook_add_page_tile')));
     await tester.pump();
     expect(addCount, 1);
+  });
+
+  testWidgets(
+    'holding an unselected page offers editing and deletion for that page',
+    (tester) async {
+      String? edited;
+      await pumpSheet(tester, onEditPage: (id) => edited = id);
+      await tester.longPress(
+        find.byKey(const ValueKey('notebook_page_page-2')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Edit page'), findsOneWidget);
+      expect(find.text('Delete page'), findsOneWidget);
+      await tester.tap(find.text('Edit page'));
+      await tester.pumpAndSettle();
+      expect(edited, 'page-2');
+    },
+  );
+
+  testWidgets(
+    'page menu deletes the held page, not the previously selected page',
+    (tester) async {
+      String? deleted;
+      await pumpSheet(tester, onDeletePage: (id) => deleted = id);
+      await tester.longPress(
+        find.byKey(const ValueKey('notebook_page_page-2')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete page'));
+      await tester.pumpAndSettle();
+      expect(deleted, 'page-2');
+    },
+  );
+
+  testWidgets(
+    'thumbnail options expose the same page-specific template action',
+    (tester) async {
+      String? changed;
+      await pumpSheet(tester, onChangeTemplate: (id) => changed = id);
+      await tester.tap(
+        find.byKey(const ValueKey('notebook_page_options_page-2')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Change paper template'));
+      await tester.pumpAndSettle();
+      expect(changed, 'page-2');
+    },
+  );
+
+  testWidgets('holding the final page disables deletion', (tester) async {
+    pages = [pages.first];
+    await pumpSheet(tester);
+    await tester.longPress(find.byKey(const ValueKey('notebook_page_page-1')));
+    await tester.pumpAndSettle();
+    final tile = tester.widget<ListTile>(
+      find.ancestor(
+        of: find.text('Delete page'),
+        matching: find.byType(ListTile),
+      ),
+    );
+    expect(tile.enabled, false);
+    expect(
+      find.text('Keep at least one page in your notebook'),
+      findsOneWidget,
+    );
   });
 }
