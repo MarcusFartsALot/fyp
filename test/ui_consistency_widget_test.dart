@@ -127,6 +127,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          googleAccountStatusProvider.overrideWith((_) async => null),
           profileProvider.overrideWith((_) async => profile),
         ],
         child: MaterialApp(
@@ -139,6 +140,7 @@ void main() {
 
     expect(find.text('Theme'), findsOneWidget);
     expect(find.text('UI Text Scale'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Sync now'), 200);
     expect(find.text('Sync'), findsOneWidget);
     expect(find.text('Sync now'), findsOneWidget);
     expect(find.text('Layout'), findsNothing);

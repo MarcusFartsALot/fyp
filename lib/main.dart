@@ -13,6 +13,9 @@ import 'router/app_router.dart';
 import 'theme/app_theme.dart';
 import 'providers/providers.dart';
 import 'services/sync_preference_service.dart';
+import 'services/secure_auth_storage.dart';
+import 'services/auth_link_handler.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,33 +28,60 @@ void main() async {
     DeviceOrientation.landscapeRight,
   ]);
 
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.dark,
-  ));
-
-  await Supabase.initialize(
-    url: AppConfig.supabaseUrl,
-    anonKey: AppConfig.supabaseAnonKey,
-    authOptions: const FlutterAuthClientOptions(
-      authFlowType: AuthFlowType.pkce,
-      autoRefreshToken: true,
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
     ),
   );
+
+  final sessionStorage =
+      kIsWeb
+          ? null
+          : SecureAuthStorage(
+            projectRef: Uri.parse(AppConfig.supabaseUrl).host.split('.').first,
+          );
+  final pkceStorage =
+      kIsWeb
+          ? null
+          : SecurePkceStorage(
+            projectRef: Uri.parse(AppConfig.supabaseUrl).host.split('.').first,
+          );
+  await pkceStorage?.initialize();
+  await Supabase.initialize(
+    url: AppConfig.supabaseUrl,
+    publishableKey: AppConfig.supabaseAnonKey,
+    authOptions: FlutterAuthClientOptions(
+      authFlowType: AuthFlowType.pkce,
+      autoRefreshToken: true,
+      detectSessionInUri: false,
+      localStorage: sessionStorage,
+      pkceAsyncStorage: pkceStorage,
+    ),
+  );
+
+  final container = ProviderContainer(
+    overrides: [authLocalStorageProvider.overrideWithValue(sessionStorage)],
+  );
+  final links = AuthLinkHandler(container.read(authServiceProvider));
+  // Subscribe before exchanging any initial URL to preserve recovery events.
 
   await SyncPreferenceService.instance.initializeForUser(
     Supabase.instance.client.auth.currentUser?.id,
   );
 
   runApp(
-    const ProviderScope(
-      child: JMNotesApp(),
+    UncontrolledProviderScope(
+      container: container,
+      child: JMNotesApp(onDispose: links.dispose),
     ),
   );
+  unawaited(links.start());
 }
 
 class JMNotesApp extends ConsumerStatefulWidget {
-  const JMNotesApp({super.key});
+  const JMNotesApp({super.key, this.onDispose});
+  final VoidCallback? onDispose;
 
   @override
   ConsumerState<JMNotesApp> createState() => _JMNotesAppState();
@@ -64,14 +94,14 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp> {
   void initState() {
     super.initState();
 
-    _authSubscription =
-        Supabase.instance.client.auth.onAuthStateChange.listen((data) {
-      unawaited(_applyLocalPreferencesFor(data.session?.user.id));
-      final AuthChangeEvent event = data.event;
-      if (event == AuthChangeEvent.passwordRecovery) {
-        ref.read(appRouterProvider).go('/auth/update-password');
-      }
-    });
+    _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen(
+      (data) {
+        unawaited(_applyLocalPreferencesFor(data.session?.user.id));
+      },
+      onError: (Object _) {
+        // AuthService exposes callback errors to the authentication screens.
+      },
+    );
   }
 
   Future<void> _applyLocalPreferencesFor(String? userId) async {
@@ -86,11 +116,15 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp> {
   @override
   void dispose() {
     _authSubscription?.cancel();
+    widget.onDispose?.call();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    // Provision a missing profile after any authenticated entry point,
+    // including email verification and browser OAuth callbacks.
+    ref.watch(profileProvider);
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(appThemeModeProvider);
     final uiTextScale = ref.watch(uiTextScaleProvider);

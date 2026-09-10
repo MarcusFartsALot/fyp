@@ -284,7 +284,7 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        toolbarHeight: 72,
+        toolbarHeight: 72 + (MediaQuery.textScalerOf(context).scale(20) - 20),
         title: Row(
           children: [
             const JMIconBadge(
@@ -293,23 +293,29 @@ class HomeScreen extends ConsumerWidget {
               iconSize: 21,
             ),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'J&M Notes',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  'SMART NOTE WORKSPACE',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: AppColors.secondaryTextOf(context),
-                    letterSpacing: 1.1,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'J&M Notes',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
-                ),
-              ],
+                  const SizedBox(height: 1),
+                  Text(
+                    'SMART NOTE WORKSPACE',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: AppColors.secondaryTextOf(context),
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -369,29 +375,42 @@ class HomeScreen extends ConsumerWidget {
                           trailing:
                               '${folders.length} ${folders.length == 1 ? 'folder' : 'folders'}',
                         ),
-                        GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 2,
-                                mainAxisSpacing: 14,
-                                crossAxisSpacing: 14,
-                                childAspectRatio: 1.05,
-                              ),
-                          itemCount: folders.length,
-                          itemBuilder: (context, i) {
-                            final folder = folders[i];
-                            return FolderCard(
-                              folder: folder,
-                              onTap: () => _openFolder(context, folder),
-                              onEdit: () => _editFolder(context, ref, folder),
-                              onDelete:
-                                  () => _confirmDeleteFolder(
-                                    context,
-                                    ref,
-                                    folder,
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final textScale =
+                                MediaQuery.textScalerOf(context).scale(14) / 14;
+                            final minTileWidth =
+                                156 * textScale.clamp(1.0, 1.5);
+                            final columns = ((constraints.maxWidth + 14) /
+                                    (minTileWidth + 14))
+                                .floor()
+                                .clamp(1, 6);
+                            return GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: columns,
+                                    mainAxisSpacing: 14,
+                                    crossAxisSpacing: 14,
+                                    mainAxisExtent: 112 + 64 * textScale,
                                   ),
+                              itemCount: folders.length,
+                              itemBuilder: (context, i) {
+                                final folder = folders[i];
+                                return FolderCard(
+                                  folder: folder,
+                                  onTap: () => _openFolder(context, folder),
+                                  onEdit:
+                                      () => _editFolder(context, ref, folder),
+                                  onDelete:
+                                      () => _confirmDeleteFolder(
+                                        context,
+                                        ref,
+                                        folder,
+                                      ),
+                                );
+                              },
                             );
                           },
                         ),
@@ -438,38 +457,40 @@ class _EmptyHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: JMSurfaceCard(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const JMIconBadge(
-                icon: Icons.auto_stories_outlined,
-                size: 64,
-                iconSize: 30,
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'Welcome to J&M',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Create a folder, quicknote, notebook, or text doc to get started.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: AppColors.secondaryTextOf(context),
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: JMSurfaceCard(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const JMIconBadge(
+                  icon: Icons.auto_stories_outlined,
+                  size: 64,
+                  iconSize: 30,
                 ),
-              ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: onCreate,
-                icon: const Icon(Icons.add),
-                label: const Text('Create New'),
-              ),
-            ],
+                const SizedBox(height: 20),
+                Text(
+                  'Welcome to J&M',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Create a folder, quicknote, notebook, or text doc to get started.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.secondaryTextOf(context),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: onCreate,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Create New'),
+                ),
+              ],
+            ),
           ),
         ),
       ),

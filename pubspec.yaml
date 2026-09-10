@@ -16,7 +16,10 @@ dependencies:
     sdk: flutter
 
   # Supabase
-  supabase_flutter: ^2.5.6
+  # Native Google identity linking requires the current Auth API.
+  supabase_flutter: ^2.14.2
+  flutter_secure_storage: ^10.3.1
+  app_links: ^7.0.0
 
   # State Management
   flutter_riverpod: ^2.5.1

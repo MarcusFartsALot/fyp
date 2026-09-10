@@ -12,6 +12,12 @@ class JMTextField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final int maxLines;
   final TextCapitalization textCapitalization;
+  final Iterable<String>? autofillHints;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onFieldSubmitted;
+  final bool autocorrect;
+  final bool enableSuggestions;
+  final AutovalidateMode autovalidateMode;
 
   const JMTextField({
     super.key,
@@ -26,6 +32,12 @@ class JMTextField extends StatelessWidget {
     this.onChanged,
     this.maxLines = 1,
     this.textCapitalization = TextCapitalization.none,
+    this.autofillHints,
+    this.textInputAction,
+    this.onFieldSubmitted,
+    this.autocorrect = true,
+    this.enableSuggestions = true,
+    this.autovalidateMode = AutovalidateMode.disabled,
   });
 
   @override
@@ -38,11 +50,18 @@ class JMTextField extends StatelessWidget {
       onChanged: onChanged,
       maxLines: maxLines,
       textCapitalization: textCapitalization,
+      autofillHints: autofillHints,
+      textInputAction: textInputAction,
+      onFieldSubmitted: onFieldSubmitted,
+      autocorrect: autocorrect,
+      enableSuggestions: enableSuggestions,
+      autovalidateMode: autovalidateMode,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
         prefixIcon: prefixIcon != null ? Icon(prefixIcon) : null,
         suffixIcon: suffixIcon,
+        errorMaxLines: 3,
       ),
     );
   }

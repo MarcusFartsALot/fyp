@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/folder_model.dart';
 import '../data/page_model.dart';
+import '../providers/providers.dart';
 import '../local/local_database.dart';
 import '../widgets/pages/document_workspace.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
 import '../screens/auth/forgot_password_screen.dart';
 import '../screens/auth/update_password_screen.dart';
+import '../screens/auth/auth_callback_error_screen.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/home/home_shell.dart';
 import '../screens/settings/settings_screen.dart';
@@ -19,14 +20,23 @@ import '../screens/pages/quicknote/quicknote_editor_loader.dart';
 import '../screens/pages/textdoc/textdoc_editor_loader.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  return GoRouter(
+  final auth = ref.read(authServiceProvider);
+  final router = GoRouter(
     initialLocation: '/home',
     redirect: (context, state) {
-      final isLoggedIn = Supabase.instance.client.auth.currentUser != null;
+      if (auth.callbackError != null &&
+          state.fullPath != '/auth/callback-error') {
+        return '/auth/callback-error';
+      }
+      if (state.fullPath == '/auth/callback-error') return null;
+      final isLoggedIn = auth.hasSession;
       final isAuthRoute = state.fullPath?.startsWith('/auth') ?? false;
 
       final isRecoveryRoute = state.fullPath == '/auth/update-password';
+      if (auth.isRecovering && !isRecoveryRoute) return '/auth/update-password';
       if (isRecoveryRoute) {
+        // The screen shows an expired-link message unless Auth confirmed a
+        // recovery event. An ordinary logged-in session isn't a reset token.
         return null;
       }
 
@@ -38,10 +48,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       }
       return null;
     },
-    refreshListenable: GoRouterRefreshStream(
-      Supabase.instance.client.auth.onAuthStateChange,
-    ),
+    refreshListenable: auth,
     routes: [
+      GoRoute(
+        path: '/auth/callback-error',
+        builder: (_, __) => const AuthCallbackErrorScreen(),
+      ),
       GoRoute(
         path: '/auth/login',
         name: 'login',
@@ -65,7 +77,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       ShellRoute(
         builder: (context, state, child) {
-          final userId = Supabase.instance.client.auth.currentUser!.id;
+          final userId = auth.auth.currentUser!.id;
           return DocumentWorkspace(
             key: ValueKey('workspace_$userId'),
             userId: userId,
@@ -130,7 +142,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: '/home',
                 name: 'home',
                 builder: (context, state) {
-                  final user = Supabase.instance.client.auth.currentUser!;
+                  final user = auth.auth.currentUser!;
 
                   return HomeScreen(userId: user.id);
                 },
@@ -146,6 +158,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  ref.onDispose(router.dispose);
+  return router;
 });
 
 Widget _pageEditorLoaderFor({

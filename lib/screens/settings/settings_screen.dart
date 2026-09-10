@@ -15,6 +15,8 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common/jm_app_bar.dart';
 import '../../widgets/common/jm_logo.dart';
 import '../../widgets/common/jm_surface_card.dart';
+import 'google_linkage_card.dart';
+import '../../services/auth_errors.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -28,9 +30,10 @@ class SettingsScreen extends ConsumerWidget {
     final syncInProgress = ref.watch(manualSyncInProgressProvider);
     final profile = profileAsync.asData?.value;
     final userId = profile?.id ?? SyncPreferenceService.instance.activeUserId;
-    final folders = !syncEnabled && userId != null
-        ? ref.watch(foldersProvider).asData?.value ?? const <Folder>[]
-        : const <Folder>[];
+    final folders =
+        !syncEnabled && userId != null
+            ? ref.watch(foldersProvider).asData?.value ?? const <Folder>[]
+            : const <Folder>[];
 
     return Scaffold(
       appBar: const JMAppBar(title: 'Settings'),
@@ -65,17 +68,20 @@ class SettingsScreen extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(profile.fullName,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w700)),
+                        Text(
+                          profile.fullName,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
                         const SizedBox(height: 2),
-                        Text(profile.email,
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: AppColors.secondaryTextOf(context),
-                                    )),
+                        Text(
+                          profile.email,
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodySmall?.copyWith(
+                            color: AppColors.secondaryTextOf(context),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -85,30 +91,26 @@ class SettingsScreen extends ConsumerWidget {
             const SizedBox(height: 8),
           ],
 
+          const _SectionHeader(title: 'Account & security'),
+          const GoogleLinkageCard(),
+
           // Appearance section
           const _SectionHeader(title: 'Appearance'),
           _SettingsTile(
             icon: Icons.palette_outlined,
             title: 'Theme',
             subtitle: themeMode.name.capitalize(),
-            onTap: userId == null
-                ? null
-                : () => _showThemePicker(
-                      context,
-                      ref,
-                      themeMode,
-                    ),
+            onTap:
+                userId == null
+                    ? null
+                    : () => _showThemePicker(context, ref, themeMode),
           ),
           if (userId != null) ...[
             _SettingsTile(
               icon: Icons.text_fields_outlined,
               title: 'UI Text Scale',
               subtitle: uiTextScale.label,
-              onTap: () => _showUiTextScalePicker(
-                context,
-                ref,
-                uiTextScale,
-              ),
+              onTap: () => _showUiTextScalePicker(context, ref, uiTextScale),
             ),
           ],
 
@@ -117,45 +119,47 @@ class SettingsScreen extends ConsumerWidget {
             const SizedBox(height: 8),
             const _SectionHeader(title: 'Data synchronization'),
             _SettingsSwitchTile(
-              icon: syncEnabled
-                  ? Icons.cloud_done_outlined
-                  : Icons.cloud_off_outlined,
+              icon:
+                  syncEnabled
+                      ? Icons.cloud_done_outlined
+                      : Icons.cloud_off_outlined,
               title: 'Sync',
-              subtitle: syncEnabled
-                  ? 'Automatic cloud synchronization is on'
-                  : 'Automatic sync is off; local notes still work',
+              subtitle:
+                  syncEnabled
+                      ? 'Automatic cloud synchronization is on'
+                      : 'Automatic sync is off; local notes still work',
               value: syncEnabled,
-              onChanged: syncInProgress
-                  ? null
-                  : (value) => _setSyncEnabled(
-                        context,
-                        ref,
-                        userId,
-                        value,
-                      ),
+              onChanged:
+                  syncInProgress
+                      ? null
+                      : (value) => _setSyncEnabled(context, ref, userId, value),
             ),
             _SettingsTile(
               icon: Icons.cloud_sync_outlined,
               title: syncInProgress ? 'Synchronizing…' : 'Sync now',
-              subtitle: syncEnabled
-                  ? 'Run an immediate synchronization check'
-                  : 'Choose page types and folders to synchronize',
-              trailing: syncInProgress
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : null,
-              onTap: syncInProgress
-                  ? null
-                  : () => syncEnabled
-                      ? _synchronizeNow(context, ref, userId)
-                      : _chooseManualSyncScope(
-                          context,
-                          ref,
-                          userId,
-                          folders,
-                        ),
+              subtitle:
+                  syncEnabled
+                      ? 'Run an immediate synchronization check'
+                      : 'Choose page types and folders to synchronize',
+              trailing:
+                  syncInProgress
+                      ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                      : null,
+              onTap:
+                  syncInProgress
+                      ? null
+                      : () =>
+                          syncEnabled
+                              ? _synchronizeNow(context, ref, userId)
+                              : _chooseManualSyncScope(
+                                context,
+                                ref,
+                                userId,
+                                folders,
+                              ),
             ),
           ],
 
@@ -183,8 +187,18 @@ class SettingsScreen extends ConsumerWidget {
             borderColor: AppColors.error.withValues(alpha: 0.22),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             onTap: () async {
-              await ref.read(supabaseServiceProvider).signOut();
-              if (context.mounted) context.go('/auth/login');
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                messenger.clearSnackBars();
+                await ref.read(authServiceProvider).signOut();
+                if (context.mounted) context.go('/auth/login');
+              } catch (error) {
+                if (messenger.mounted) {
+                  messenger.showSnackBar(
+                    SnackBar(content: Text(authErrorMessage(error))),
+                  );
+                }
+              }
             },
             child: const Row(
               children: [
@@ -232,44 +246,50 @@ class SettingsScreen extends ConsumerWidget {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
-          borderRadius:
-              BorderRadius.vertical(top: Radius.circular(AppRadii.sheet))),
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Theme',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 12),
-            RadioGroup<AppThemeMode>(
-              groupValue: current,
-              onChanged: (value) async {
-                if (value == null || value == current) return;
-                await SyncPreferenceService.instance.setThemeModeByUser(value);
-                ref.read(appThemeModeProvider.notifier).state = value;
-                if (context.mounted) Navigator.pop(context);
-                unawaited(_pushPendingProfilePreferences(ref));
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: AppThemeMode.values
-                    .map(
-                      (mode) => RadioListTile<AppThemeMode>(
-                        title: Text(mode.name.capitalize()),
-                        value: mode,
-                      ),
-                    )
-                    .toList(growable: false),
-              ),
-            ),
-          ],
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadii.sheet),
         ),
       ),
+      builder:
+          (_) => Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Theme',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                RadioGroup<AppThemeMode>(
+                  groupValue: current,
+                  onChanged: (value) async {
+                    if (value == null || value == current) return;
+                    await SyncPreferenceService.instance.setThemeModeByUser(
+                      value,
+                    );
+                    ref.read(appThemeModeProvider.notifier).state = value;
+                    if (context.mounted) Navigator.pop(context);
+                    unawaited(_pushPendingProfilePreferences(ref));
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: AppThemeMode.values
+                        .map(
+                          (mode) => RadioListTile<AppThemeMode>(
+                            title: Text(mode.name.capitalize()),
+                            value: mode,
+                          ),
+                        )
+                        .toList(growable: false),
+                  ),
+                ),
+              ],
+            ),
+          ),
     );
   }
 
@@ -281,44 +301,49 @@ class SettingsScreen extends ConsumerWidget {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
-          borderRadius:
-              BorderRadius.vertical(top: Radius.circular(AppRadii.sheet))),
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('UI Text Scale',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 12),
-            RadioGroup<UiTextScale>(
-              groupValue: current,
-              onChanged: (value) async {
-                if (value == null || value == current) return;
-                await SyncPreferenceService.instance
-                    .setUiTextScaleByUser(value);
-                ref.read(uiTextScaleProvider.notifier).state = value;
-                if (context.mounted) Navigator.pop(context);
-                unawaited(_pushPendingProfilePreferences(ref));
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: UiTextScale.values
-                    .map(
-                      (scale) => RadioListTile<UiTextScale>(
-                        title: Text(scale.label),
-                        value: scale,
-                      ),
-                    )
-                    .toList(growable: false),
-              ),
-            ),
-          ],
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadii.sheet),
         ),
       ),
+      builder:
+          (_) => Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'UI Text Scale',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                RadioGroup<UiTextScale>(
+                  groupValue: current,
+                  onChanged: (value) async {
+                    if (value == null || value == current) return;
+                    await SyncPreferenceService.instance.setUiTextScaleByUser(
+                      value,
+                    );
+                    ref.read(uiTextScaleProvider.notifier).state = value;
+                    if (context.mounted) Navigator.pop(context);
+                    unawaited(_pushPendingProfilePreferences(ref));
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: UiTextScale.values
+                        .map(
+                          (scale) => RadioListTile<UiTextScale>(
+                            title: Text(scale.label),
+                            value: scale,
+                          ),
+                        )
+                        .toList(growable: false),
+                  ),
+                ),
+              ],
+            ),
+          ),
     );
   }
 
@@ -343,12 +368,7 @@ class SettingsScreen extends ConsumerWidget {
       return;
     }
 
-    await _synchronizeNow(
-      context,
-      ref,
-      userId,
-      enabledFromToggle: true,
-    );
+    await _synchronizeNow(context, ref, userId, enabledFromToggle: true);
   }
 
   Future<void> _synchronizeNow(
@@ -366,18 +386,19 @@ class SettingsScreen extends ConsumerWidget {
 
     progress.state = true;
     try {
-      final result = await ref.read(syncCoordinatorProvider).synchronizeNow(
-            userId,
-            selection: selection,
-          );
+      final result = await ref
+          .read(syncCoordinatorProvider)
+          .synchronizeNow(userId, selection: selection);
       if (!context.mounted) return;
       final message = switch (result) {
-        ManualSyncResult.completed => enabledFromToggle
-            ? 'Automatic sync is on and synchronization completed.'
-            : 'Synchronization completed successfully.',
-        ManualSyncResult.offline => enabledFromToggle
-            ? 'Automatic sync is on. Changes will sync when you are online.'
-            : 'No internet connection. Your changes remain pending.',
+        ManualSyncResult.completed =>
+          enabledFromToggle
+              ? 'Automatic sync is on and synchronization completed.'
+              : 'Synchronization completed successfully.',
+        ManualSyncResult.offline =>
+          enabledFromToggle
+              ? 'Automatic sync is on. Changes will sync when you are online.'
+              : 'No internet connection. Your changes remain pending.',
         ManualSyncResult.alreadyRunning =>
           'Synchronization is already in progress.',
         ManualSyncResult.failed =>
@@ -417,23 +438,16 @@ class SettingsScreen extends ConsumerWidget {
       isScrollControlled: true,
       useSafeArea: true,
       shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadii.sheet),
+        ),
       ),
-      builder: (_) => _ManualSyncSheet(
-        initial: initial,
-        folders: folders,
-      ),
+      builder: (_) => _ManualSyncSheet(initial: initial, folders: folders),
     );
     if (selection == null || !context.mounted) return;
     await selectionService.save(userId, selection);
     if (!context.mounted) return;
-    await _synchronizeNow(
-      context,
-      ref,
-      userId,
-      selection: selection,
-    );
+    await _synchronizeNow(context, ref, userId, selection: selection);
   }
 
   void _showMessage(BuildContext context, String message) {
@@ -444,10 +458,7 @@ class SettingsScreen extends ConsumerWidget {
 }
 
 class _ManualSyncSheet extends StatefulWidget {
-  const _ManualSyncSheet({
-    required this.initial,
-    required this.folders,
-  });
+  const _ManualSyncSheet({required this.initial, required this.folders});
 
   final ManualSyncSelection initial;
   final List<Folder> folders;
@@ -472,11 +483,11 @@ class _ManualSyncSheetState extends State<_ManualSyncSheet> {
   }
 
   ManualSyncSelection get _selection => ManualSyncSelection(
-        pageTypes: _pageTypes,
-        allFolders: _allFolders,
-        folderIds: _folderIds,
-        includeHomePages: _includeHomePages,
-      );
+    pageTypes: _pageTypes,
+    allFolders: _allFolders,
+    folderIds: _folderIds,
+    includeHomePages: _includeHomePages,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -505,8 +516,8 @@ class _ManualSyncSheetState extends State<_ManualSyncSheet> {
                   child: Text(
                     'Choose data to sync',
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -520,8 +531,8 @@ class _ManualSyncSheetState extends State<_ManualSyncSheet> {
               'Page type and location choices are combined. Only data that '
               'matches both selections will be synchronized.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AppColors.secondaryTextOf(context),
-                  ),
+                color: AppColors.secondaryTextOf(context),
+              ),
             ),
             const SizedBox(height: 12),
             Expanded(
@@ -533,30 +544,26 @@ class _ManualSyncSheetState extends State<_ManualSyncSheet> {
                     title: 'Quicknotes',
                     icon: Icons.bolt_outlined,
                     value: _pageTypes.contains(PageType.quicknote),
-                    onChanged: (checked) => _togglePageType(
-                      PageType.quicknote,
-                      checked,
-                    ),
+                    onChanged:
+                        (checked) =>
+                            _togglePageType(PageType.quicknote, checked),
                   ),
                   _syncCheckbox(
                     key: const ValueKey('manual_sync_textdoc'),
                     title: 'Text documents',
                     icon: Icons.description_outlined,
                     value: _pageTypes.contains(PageType.textdoc),
-                    onChanged: (checked) => _togglePageType(
-                      PageType.textdoc,
-                      checked,
-                    ),
+                    onChanged:
+                        (checked) => _togglePageType(PageType.textdoc, checked),
                   ),
                   _syncCheckbox(
                     key: const ValueKey('manual_sync_notebook'),
                     title: 'Notebooks',
                     icon: Icons.menu_book_outlined,
                     value: _pageTypes.contains(PageType.notebook),
-                    onChanged: (checked) => _togglePageType(
-                      PageType.notebook,
-                      checked,
-                    ),
+                    onChanged:
+                        (checked) =>
+                            _togglePageType(PageType.notebook, checked),
                   ),
                   const SizedBox(height: 8),
                   const _SectionHeader(title: 'Locations'),
@@ -610,17 +617,18 @@ class _ManualSyncSheetState extends State<_ManualSyncSheet> {
                     : 'Select Home, All folders, or at least one folder.',
                 key: const ValueKey('manual_sync_validation'),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AppColors.error,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  color: AppColors.error,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ],
             const SizedBox(height: 12),
             FilledButton.icon(
               key: const ValueKey('manual_sync_submit'),
-              onPressed: selection.canSynchronize
-                  ? () => Navigator.pop(context, selection)
-                  : null,
+              onPressed:
+                  selection.canSynchronize
+                      ? () => Navigator.pop(context, selection)
+                      : null,
               icon: const Icon(Icons.cloud_sync_outlined),
               label: const Text('Sync selected data'),
             ),
@@ -710,16 +718,16 @@ class _SettingsTile extends StatelessWidget {
                   Text(
                     title,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 3),
                     Text(
                       subtitle!,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.secondaryTextOf(context),
-                          ),
+                        color: AppColors.secondaryTextOf(context),
+                      ),
                     ),
                   ],
                 ],
@@ -771,16 +779,16 @@ class _SettingsSwitchTile extends StatelessWidget {
                   Text(
                     title,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 3),
                     Text(
                       subtitle!,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.secondaryTextOf(context),
-                          ),
+                        color: AppColors.secondaryTextOf(context),
+                      ),
                     ),
                   ],
                 ],

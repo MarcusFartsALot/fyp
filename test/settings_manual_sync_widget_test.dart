@@ -34,6 +34,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          googleAccountStatusProvider.overrideWith((_) async => null),
           profileProvider.overrideWith((_) async => profile),
           syncEnabledProvider.overrideWith((_) => false),
           foldersProvider.overrideWith((_) => Stream.value([folder])),
@@ -46,6 +47,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(find.text('Sync now'), 200);
     await tester.tap(find.text('Sync now'));
     await tester.pumpAndSettle();
 

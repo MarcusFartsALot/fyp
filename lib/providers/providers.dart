@@ -7,6 +7,8 @@ import '../data/quicknote_model.dart';
 import '../data/text_document_model.dart';
 import '../data/annotation_model.dart';
 import '../services/supabase_service.dart';
+import '../services/google_account_service.dart';
+import '../services/auth_service.dart';
 import '../services/connectivity_service.dart';
 import '../services/sync_coordinator.dart';
 import '../services/sync_preference_service.dart';
@@ -21,6 +23,13 @@ final supabaseServiceProvider =
     Provider<SupabaseService>((_) => SupabaseService());
 
 // ── Auth ──────────────────────────────────────────────────────────────────
+
+final authServiceProvider = ChangeNotifierProvider<AuthService>((ref) {
+  return AuthService(Supabase.instance.client.auth,
+    clearLocalSession: ref.read(authLocalStorageProvider)?.removePersistedSession);
+});
+
+final authLocalStorageProvider = Provider<LocalStorage?>((ref) => null);
 
 final authStateProvider = StreamProvider<AuthState>((ref) {
   return ref.watch(supabaseServiceProvider).authStateChanges;
@@ -44,6 +53,18 @@ final currentUserProvider = Provider<User?>((ref) {
   );
 });
 
+final googleAccountServiceProvider = Provider<GoogleAccountService>((ref) {
+  return GoogleAccountService(Supabase.instance.client);
+});
+
+/// Read identities from Auth, never from a user-editable profile flag.
+final googleAccountStatusProvider = FutureProvider<GoogleAccountStatus?>((
+  ref,
+) async {
+  if (ref.watch(currentUserProvider) == null) return null;
+  return ref.watch(googleAccountServiceProvider).fetchStatus();
+});
+
 // ── Profile ───────────────────────────────────────────────────────────────
 
 final profileProvider = FutureProvider<UserProfile?>((ref) async {
@@ -53,7 +74,7 @@ final profileProvider = FutureProvider<UserProfile?>((ref) async {
   final syncPreference = SyncPreferenceService.instance;
   ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
     final cameOnline = next.value == true && previous?.value != true;
-    if (cameOnline && syncPreference.hasPendingRemoteUpdate) {
+    if (cameOnline) {
       ref.invalidateSelf();
     }
   });

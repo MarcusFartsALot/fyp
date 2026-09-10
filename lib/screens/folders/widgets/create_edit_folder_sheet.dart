@@ -94,6 +94,7 @@ class _CreateEditFolderSheetState extends State<CreateEditFolderSheet> {
             ),
             const SizedBox(height: 20),
             JMTextField(
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               controller: _nameCtrl,
               label: 'Folder Name',
               hint: 'e.g. Biology 101',

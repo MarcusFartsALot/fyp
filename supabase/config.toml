@@ -1,0 +1,5 @@
+[functions.google-account-check]
+# Matches the dashboard deployment. The app sends its public legacy anon JWT
+# before login. This gateway check is not user authentication: the handler must
+# also verify Google's signed ID token before reading account membership.
+verify_jwt = true
