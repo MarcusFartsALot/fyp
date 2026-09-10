@@ -13,6 +13,102 @@ import 'package:jm_notes/widgets/notebook/notebook_audio_sheet.dart';
 
 void main() {
   testWidgets(
+    'TextDoc audio opens clips, searches, skips and changes speed on a small phone',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final now = DateTime.utc(2026, 9, 9);
+      final recording = NotebookAudioRecording(
+        id: 'clip',
+        notebookId: 'textdoc_doc',
+        title: 'Audio Clip 1',
+        localPath: 'C:/test/audio.wav',
+        durationMilliseconds: 30000,
+        sizeBytes: 20,
+        createdAt: now,
+        updatedAt: now,
+        transcript: 'Marcus discussed the project.',
+        transcriptionStatus: NotebookAudioTranscriptionStatus.completed,
+      );
+      final player = _FakeAudioPlayer();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: NotebookAudioSheet(
+              notebookId: 'textdoc_doc',
+              isTextDocument: true,
+              onPagesPressed: () {},
+              store: _MemoryAudioStore([recording]),
+              transcriptionService: _FakeTranscriptionService(),
+              recorder: _FakeRecorder(),
+              player: player,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Outlines'), findsOneWidget);
+      await tester.tap(find.text('Audio Clip 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notebook_audio_play')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Forward 10 seconds'));
+      await tester.pumpAndSettle();
+      expect(player.lastSeek, const Duration(seconds: 10));
+      await tester.tap(find.byTooltip('Back 10 seconds'));
+      await tester.pumpAndSettle();
+      expect(player.lastSeek, Duration.zero);
+      await tester.tap(find.text('1.0×'));
+      await tester.pumpAndSettle();
+      expect(player.speed, 1.25);
+      await tester.tap(find.byTooltip('Search transcript'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Marcus');
+      await tester.pumpAndSettle();
+      expect(find.text('Marcus discussed the project.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'TextDoc microphone starts recording and saves to its audio collection',
+    (tester) async {
+      final store = _MemoryAudioStore([]);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: NotebookAudioSheet(
+              notebookId: 'textdoc_doc',
+              isTextDocument: true,
+              startRecording: true,
+              onPagesPressed: () {},
+              store: store,
+              transcriptionService: _FakeTranscriptionService(),
+              recorder: _FakeRecorder(),
+              player: _FakeAudioPlayer(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Stop'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('notebook_record_button')));
+      await tester.pumpAndSettle();
+      final saved = await store.load('textdoc_doc');
+      expect(saved, hasLength(1));
+      expect(saved.single.notebookId, 'textdoc_doc');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
     'audio panel opens clip details and explicitly transcribes on device',
     (tester) async {
       final now = DateTime.utc(2026, 8, 26, 2);
@@ -392,7 +488,16 @@ class _FakeLiveTranscriptionSession implements JMLiveAudioTranscriptionSession {
   }
 }
 
-class _FakeAudioPlayer implements NotebookAudioPlayerController {
+class _FakeAudioPlayer
+    implements NotebookAudioPlayerController, NotebookAudioPlaybackOptions {
+  double speed = 1;
+  @override
+  Future<void> setSpeed(double value) async {
+    speed = value;
+  }
+
+  @override
+  Future<void> setVolume(double value) async {}
   final ValueNotifier<NotebookAudioPlaybackState> notifier =
       ValueNotifier<NotebookAudioPlaybackState>(
         const NotebookAudioPlaybackState(),

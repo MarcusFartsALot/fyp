@@ -1,8 +1,12 @@
 import 'dart:async';
+import '../../../widgets/pages/document_workspace.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:open_filex/open_filex.dart';
+import '../../../services/quicknote_attachment_storage.dart';
+import '../../../widgets/pages/quicknote_original_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -21,7 +25,6 @@ import '../../../data/page_model.dart';
 import '../../../providers/providers.dart';
 import '../../../repositories/notebook_repository.dart';
 import '../../../services/notebook_save_coordinator.dart';
-import '../../../theme/app_theme.dart';
 import '../../../widgets/notebook/notebook_background.dart';
 import '../../../widgets/notebook/notebook_canvas.dart';
 import '../../../widgets/notebook/notebook_audio_sheet.dart';
@@ -153,6 +156,13 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     }
     return null;
   }
+
+  String get _displayTitle =>
+      DocumentWorkspaceScope.maybeOf(context)?.pages
+          .where((page) => page.id == widget.page.id)
+          .firstOrNull
+          ?.displayTitle ??
+      widget.page.displayTitle;
 
   int get _nextZIndex =>
       _elements.fold<int>(
@@ -1509,12 +1519,18 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       view,
       pageSize,
       scale: _zoomScale * factor,
+      compactPage: true,
       sceneAnchor: view.toScene(center),
       focalPoint: center,
     );
   }
 
   Future<void> _leave() async {
+    final workspace = DocumentWorkspaceScope.maybeOf(context);
+    if (workspace != null) {
+      await workspace.goHome();
+      return;
+    }
     if (_isLeaving) return;
     _isLeaving = true;
     final saved = await _flushSave();
@@ -1555,6 +1571,10 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       NotebookMoreSheet(
         notebook: _notebook!,
         page: page,
+        onOriginalQuickNote:
+            widget.page.pageType == PageType.quicknote
+                ? _showOriginalQuickNote
+                : null,
         pageCount: _pages.length,
         canPaste: _clipboard != null,
         trashCount:
@@ -1564,6 +1584,35 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
         onAction: (action) => unawaited(_documentAction(action, page.id)),
       ),
     );
+  }
+
+  Future<void> _showOriginalQuickNote() async {
+    try {
+      final note = await ref
+          .read(textDocRepositoryProvider)
+          .getOrCreateQuickNote(widget.page.id);
+      final attachments = await QuickNoteAttachmentStorage().load(
+        widget.page.id,
+      );
+      if (!mounted) return;
+      await showNotebookSheet<void>(
+        context,
+        QuickNoteOriginalSheet(
+          text: note.contentText,
+          attachments: attachments,
+          onOpen: (attachment) async {
+            final result = await OpenFilex.open(attachment.path);
+            if (result.type != ResultType.done) {
+              _documentMessage(result.message);
+            }
+          },
+        ),
+      );
+    } catch (_) {
+      _documentMessage(
+        'Could not open the original QuickNote. Please try again.',
+      );
+    }
   }
 
   void _documentMessage(String text) {
@@ -1696,8 +1745,8 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     );
     final title =
         action == NotebookDocumentAction.exportPage
-            ? '${widget.page.displayTitle} - Page ${pages.first.pageNumber}'
-            : widget.page.displayTitle;
+            ? '$_displayTitle - Page ${pages.first.pageNumber}'
+            : _displayTitle;
     final service = ref.read(notebookExportServiceProvider);
     setState(() {
       _isExporting = true;
@@ -1989,50 +2038,11 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     _documentMessage('Page restored.');
   }
 
-  Widget _buildNotebookTitle() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Text(
-        widget.page.displayTitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-      ),
-      if (_saves.error != null)
-        InkWell(
-          onTap: () => unawaited(_flushSave()),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(vertical: 4),
-            child: Text(
-              'Retry save',
-              style: TextStyle(fontSize: 12, color: Colors.red),
-            ),
-          ),
-        )
-      else
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            _isImporting
-                ? 'Importing PDF…'
-                : _saves.isSaving
-                ? 'Saving…'
-                : _saves.hasPendingEdits || _editingTextId != null
-                ? 'Unsaved edits'
-                : 'Saved on device',
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 10,
-              color: AppColors.secondaryTextOf(context),
-            ),
-          ),
-        ),
-    ],
-  );
   @override
   Widget build(BuildContext context) {
     _scheduleSelectionLayout();
+    final workspace = DocumentWorkspaceScope.maybeOf(context);
+    workspace?.register(widget.page.id, _flushSave);
     final notebookAsync = ref.watch(notebookProvider(widget.page));
     ref.listen<AsyncValue<String>>(notebookSyncErrorProvider, (_, next) {
       next.whenData((message) {
@@ -2045,41 +2055,52 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     });
 
     return PopScope(
-      canPop: _canPop,
+      canPop: workspace != null || _canPop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _leave();
+        if (!didPop && workspace == null) _leave();
       },
       child: Scaffold(
-        appBar: AppBar(
-          toolbarHeight: 60,
-          leadingWidth: 44,
-          leading: IconButton(
-            key: const ValueKey('editor_back'),
-            tooltip: 'Save and go back',
-            onPressed: _leave,
-            icon: const Icon(Icons.arrow_back_rounded),
-          ),
-          titleSpacing: 4,
-          title: _buildNotebookTitle(),
-          actions: [
-            if (!_readingMode) ...[
-              IconButton(
-                key: const ValueKey('editor_undo'),
-                tooltip: 'Undo',
-                onPressed: _undo.isEmpty ? null : _undoEdit,
-                icon: const Icon(Icons.undo_rounded, size: 22),
-              ),
-              IconButton(
-                key: const ValueKey('editor_redo'),
-                tooltip: 'Redo',
-                onPressed: _redo.isEmpty ? null : _redoEdit,
-                icon: const Icon(Icons.redo_rounded, size: 22),
-              ),
+        appBar: PreferredSize(
+          preferredSize: const Size.fromHeight(46),
+          child: DocumentHeader(
+            pageId: widget.page.id,
+            title: _displayTitle,
+            status:
+                _saves.isSaving
+                    ? 'Saving…'
+                    : _saves.hasPendingEdits || _editingTextId != null
+                    ? 'Unsaved edits'
+                    : 'Saved on device',
+            onHome: _leave,
+            actions: [
+              if (!_readingMode) ...[
+                IconButton(
+                  key: const ValueKey('editor_undo'),
+                  tooltip: 'Undo',
+                  onPressed: _undo.isEmpty ? null : _undoEdit,
+                  color: Colors.white,
+                  disabledColor: Colors.white30,
+                  icon: const Icon(Icons.undo_rounded, size: 21),
+                ),
+                IconButton(
+                  key: const ValueKey('editor_redo'),
+                  tooltip: 'Redo',
+                  onPressed: _redo.isEmpty ? null : _redoEdit,
+                  color: Colors.white,
+                  disabledColor: Colors.white30,
+                  icon: const Icon(Icons.redo_rounded, size: 21),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
         body: Column(
           children: [
+            if (_saves.error != null)
+              TextButton(
+                onPressed: _flushSave,
+                child: const Text('Retry save'),
+              ),
             Expanded(
               child: notebookAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
@@ -2188,6 +2209,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
               pageAspectRatio: (page) => notebookDisplayRatio(notebook, page),
               activePageId: _currentPageId ?? pages.first.id,
               navigationController: _pageNavigationController,
+              transformationForPage: _viewFor,
               onVisiblePageChanged:
                   (pageId) =>
                       unawaited(_switchPage(pageId, scrollToPage: false)),
@@ -2200,6 +2222,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                       child: NotebookCanvas(
                         key: ValueKey('notebook_page_canvas_${page.id}'),
                         gestureSession: _gestureSession,
+                        compactZoom: true,
                         eraserSize: _eraserSize,
                         eraserOptions: _eraser,
                         onEraserFinished: () {

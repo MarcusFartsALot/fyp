@@ -31,7 +31,7 @@ class FolderScreen extends ConsumerWidget {
       value: PageType.quicknote,
       icon: Icons.bolt_outlined,
       label: 'Quicknote',
-      description: 'Capture a fast voice or text note',
+      description: 'Start writing on narrow-ruled paper',
     ),
     CreateOption(
       value: PageType.notebook,
@@ -56,20 +56,32 @@ class FolderScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadii.sheet),
+        ),
       ),
-      builder: (_) => const CreateNewSheet(
-        title: 'Add to Folder',
-        options: _pageTypeOptions,
-      ),
+      builder:
+          (_) => const CreateNewSheet(
+            title: 'Add to Folder',
+            options: _pageTypeOptions,
+          ),
     );
     if (selected == null || !context.mounted) return;
+
+    if (selected == PageType.quicknote) {
+      final page = await ref
+          .read(notebookRepositoryProvider)
+          .createQuickNote(userId: userId, folderId: folder.id);
+      if (context.mounted) _openPage(context, page);
+      return;
+    }
 
     if (selected == PageType.notebook) {
       final options = await showNotebookCreationDialog(context);
       if (options == null || !context.mounted) return;
-      final page = await ref.read(notebookRepositoryProvider).createNotebook(
+      final page = await ref
+          .read(notebookRepositoryProvider)
+          .createNotebook(
             userId: userId,
             folderId: folder.id,
             title: options.title.isEmpty ? null : options.title,
@@ -81,18 +93,16 @@ class FolderScreen extends ConsumerWidget {
       return;
     }
 
-    final page = await ref.read(textDocRepositoryProvider).createPage(
-          userId: userId,
-          folderId: folder.id,
-          pageType: selected,
-        );
+    final page = await ref
+        .read(textDocRepositoryProvider)
+        .createPage(userId: userId, folderId: folder.id, pageType: selected);
 
     if (!context.mounted) return;
     _openPage(context, page);
   }
 
   void _openPage(BuildContext context, NotePage page) {
-    context.push(
+    context.go(
       '/folders/${folder.id}/pages/${page.pageType}/${page.id}',
       extra: page,
     );
@@ -106,24 +116,25 @@ class FolderScreen extends ConsumerWidget {
     final ctrl = TextEditingController(text: page.pageTitle ?? '');
     final newTitle = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename page'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Page title'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Rename page'),
+            content: TextField(
+              controller: ctrl,
+              autofocus: true,
+              decoration: const InputDecoration(hintText: 'Page title'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+                child: const Text('Save'),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
     );
     if (newTitle == null) return;
     await ref
@@ -138,23 +149,26 @@ class FolderScreen extends ConsumerWidget {
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete page?'),
-        content: Text(
-          '"${page.displayTitle}" will be removed. This can\'t be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Delete page?'),
+            content: Text(
+              '"${page.displayTitle}" will be removed. This can\'t be undone.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text(
+                  'Delete',
+                  style: TextStyle(color: AppColors.error),
+                ),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child:
-                const Text('Delete', style: TextStyle(color: AppColors.error)),
-          ),
-        ],
-      ),
     );
     if (confirmed == true) {
       await ref.read(textDocRepositoryProvider).deletePage(page);
@@ -166,14 +180,17 @@ class FolderScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadii.sheet),
+        ),
       ),
       builder: (_) => CreateEditFolderSheet(existing: folder),
     );
     if (result == null) return;
 
-    await ref.read(folderRepositoryProvider).editFolder(
+    await ref
+        .read(folderRepositoryProvider)
+        .editFolder(
           folder,
           folderName: result.name,
           icon: result.icon,
@@ -184,24 +201,27 @@ class FolderScreen extends ConsumerWidget {
   Future<void> _confirmDeleteFolder(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete folder?'),
-        content: Text(
-          '"${folder.folderName}" and everything inside it will be removed. '
-          "This can't be undone.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Delete folder?'),
+            content: Text(
+              '"${folder.folderName}" and everything inside it will be removed. '
+              "This can't be undone.",
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text(
+                  'Delete',
+                  style: TextStyle(color: AppColors.error),
+                ),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child:
-                const Text('Delete', style: TextStyle(color: AppColors.error)),
-          ),
-        ],
-      ),
     );
     if (confirmed == true) {
       await ref.read(folderRepositoryProvider).deleteFolder(folder);
@@ -255,10 +275,11 @@ class FolderScreen extends ConsumerWidget {
               if (value == 'edit') _editFolder(context, ref);
               if (value == 'delete') _confirmDeleteFolder(context, ref);
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'edit', child: Text('Edit Folder')),
-              PopupMenuItem(value: 'delete', child: Text('Delete Folder')),
-            ],
+            itemBuilder:
+                (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit Folder')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete Folder')),
+                ],
           ),
         ],
       ),
@@ -277,8 +298,8 @@ class FolderScreen extends ConsumerWidget {
             );
           }
           return RefreshIndicator(
-            onRefresh: () =>
-                ref.read(textDocRepositoryProvider).syncAll(userId),
+            onRefresh:
+                () => ref.read(textDocRepositoryProvider).syncAll(userId),
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
               children: [
@@ -341,8 +362,8 @@ class _EmptyFolder extends StatelessWidget {
                 'Add a quicknote, notebook, or text doc to get started.',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppColors.secondaryTextOf(context),
-                    ),
+                  color: AppColors.secondaryTextOf(context),
+                ),
               ),
               const SizedBox(height: 24),
               FilledButton.icon(

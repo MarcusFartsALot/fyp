@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/notebook_page_model.dart';
 import '../../theme/app_theme.dart';
+import 'notebook_view_transform.dart';
 
 typedef NotebookPageBuilder =
     Widget Function(BuildContext context, NotebookPage page, bool isActive);
@@ -49,6 +50,7 @@ class NotebookContinuousPages extends StatefulWidget {
     this.onVisiblePageChanged,
     this.pageGap = 16,
     this.pageAspectRatio,
+    this.transformationForPage,
   });
 
   final List<NotebookPage> pages;
@@ -58,6 +60,7 @@ class NotebookContinuousPages extends StatefulWidget {
   final ValueChanged<String>? onVisiblePageChanged;
   final double pageGap;
   final double Function(NotebookPage)? pageAspectRatio;
+  final TransformationController Function(String pageId)? transformationForPage;
 
   @override
   State<NotebookContinuousPages> createState() =>
@@ -127,6 +130,7 @@ class _NotebookContinuousPagesState extends State<NotebookContinuousPages> {
       if (index < 0) return;
       _scrollController.jumpTo(_offsetForIndex(index));
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> _waitUntilLaidOut() async {
@@ -169,73 +173,149 @@ class _NotebookContinuousPagesState extends State<NotebookContinuousPages> {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      _pageHeights =
-          widget.pages.map((page) {
-            final ratio = widget.pageAspectRatio?.call(page);
-            return ratio == null || !ratio.isFinite || ratio <= 0
-                ? constraints.maxHeight
-                : constraints.maxWidth / ratio;
-          }).toList();
-      var offset = 0.0;
-      _pageOffsets =
-          _pageHeights.map((height) {
-            final start = offset;
-            offset += height + widget.pageGap;
-            return start;
-          }).toList();
-      return ColoredBox(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        child: NotificationListener<ScrollNotification>(
-          onNotification: _handleScrollNotification,
-          child: ListView.separated(
-            key: const ValueKey('notebook_continuous_page_list'),
-            controller: _scrollController,
-            padding: EdgeInsets.only(
-              bottom:
-                  _pageHeights.isEmpty
-                      ? 0
-                      : math.max(0, constraints.maxHeight - _pageHeights.last),
-            ),
-            physics: const ClampingScrollPhysics(),
-            itemCount: widget.pages.length,
-            separatorBuilder:
-                (context, index) => SizedBox(
-                  key: ValueKey('notebook_page_gap_$index'),
-                  height: widget.pageGap,
-                  child: Center(
-                    child: Divider(
-                      height: 1,
-                      thickness: 1,
-                      color: AppColors.borderOf(context),
-                    ),
+    builder:
+        (context, constraints) => AnimatedBuilder(
+          animation: Listenable.merge([
+            if (widget.transformationForPage != null)
+              for (final page in widget.pages)
+                widget.transformationForPage!(page.id),
+          ]),
+          builder: (context, _) {
+            final activeIndex = widget.pages.indexWhere(
+              (p) => p.id == widget.activePageId,
+            );
+            final previousHeight =
+                activeIndex >= 0 && activeIndex < _pageHeights.length
+                    ? _pageHeights[activeIndex]
+                    : null;
+            final scales = [
+              for (final page in widget.pages)
+                (widget.transformationForPage
+                            ?.call(page.id)
+                            .value
+                            .getMaxScaleOnAxis() ??
+                        1.0)
+                    .clamp(notebookMinimumZoom, 1.0),
+            ];
+            final baseHeights =
+                widget.pages.map((page) {
+                  final ratio = widget.pageAspectRatio?.call(page);
+                  return ratio == null || !ratio.isFinite || ratio <= 0
+                      ? constraints.maxHeight
+                      : constraints.maxWidth / ratio;
+                }).toList();
+            _pageHeights = [
+              for (var i = 0; i < baseHeights.length; i++)
+                baseHeights[i] * scales[i],
+            ];
+            final overview = scales.any((scale) => scale < 1);
+            final topInset =
+                scales.isEmpty
+                    ? 0.0
+                    : 16.0 * ((1 - scales.first) / .25).clamp(0.0, 1.0);
+            var offset = topInset;
+            _pageOffsets =
+                _pageHeights.map((height) {
+                  final start = offset;
+                  offset += height + widget.pageGap;
+                  return start;
+                }).toList();
+            if (activeIndex >= 0 &&
+                previousHeight != null &&
+                _pageHeights[activeIndex] < previousHeight &&
+                _pageHeights[activeIndex] < constraints.maxHeight) {
+              // When a page becomes small enough to fit, reveal its top gutter too.
+              final pageId = widget.activePageId;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted ||
+                    !_scrollController.hasClients ||
+                    widget.activePageId != pageId) {
+                  return;
+                }
+                final index = widget.pages.indexWhere(
+                  (page) => page.id == pageId,
+                );
+                if (index < 0 || index >= _pageOffsets.length) return;
+                final gutter = math.min(
+                  16.0,
+                  (constraints.maxHeight - _pageHeights[index]) / 2,
+                );
+                final position = _scrollController.position;
+                final target = (_pageOffsets[index] - gutter).clamp(
+                  position.minScrollExtent,
+                  position.maxScrollExtent,
+                );
+                if (_scrollController.offset > target) {
+                  _scrollController.jumpTo(target);
+                }
+              });
+            }
+            return ColoredBox(
+              key: const ValueKey('notebook_workspace_background'),
+              color: notebookWorkspaceColor(context),
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _handleScrollNotification,
+                child: ListView.separated(
+                  key: const ValueKey('notebook_continuous_page_list'),
+                  controller: _scrollController,
+                  padding: EdgeInsets.only(
+                    top: topInset,
+                    bottom:
+                        _pageHeights.isEmpty
+                            ? 0
+                            : math.max(
+                              overview ? 16 : 0,
+                              constraints.maxHeight -
+                                  topInset -
+                                  _pageHeights.last,
+                            ),
                   ),
-                ),
-            itemBuilder: (context, index) {
-              final page = widget.pages[index];
-              return SizedBox(
-                key: ValueKey('notebook_continuous_page_${page.id}'),
-                height: _pageHeights[index],
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    border: Border.symmetric(
-                      horizontal: BorderSide(
-                        color: AppColors.borderOf(context),
+                  physics: const ClampingScrollPhysics(),
+                  itemCount: widget.pages.length,
+                  separatorBuilder:
+                      (context, index) => SizedBox(
+                        key: ValueKey('notebook_page_gap_$index'),
+                        height: widget.pageGap,
+                        child:
+                            overview
+                                ? null
+                                : Center(
+                                  child: Divider(
+                                    height: 1,
+                                    thickness: 1,
+                                    color: AppColors.borderOf(context),
+                                  ),
+                                ),
                       ),
-                    ),
-                  ),
-                  child: widget.pageBuilder(
-                    context,
-                    page,
-                    page.id == widget.activePageId,
-                  ),
+                  itemBuilder: (context, index) {
+                    final page = widget.pages[index];
+                    return SizedBox(
+                      key: ValueKey('notebook_continuous_page_${page.id}'),
+                      height: _pageHeights[index],
+                      child: ClipRect(
+                        child: OverflowBox(
+                          alignment: Alignment.topLeft,
+                          minWidth: constraints.maxWidth,
+                          maxWidth: constraints.maxWidth,
+                          minHeight: baseHeights[index],
+                          maxHeight: baseHeights[index],
+                          child: SizedBox(
+                            width: constraints.maxWidth,
+                            height: baseHeights[index],
+                            child: widget.pageBuilder(
+                              context,
+                              page,
+                              page.id == widget.activePageId,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
+              ),
+            );
+          },
         ),
-      );
-    },
   );
 }

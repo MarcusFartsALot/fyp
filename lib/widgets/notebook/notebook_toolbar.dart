@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/notebook_element.dart';
 import '../../data/notebook_ink_style.dart';
 import '../../theme/app_theme.dart';
+import '../pages/document_workspace.dart';
 import 'notebook_tool_icon.dart';
 
 class NotebookNavigationBar extends StatelessWidget {
@@ -52,7 +53,7 @@ class NotebookNavigationBar extends StatelessWidget {
       icon: icon,
     );
     return Material(
-      color: const Color(0xFF243A5E),
+      color: documentTabBlue,
       child: IconTheme(
         data: const IconThemeData(color: Colors.white, size: 23),
         child: SizedBox(

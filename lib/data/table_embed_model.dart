@@ -10,10 +10,23 @@ const jmNotesTableEmbedType = 'jm_notes_table';
 
 /// Validated, rectangular data stored inside a custom Quill table embed.
 class JMTableEmbedData {
-  const JMTableEmbedData({required this.id, required this.rows});
+  const JMTableEmbedData({
+    required this.id,
+    required this.rows,
+    this.isColumns = false,
+    this.columnWeights = const [],
+    this.cellColors = const {},
+    this.showBorders = true,
+    this.compact = false,
+  });
 
   final String id;
   final List<List<String>> rows;
+  final bool isColumns;
+  final List<double> columnWeights;
+  final Map<String, int> cellColors;
+  final bool showBorders;
+  final bool compact;
 
   int get columnCount => rows.isEmpty ? 0 : rows.first.length;
 
@@ -62,6 +75,23 @@ class JMTableEmbedData {
       // Parsing must be side-effect free. Normalization assigns a UUID and
       // serializes it once, instead of creating a different ID on every read.
       id: rawId ?? '',
+      isColumns: map['isColumns'] == true,
+      columnWeights:
+          (map['columnWeights'] is List
+                  ? map['columnWeights'] as List
+                  : const [])
+              .map((v) => v is num && v.isFinite && v > 0 ? v.toDouble() : 1.0)
+              .toList(),
+      cellColors:
+          map['cellColors'] is Map
+              ? {
+                for (final entry in (map['cellColors'] as Map).entries)
+                  if (entry.value is int)
+                    entry.key.toString(): entry.value as int,
+              }
+              : const {},
+      showBorders: map['showBorders'] != false,
+      compact: map['compact'] == true,
       rows: decodedRows
           .map((row) => List<String>.unmodifiable(row))
           .toList(growable: false),
@@ -90,13 +120,31 @@ class JMTableEmbedData {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'rows': rows.map((row) => List<String>.from(row)).toList(),
-      };
+    'id': id,
+    'rows': rows.map((row) => List<String>.from(row)).toList(),
+    if (isColumns) 'isColumns': true,
+    if (columnWeights.isNotEmpty) 'columnWeights': columnWeights,
+    if (cellColors.isNotEmpty) 'cellColors': cellColors,
+    if (!showBorders) 'showBorders': false,
+    if (compact) 'compact': true,
+  };
 
-  JMTableEmbedData copyWith({String? id, List<List<String>>? rows}) {
+  JMTableEmbedData copyWith({
+    String? id,
+    List<List<String>>? rows,
+    bool? isColumns,
+    List<double>? columnWeights,
+    Map<String, int>? cellColors,
+    bool? showBorders,
+    bool? compact,
+  }) {
     return JMTableEmbedData(
       id: id ?? this.id,
+      isColumns: isColumns ?? this.isColumns,
+      columnWeights: columnWeights ?? this.columnWeights,
+      cellColors: cellColors ?? this.cellColors,
+      showBorders: showBorders ?? this.showBorders,
+      compact: compact ?? this.compact,
       rows: (rows ?? this.rows)
           .map((row) => List<String>.unmodifiable(row))
           .toList(growable: false),
@@ -106,6 +154,83 @@ class JMTableEmbedData {
   JMTableEmbedData withUniqueId() => copyWith(id: const Uuid().v4());
 
   String get projectedText => rows.map((row) => row.join('\t')).join('\n');
+
+  /// Structural edits remap cell styling along with the cell content.
+  JMTableEmbedData insertAxis({required bool column, required int index}) {
+    final next = rows.map((r) => r.toList()).toList();
+    final at = index.clamp(0, column ? columnCount : rows.length);
+    if (column) {
+      for (final row in next) {
+        row.insert(at, '');
+      }
+    } else {
+      next.insert(at, List.filled(columnCount, ''));
+    }
+    return copyWith(
+      rows: next,
+      columnWeights: const [],
+      cellColors: _remapColors(column, at, false),
+    );
+  }
+
+  JMTableEmbedData? removeAxis({required bool column, required int index}) {
+    if ((column ? columnCount : rows.length) <= 1) return null;
+    final next = rows.map((r) => r.toList()).toList();
+    final at = index.clamp(0, (column ? columnCount : rows.length) - 1);
+    if (column) {
+      for (final row in next) {
+        row.removeAt(at);
+      }
+    } else {
+      next.removeAt(at);
+    }
+    return copyWith(
+      rows: next,
+      columnWeights: const [],
+      cellColors: _remapColors(column, at, true),
+    );
+  }
+
+  Map<String, int> _remapColors(bool column, int at, bool remove) {
+    final result = <String, int>{};
+    for (final entry in cellColors.entries) {
+      final parts = entry.key.split(':').map(int.tryParse).toList();
+      if (parts.length != 2 || parts.contains(null)) continue;
+      var r = parts[0]!;
+      var c = parts[1]!;
+      final value = column ? c : r;
+      if (remove && value == at) continue;
+      if (value >= at) {
+        if (column) {
+          c += remove ? -1 : 1;
+        } else {
+          r += remove ? -1 : 1;
+        }
+      }
+      result['$r:$c'] = entry.value;
+    }
+    return result;
+  }
+
+  /// Reducing a column layout preserves text from removed columns.
+  JMTableEmbedData withColumnLayout(List<double> weights) {
+    final cells = rows.expand((r) => r).toList();
+    while (cells.length < weights.length) {
+      cells.add('');
+    }
+    if (cells.length > weights.length) {
+      cells[weights.length - 1] = cells
+          .skip(weights.length - 1)
+          .where((s) => s.isNotEmpty)
+          .join('\n');
+      cells.removeRange(weights.length, cells.length);
+    }
+    return copyWith(
+      rows: [cells],
+      columnWeights: weights,
+      cellColors: const {},
+    );
+  }
 }
 
 Map<String, dynamic> deltaInsertWithJMTableData(
@@ -121,9 +246,10 @@ Map<String, dynamic> deltaInsertWithJMTableData(
   }
 
   final customData = insertMap[quill.BlockEmbed.customType];
-  final customMap = customData is String
-      ? Map<String, dynamic>.from(jsonDecode(customData) as Map)
-      : <String, dynamic>{};
+  final customMap =
+      customData is String
+          ? Map<String, dynamic>.from(jsonDecode(customData) as Map)
+          : <String, dynamic>{};
   customMap[jmNotesTableEmbedType] = jsonEncode(table.toJson());
   return <String, dynamic>{
     ...insertMap,
@@ -133,24 +259,19 @@ Map<String, dynamic> deltaInsertWithJMTableData(
 
 /// Inserts a table as one Quill embed and replaces the active selection.
 /// Invalid selections are inserted before Quill's required terminal newline.
-void insertJMTable(
-  quill.QuillController controller,
-  JMTableEmbedData table,
-) {
+void insertJMTable(quill.QuillController controller, JMTableEmbedData table) {
   final selection = controller.selection;
-  final index = selection.isValid
-      ? selection.start
-      : math.max(0, controller.document.length - 1);
+  final index =
+      selection.isValid
+          ? selection.start
+          : math.max(0, controller.document.length - 1);
   final replacedLength =
       selection.isValid ? selection.end - selection.start : 0;
   controller.replaceText(
     index,
     replacedLength,
     quill.BlockEmbed.custom(
-      quill.CustomBlockEmbed(
-        jmNotesTableEmbedType,
-        jsonEncode(table.toJson()),
-      ),
+      quill.CustomBlockEmbed(jmNotesTableEmbedType, jsonEncode(table.toJson())),
     ),
     TextSelection.collapsed(offset: index + 1),
   );
@@ -164,15 +285,15 @@ void replaceJMTableAt(
   required int offset,
   required JMTableEmbedData table,
 }) {
-  final replacement = quill_delta.Delta()
-    ..insert(
-      quill.BlockEmbed.custom(
-        quill.CustomBlockEmbed(
-          jmNotesTableEmbedType,
-          jsonEncode(table.toJson()),
-        ),
-      ).toJson(),
-    );
+  final replacement =
+      quill_delta.Delta()..insert(
+        quill.BlockEmbed.custom(
+          quill.CustomBlockEmbed(
+            jmNotesTableEmbedType,
+            jsonEncode(table.toJson()),
+          ),
+        ).toJson(),
+      );
   controller.replaceText(offset, 1, replacement, null);
 }
 
@@ -180,19 +301,21 @@ void replaceJMTableAt(
 /// persisted Delta. The returned operations are always deep copies.
 List<dynamic> normalizeJMTableDelta(List<dynamic> operations) {
   final seenIds = <String>{};
-  return operations.map<dynamic>((rawOperation) {
-    if (rawOperation is! Map) return rawOperation;
-    final operation = Map<String, dynamic>.from(rawOperation);
-    final insert = operation['insert'];
-    var table = JMTableEmbedData.tryFromDeltaInsert(insert);
-    if (table == null || insert is! Map) return operation;
-    if (table.id.isEmpty || !seenIds.add(table.id)) {
-      table = table.withUniqueId();
-      seenIds.add(table.id);
-    }
-    operation['insert'] = deltaInsertWithJMTableData(insert, table);
-    return operation;
-  }).toList(growable: false);
+  return operations
+      .map<dynamic>((rawOperation) {
+        if (rawOperation is! Map) return rawOperation;
+        final operation = Map<String, dynamic>.from(rawOperation);
+        final insert = operation['insert'];
+        var table = JMTableEmbedData.tryFromDeltaInsert(insert);
+        if (table == null || insert is! Map) return operation;
+        if (table.id.isEmpty || !seenIds.add(table.id)) {
+          table = table.withUniqueId();
+          seenIds.add(table.id);
+        }
+        operation['insert'] = deltaInsertWithJMTableData(insert, table);
+        return operation;
+      })
+      .toList(growable: false);
 }
 
 /// Serializes missing/duplicate table IDs in a live controller without adding
@@ -262,10 +385,13 @@ String plainTextFromJMEditorDelta(List<dynamic> operations) {
       if (rawOperation is! Map) continue;
       final insert = rawOperation['insert'];
       final sourceLength = insert is String ? insert.length : 1;
-      final projectedLength = insert is String
-          ? insert.length
-          : JMTableEmbedData.tryFromDeltaInsert(insert)?.projectedText.length ??
-              0;
+      final projectedLength =
+          insert is String
+              ? insert.length
+              : JMTableEmbedData.tryFromDeltaInsert(
+                    insert,
+                  )?.projectedText.length ??
+                  0;
       if (quillOffset <= sourceOffset + sourceLength) {
         final within =
             (quillOffset - sourceOffset).clamp(0, sourceLength).toInt();

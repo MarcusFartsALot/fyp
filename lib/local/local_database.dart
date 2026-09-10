@@ -83,9 +83,7 @@ class LocalDatabase {
         sync_status TEXT NOT NULL DEFAULT 'pendingCreate'
       )
     ''');
-    await db.execute(
-      'CREATE INDEX idx_folders_user_id ON folders (user_id)',
-    );
+    await db.execute('CREATE INDEX idx_folders_user_id ON folders (user_id)');
   }
 
   Future<void> _createPagesTables(Database db) async {
@@ -232,7 +230,7 @@ class LocalDatabase {
     }
     return <dynamic>[
       <String, dynamic>{
-        'insert': content.endsWith('\n') ? content : '$content\n'
+        'insert': content.endsWith('\n') ? content : '$content\n',
       },
     ];
   }
@@ -317,13 +315,9 @@ class LocalDatabase {
     // SQLite cannot replace a CHECK constraint in place. Rebuild both
     // notebook tables so upgraded databases enforce the same canonical
     // values as fresh installs, while normalizing rows created by v4.
-    await db.execute(
-      'DROP INDEX IF EXISTS idx_notebook_pages_notebook_id',
-    );
+    await db.execute('DROP INDEX IF EXISTS idx_notebook_pages_notebook_id');
     await db.execute('ALTER TABLE notebooks RENAME TO notebooks_v4');
-    await db.execute(
-      'ALTER TABLE notebook_pages RENAME TO notebook_pages_v4',
-    );
+    await db.execute('ALTER TABLE notebook_pages RENAME TO notebook_pages_v4');
 
     await _createNotebookTables(db);
 
@@ -524,8 +518,12 @@ class LocalDatabase {
 
   Future<NotePage?> getPageById(String id) async {
     final db = await _database;
-    final rows =
-        await db.query('pages', where: 'id = ?', whereArgs: [id], limit: 1);
+    final rows = await db.query(
+      'pages',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
     if (rows.isEmpty) return null;
     return NotePage.fromLocalMap(rows.first);
   }
@@ -554,11 +552,14 @@ class LocalDatabase {
 
   Future<List<TextDocument>> getPendingTextDocuments(String userId) async {
     final db = await _database;
-    final rows = await db.rawQuery('''
+    final rows = await db.rawQuery(
+      '''
       SELECT td.* FROM text_documents td
       INNER JOIN pages p ON p.id = td.page_id
       WHERE p.user_id = ? AND td.sync_status != ?
-    ''', [userId, SyncStatus.synced.value]);
+    ''',
+      [userId, SyncStatus.synced.value],
+    );
     return rows.map(TextDocument.fromLocalMap).toList();
   }
 
@@ -584,15 +585,45 @@ class LocalDatabase {
 
   Future<List<QuickNote>> getPendingQuickNotes(String userId) async {
     final db = await _database;
-    final rows = await db.rawQuery('''
+    final rows = await db.rawQuery(
+      '''
       SELECT q.* FROM quicknotes q
       INNER JOIN pages p ON p.id = q.page_id
       WHERE p.user_id = ? AND q.sync_status != ?
-    ''', [userId, SyncStatus.synced.value]);
+    ''',
+      [userId, SyncStatus.synced.value],
+    );
     return rows.map(QuickNote.fromLocalMap).toList();
   }
 
   // ── Notebooks ─────────────────────────────────────────────────────────
+
+  /// Atomically initialize a canvas once. Existing pages, including offline
+  /// deletions, must never be replaced by a second loader or legacy migration.
+  Future<void> initializeNotebookCanvas(
+    Notebook notebook,
+    List<NotebookPage> pages,
+  ) async {
+    final db = await _database;
+    await db.transaction((txn) async {
+      await txn.insert(
+        'notebooks',
+        notebook.toLocalMap(),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+      final existing = await txn.query(
+        'notebook_pages',
+        columns: ['id'],
+        where: 'notebook_id = ?',
+        whereArgs: [notebook.pageId],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) return;
+      for (final page in pages) {
+        await txn.insert('notebook_pages', page.toLocalMap());
+      }
+    });
+  }
 
   Future<void> upsertNotebook(Notebook notebook) async {
     final db = await _database;
@@ -616,11 +647,14 @@ class LocalDatabase {
 
   Future<List<Notebook>> getPendingNotebooks(String userId) async {
     final db = await _database;
-    final rows = await db.rawQuery('''
+    final rows = await db.rawQuery(
+      '''
       SELECT n.* FROM notebooks n
       INNER JOIN pages p ON p.id = n.page_id
       WHERE p.user_id = ? AND n.sync_status != ?
-    ''', [userId, SyncStatus.synced.value]);
+    ''',
+      [userId, SyncStatus.synced.value],
+    );
     return rows.map(Notebook.fromLocalMap).toList();
   }
 
@@ -651,9 +685,10 @@ class LocalDatabase {
     final db = await _database;
     final rows = await db.query(
       'notebook_pages',
-      where: includeDeleted
-          ? 'notebook_id = ?'
-          : 'notebook_id = ? AND deleted_at IS NULL',
+      where:
+          includeDeleted
+              ? 'notebook_id = ?'
+              : 'notebook_id = ? AND deleted_at IS NULL',
       whereArgs: [notebookId],
       orderBy: 'page_number ASC',
     );
@@ -662,12 +697,15 @@ class LocalDatabase {
 
   Future<List<NotebookPage>> getPendingNotebookPages(String userId) async {
     final db = await _database;
-    final rows = await db.rawQuery('''
+    final rows = await db.rawQuery(
+      '''
       SELECT np.* FROM notebook_pages np
       INNER JOIN pages p ON p.id = np.notebook_id
       WHERE p.user_id = ? AND np.sync_status != ?
       ORDER BY np.notebook_id, np.page_number
-    ''', [userId, SyncStatus.synced.value]);
+    ''',
+      [userId, SyncStatus.synced.value],
+    );
     return rows.map(NotebookPage.fromLocalMap).toList();
   }
 
@@ -675,11 +713,14 @@ class LocalDatabase {
     if (pages.isEmpty) return;
     final db = await _database;
     await db.transaction((txn) async {
-      await txn.rawUpdate('''
+      await txn.rawUpdate(
+        '''
         UPDATE notebook_pages
         SET page_number = page_number + 1000000
         WHERE notebook_id = ? AND deleted_at IS NULL
-      ''', [pages.first.notebookId]);
+      ''',
+        [pages.first.notebookId],
+      );
       for (final page in pages) {
         await txn.insert(
           'notebook_pages',
@@ -703,21 +744,13 @@ class LocalDatabase {
         where: 'page_id = ?',
         whereArgs: [pageId],
       );
-      await txn.delete(
-        'quicknotes',
-        where: 'page_id = ?',
-        whereArgs: [pageId],
-      );
+      await txn.delete('quicknotes', where: 'page_id = ?', whereArgs: [pageId]);
       await txn.delete(
         'notebook_pages',
         where: 'notebook_id = ?',
         whereArgs: [pageId],
       );
-      await txn.delete(
-        'notebooks',
-        where: 'page_id = ?',
-        whereArgs: [pageId],
-      );
+      await txn.delete('notebooks', where: 'page_id = ?', whereArgs: [pageId]);
     });
   }
 

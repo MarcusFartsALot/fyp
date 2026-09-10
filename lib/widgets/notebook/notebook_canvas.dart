@@ -106,6 +106,7 @@ class NotebookCanvas extends StatefulWidget {
     this.laserMode = NotebookLaserMode.dot,
     this.onConnectorChanged,
     this.onSelectionGestureChanged,
+    this.compactZoom = false,
   });
 
   final List<NotebookElement> elements;
@@ -127,6 +128,7 @@ class NotebookCanvas extends StatefulWidget {
   final TransformationController? transformationController;
   final Widget? background;
   final bool readOnly;
+  final bool compactZoom;
   final double? strokeWidth;
   final NotebookGestureSession? gestureSession;
   final double eraserSize;
@@ -198,6 +200,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
   double _pinchSpan = 1;
   double _pinchScale = 1;
   bool _navigating = false;
+  bool _startedOnWorkspace = false;
   bool _dragging = false;
   bool _selectionGestureActive = false;
 
@@ -460,6 +463,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
       final position = _view.toScene(event.localPosition);
       _downPosition = event.localPosition;
       _lastScenePosition = position;
+      _startedOnWorkspace = !(Offset.zero & size).contains(position);
       _moved = false;
       _dragId = null;
       _resizing = false;
@@ -470,7 +474,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
       _connectorIndex = null;
       _connectorBase = null;
       _rulerGuide = null;
-      if (!widget.readOnly) {
+      if (!widget.readOnly && !_startedOnWorkspace) {
         if (_isStrokeTool) {
           _rulerGuide = widget.ruler?.value.guideFor(
             position,
@@ -585,7 +589,9 @@ class _NotebookCanvasState extends State<NotebookCanvas>
       final points = _pointers.values.take(2).toList();
       final focal = (points[0] + points[1]) / 2;
       final scale = _pinchScale * (points[0] - points[1]).distance / _pinchSpan;
-      if (scale <= 1.02 && _view.value.getMaxScaleOnAxis() <= 1.02) {
+      // Scroll only a two-finger translation, never the inward pinch itself.
+      if ((scale - _pinchScale).abs() < .025 &&
+          _view.value.getMaxScaleOnAxis() <= 1.02) {
         widget.onScroll?.call(-(focal - _lastFocal).dy);
       }
       transformNotebookView(
@@ -594,12 +600,17 @@ class _NotebookCanvasState extends State<NotebookCanvas>
         scale: scale,
         sceneAnchor: _pinchAnchor,
         focalPoint: focal,
+        compactPage: widget.compactZoom,
       );
       _lastFocal = focal;
       return;
     }
     // A finger left on the screen after a pinch must never resume writing.
     if (_navigating) return;
+    if (_startedOnWorkspace) {
+      widget.onScroll?.call(-event.localDelta.dy);
+      return;
+    }
     final position = _view.toScene(event.localPosition);
     _moved = _moved || (event.localPosition - _downPosition!).distance > 4;
     if (!widget.readOnly && _isStrokeTool) {
@@ -695,6 +706,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
           scale: _view.value.getMaxScaleOnAxis(),
           sceneAnchor: _view.toScene(event.localPosition - event.localDelta),
           focalPoint: event.localPosition,
+          compactPage: widget.compactZoom,
         );
       } else {
         widget.onScroll?.call(-event.localDelta.dy);
@@ -708,7 +720,10 @@ class _NotebookCanvasState extends State<NotebookCanvas>
     if (_ignoredPointers.remove(event.pointer)) return;
     if (!_pointers.containsKey(event.pointer)) return;
     if (cancelled) _cancelEdit();
-    if (!cancelled && !_navigating && !widget.readOnly) {
+    if (!cancelled &&
+        !_navigating &&
+        !widget.readOnly &&
+        !_startedOnWorkspace) {
       if (widget.tool == NotebookTool.eraser) {
         _eraseBetween(
           _lastScenePosition!,
@@ -794,6 +809,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
     if (_pointers.length >= 2) _startPinch();
     if (_pointers.isEmpty) {
       _navigating = false;
+      _startedOnWorkspace = false;
       _setSelectionGestureActive(false);
     }
     if (cancelled && _pointers.isNotEmpty) _navigating = true;

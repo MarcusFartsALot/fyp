@@ -180,10 +180,12 @@ class NotebookMoreSheet extends StatelessWidget {
     required this.onAction,
     this.canPaste = false,
     this.trashCount = 0,
+    this.onOriginalQuickNote,
   });
   final Notebook notebook;
   final NotebookPage page;
   final int pageCount, trashCount;
+  final VoidCallback? onOriginalQuickNote;
   final bool canPaste;
   final ValueChanged<NotebookDocumentAction> onAction;
   @override
@@ -317,6 +319,18 @@ class NotebookMoreSheet extends StatelessWidget {
           ),
         ]),
         notebookDocumentHeading('Document'),
+        if (onOriginalQuickNote != null)
+          notebookDocumentGroup([
+            NotebookDocumentRow(
+              'Original QuickNote',
+              Icons.history,
+              subtitle: 'Previous text and attachments',
+              onTap: () {
+                Navigator.pop(context);
+                onOriginalQuickNote!();
+              },
+            ),
+          ]),
         notebookDocumentGroup([
           row(
             'Page Trash',

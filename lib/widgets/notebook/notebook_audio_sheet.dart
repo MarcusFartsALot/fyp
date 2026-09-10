@@ -46,6 +46,8 @@ class NotebookAudioSheet extends StatefulWidget {
     required this.notebookId,
     required this.onPagesPressed,
     this.initialTranscriptionLanguage = 'en',
+    this.isTextDocument = false,
+    this.startRecording = false,
     this.store,
     this.transcriptionService,
     this.recorder,
@@ -53,6 +55,8 @@ class NotebookAudioSheet extends StatefulWidget {
   });
 
   final String notebookId;
+  final bool isTextDocument;
+  final bool startRecording;
   final VoidCallback onPagesPressed;
   final String initialTranscriptionLanguage;
 
@@ -93,6 +97,8 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
   bool _isDisposing = false;
   Future<void>? _recordingOperation;
   String? _loadError;
+  double _playbackSpeed = 1;
+  double _playbackVolume = 1;
 
   bool get _isRecording => _captureService.isRecording;
 
@@ -123,7 +129,11 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
     );
     _ownsPlayer = widget.player == null;
     _player = widget.player ?? JustAudioNotebookAudioPlayerController();
-    unawaited(_loadRecordings());
+    unawaited(
+      _loadRecordings().then((_) {
+        if (mounted && widget.startRecording) _beginRecordingToggle();
+      }),
+    );
   }
 
   @override
@@ -597,7 +607,8 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
   Widget build(BuildContext context) => SafeArea(
     top: false,
     child: FractionallySizedBox(
-      heightFactor: .82,
+      heightFactor:
+          widget.isTextDocument && _selectedRecording == null ? .60 : .82,
       alignment: Alignment.bottomCenter,
       child: JMSurfaceCard(
         key: const ValueKey('notebook_audio_sheet'),
@@ -659,6 +670,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
         child: _AudioModeSelector(
           onPagesPressed: () => _closeThen(widget.onPagesPressed),
+          isTextDocument: widget.isTextDocument,
         ),
       ),
     ],
@@ -683,6 +695,12 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
             style: Theme.of(context).textTheme.titleLarge,
           ),
         ),
+        if (widget.isTextDocument)
+          IconButton(
+            tooltip: 'Search transcript',
+            onPressed: () => _searchTranscript(recording),
+            icon: const Icon(Icons.search),
+          ),
         PopupMenuButton<_AudioClipAction>(
           key: const ValueKey('notebook_audio_more'),
           tooltip: 'Audio clip options',
@@ -803,8 +821,9 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  'Record audio for this notebook and Whisper will create '
-                  'the transcript while you speak.',
+                  widget.isTextDocument
+                      ? 'Record audio for this document. Your clips and transcripts are saved here.'
+                      : 'Record audio for this notebook and Whisper will create the transcript while you speak.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: AppColors.secondaryTextOf(context),
@@ -1017,7 +1036,10 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
             const SizedBox(height: 18),
             OutlinedButton.icon(
               key: const ValueKey('notebook_generate_notes_placeholder'),
-              onPressed: () => _showMessage('Generate Notes is coming soon.'),
+              onPressed:
+                  widget.isTextDocument
+                      ? null
+                      : () => _showMessage('Generate Notes is coming soon.'),
               icon: const Icon(Icons.auto_awesome_outlined),
               label: const Text('Generate Notes'),
             ),
@@ -1156,6 +1178,138 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
     );
   }
 
+  Future<void> _searchTranscript(NotebookAudioRecording recording) async {
+    final controller = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder:
+          (context) => StatefulBuilder(
+            builder: (context, update) {
+              final query = controller.text.trim().toLowerCase();
+              final matches =
+                  query.isEmpty
+                      ? <String>[]
+                      : (recording.transcript ?? '')
+                          .split(RegExp(r'(?<=[.!?])\s+|\n'))
+                          .where((line) => line.toLowerCase().contains(query))
+                          .toList();
+              return AlertDialog(
+                title: const Text('Search transcript'),
+                content: SizedBox(
+                  width: 400,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextField(
+                        controller: controller,
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          hintText: 'Find in this clip',
+                        ),
+                        onChanged: (_) => update(() {}),
+                      ),
+                      const SizedBox(height: 12),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            children: [
+                              if (!recording.hasTranscript)
+                                const Text(
+                                  'Transcribe this clip to search it.',
+                                ),
+                              if (recording.hasTranscript &&
+                                  query.isNotEmpty &&
+                                  matches.isEmpty)
+                                const Text('No matches'),
+                              for (final match in matches)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: SelectableText(match),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Done'),
+                  ),
+                ],
+              );
+            },
+          ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+  }
+
+  Future<void> _changePlaybackSpeed() async {
+    final player = _player;
+    if (player is! NotebookAudioPlaybackOptions) return;
+    final speeds = [.5, .75, 1.0, 1.25, 1.5, 2.0];
+    final next = speeds[(speeds.indexOf(_playbackSpeed) + 1) % speeds.length];
+    try {
+      await (player as NotebookAudioPlaybackOptions).setSpeed(next);
+      if (mounted) setState(() => _playbackSpeed = next);
+    } catch (_) {
+      _showMessage('Could not change playback speed.');
+    }
+  }
+
+  Future<void> _playbackSettings() async {
+    final player = _player;
+    await showDialog<void>(
+      context: context,
+      builder:
+          (context) => StatefulBuilder(
+            builder:
+                (context, update) => AlertDialog(
+                  title: const Text('Playback settings'),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Volume'),
+                      Slider(
+                        value: _playbackVolume,
+                        onChanged:
+                            player is NotebookAudioPlaybackOptions
+                                ? (value) async {
+                                  try {
+                                    await (player
+                                            as NotebookAudioPlaybackOptions)
+                                        .setVolume(value);
+                                    if (context.mounted) {
+                                      update(() => _playbackVolume = value);
+                                    }
+                                  } catch (_) {
+                                    _showMessage('Could not change volume.');
+                                  }
+                                }
+                                : null,
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          await _changePlaybackSpeed();
+                          if (context.mounted) update(() {});
+                        },
+                        child: Text('Speed: $_playbackSpeed×'),
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Done'),
+                    ),
+                  ],
+                ),
+          ),
+    );
+  }
+
   Widget _buildPlaybackFooter(
     NotebookAudioRecording recording,
   ) => ValueListenableBuilder<NotebookAudioPlaybackState>(
@@ -1188,38 +1342,89 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
           children: [
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
+                if (widget.isTextDocument)
+                  TextButton(
+                    onPressed:
+                        _player is NotebookAudioPlaybackOptions
+                            ? _changePlaybackSpeed
+                            : null,
+                    child: Text('$_playbackSpeed×'),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceOf(context),
+                      borderRadius: BorderRadius.circular(AppRadii.small),
+                      border: Border.all(color: AppColors.borderOf(context)),
+                    ),
+                    child: const Text('1.0×'),
                   ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceOf(context),
-                    borderRadius: BorderRadius.circular(AppRadii.small),
-                    border: Border.all(color: AppColors.borderOf(context)),
-                  ),
-                  child: const Text('1.0×'),
-                ),
                 const Spacer(),
-                FilledButton.tonalIcon(
-                  key: const ValueKey('notebook_audio_play'),
-                  onPressed:
-                      isLoading ? null : () => _togglePlayback(recording),
-                  icon:
-                      isLoading
-                          ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                          : Icon(
-                            isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
+                if (widget.isTextDocument)
+                  IconButton(
+                    tooltip: 'Back 10 seconds',
+                    onPressed:
+                        () => _seekPlayback(
+                          recording,
+                          _clampPlaybackPosition(
+                            position - const Duration(seconds: 10),
+                            duration,
                           ),
-                  label: Text(isPlaying ? 'Pause' : 'Play'),
-                ),
+                        ),
+                    icon: const Icon(Icons.replay_10),
+                  ),
+                if (widget.isTextDocument)
+                  IconButton.filledTonal(
+                    key: const ValueKey('notebook_audio_play'),
+                    tooltip: isPlaying ? 'Pause' : 'Play',
+                    onPressed:
+                        isLoading ? null : () => _togglePlayback(recording),
+                    icon: Icon(isPlaying ? Icons.pause : Icons.play_arrow),
+                  )
+                else
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('notebook_audio_play'),
+                    onPressed:
+                        isLoading ? null : () => _togglePlayback(recording),
+                    icon:
+                        isLoading
+                            ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                            : Icon(
+                              isPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                            ),
+                    label: Text(isPlaying ? 'Pause' : 'Play'),
+                  ),
+                if (widget.isTextDocument)
+                  IconButton(
+                    tooltip: 'Forward 10 seconds',
+                    onPressed:
+                        () => _seekPlayback(
+                          recording,
+                          _clampPlaybackPosition(
+                            position + const Duration(seconds: 10),
+                            duration,
+                          ),
+                        ),
+                    icon: const Icon(Icons.forward_10),
+                  ),
                 const Spacer(),
-                const SizedBox(width: 50),
+                if (widget.isTextDocument)
+                  IconButton(
+                    tooltip: 'Playback settings',
+                    onPressed: _playbackSettings,
+                    icon: const Icon(Icons.tune),
+                  )
+                else
+                  const SizedBox(width: 50),
               ],
             ),
             Slider(
@@ -1269,7 +1474,12 @@ class _CompletedAudioCapture {
 }
 
 class _AudioModeSelector extends StatelessWidget {
-  const _AudioModeSelector({required this.onPagesPressed});
+  const _AudioModeSelector({
+    required this.onPagesPressed,
+    this.isTextDocument = false,
+  });
+
+  final bool isTextDocument;
 
   final VoidCallback onPagesPressed;
 
@@ -1287,9 +1497,13 @@ class _AudioModeSelector extends StatelessWidget {
         Expanded(
           child: IconButton(
             key: const ValueKey('notebook_pages_tab'),
-            tooltip: 'Pages',
+            tooltip: isTextDocument ? 'Outlines' : 'Pages',
             onPressed: onPagesPressed,
-            icon: const Icon(Icons.description_outlined),
+            icon: Icon(
+              isTextDocument
+                  ? Icons.format_list_bulleted
+                  : Icons.description_outlined,
+            ),
           ),
         ),
         const SizedBox(width: 4),

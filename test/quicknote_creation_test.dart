@@ -1,0 +1,108 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:jm_notes/data/folder_model.dart';
+import 'package:jm_notes/data/page_model.dart';
+import 'package:jm_notes/providers/providers.dart';
+import 'package:jm_notes/repositories/notebook_repository.dart';
+import 'package:jm_notes/screens/home/home_screen.dart';
+import 'package:jm_notes/screens/folders/folder_screen.dart';
+
+class _CreationRepo implements NotebookRepository {
+  final folders = <String?>[];
+  @override
+  Future<NotePage> createQuickNote({
+    required String userId,
+    String? folderId,
+  }) async {
+    folders.add(folderId);
+    return NotePage(
+      id: 'quick',
+      userId: userId,
+      folderId: folderId,
+      pageType: PageType.quicknote,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  for (final inFolder in [false, true]) {
+    testWidgets(
+      'QuickNote creates immediately from ${inFolder ? "Folder" : "Home"}',
+      (tester) async {
+        final repo = _CreationRepo();
+        final folder = Folder(
+          id: 'folder',
+          userId: 'user',
+          folderName: 'Ideas',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        );
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder:
+                  (_, _) =>
+                      inFolder
+                          ? FolderScreen(folder: folder)
+                          : const HomeScreen(userId: 'user'),
+            ),
+            GoRoute(
+              path: '/pages/:type/:id',
+              builder: (_, _) => const Scaffold(body: Text('Opened QuickNote')),
+            ),
+            GoRoute(
+              path: '/folders/:folderId/pages/:type/:id',
+              builder: (_, _) => const Scaffold(body: Text('Opened QuickNote')),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              currentUserProvider.overrideWithValue(
+                const User(
+                  id: 'user',
+                  appMetadata: {},
+                  userMetadata: {},
+                  aud: 'authenticated',
+                  createdAt: '2026-01-01T00:00:00Z',
+                ),
+              ),
+              notebookRepositoryProvider.overrideWithValue(repo),
+              foldersProvider.overrideWith((_) => Stream.value([])),
+              homePagesProvider.overrideWith((_) => Stream.value([])),
+              pagesForFolderProvider(
+                'folder',
+              ).overrideWith((_) => Stream.value([])),
+              isOnlineProvider.overrideWith((_) => Stream.value(false)),
+              syncErrorProvider.overrideWith((_) => const Stream.empty()),
+              textDocSyncErrorProvider.overrideWith(
+                (_) => const Stream.empty(),
+              ),
+            ],
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(FloatingActionButton));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Quicknote'));
+        await tester.pumpAndSettle();
+        expect(repo.folders, [inFolder ? 'folder' : null]);
+        expect(find.text('Opened QuickNote'), findsOneWidget);
+        expect(find.text('Paper size'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+}

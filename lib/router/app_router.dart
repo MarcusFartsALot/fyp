@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/folder_model.dart';
 import '../data/page_model.dart';
+import '../local/local_database.dart';
+import '../widgets/pages/document_workspace.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
 import '../screens/auth/forgot_password_screen.dart';
@@ -61,74 +63,84 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const UpdatePasswordScreen(),
       ),
 
-      // Folder detail — pushed on top of the shell (gets its own back
-      // button) rather than living inside the bottom-nav shell, since it
-      // isn't a primary tab. The Folder object is handed through via
-      // `extra`; folder_detail_loader falls back to a lookup if it's null.
-      GoRoute(
-        path: '/folders/:folderId',
-        name: 'folder-detail',
-        builder: (context, state) {
-          final folderId = state.pathParameters['folderId']!;
-          final extraFolder = state.extra as Folder?;
-          return FolderDetailLoader(
-            folderId: folderId,
-            initialFolder: extraFolder,
-          );
-        },
-      ),
-
-      // Type-specific page editor route inside a folder. Including pageType
-      // in the URL lets deep links select the relevant loader directly.
-      GoRoute(
-        path: '/folders/:folderId/pages/:pageType/:pageId',
-        name: 'page-detail',
-        builder: (context, state) {
-          final pageId = state.pathParameters['pageId']!;
-          final pageType = state.pathParameters['pageType']!;
-          final extraPage = state.extra as NotePage?;
-          return _pageEditorLoaderFor(
-            pageType: extraPage?.pageType ?? pageType,
-            pageId: pageId,
-            initialPage: extraPage,
-          );
-        },
-      ),
-
-      GoRoute(
-        path: '/pages/:pageType/:pageId',
-        name: 'home-page-detail',
-        builder: (context, state) {
-          final pageId = state.pathParameters['pageId']!;
-          final pageType = state.pathParameters['pageType']!;
-          final extraPage = state.extra as NotePage?;
-          return _pageEditorLoaderFor(
-            pageType: extraPage?.pageType ?? pageType,
-            pageId: pageId,
-            initialPage: extraPage,
-          );
-        },
-      ),
-
-      // Main shell with bottom nav
       ShellRoute(
-        builder: (context, state, child) => HomeShell(child: child),
+        builder: (context, state, child) {
+          final userId = Supabase.instance.client.auth.currentUser!.id;
+          return DocumentWorkspace(
+            key: ValueKey('workspace_$userId'),
+            userId: userId,
+            pageId: state.pathParameters['pageId'],
+            resolvePage: LocalDatabase.instance.getPageById,
+            editorBuilder:
+                (page) => _pageEditorLoaderFor(
+                  pageType: page.pageType,
+                  pageId: page.id,
+                  initialPage: page,
+                ),
+            onHome: () => context.go('/home'),
+            onOpen:
+                (page) => context.go(
+                  '/pages/${page.pageType}/${page.id}',
+                  extra: page,
+                ),
+            child: child,
+          );
+        },
         routes: [
+          // Folder detail — pushed on top of the shell (gets its own back
+          // button) rather than living inside the bottom-nav shell, since it
+          // isn't a primary tab. The Folder object is handed through via
+          // `extra`; folder_detail_loader falls back to a lookup if it's null.
           GoRoute(
-            path: '/home',
-            name: 'home',
+            path: '/folders/:folderId',
+            name: 'folder-detail',
             builder: (context, state) {
-              final user = Supabase.instance.client.auth.currentUser!;
-
-              return HomeScreen(
-                userId: user.id,
+              final folderId = state.pathParameters['folderId']!;
+              final extraFolder = state.extra as Folder?;
+              return FolderDetailLoader(
+                folderId: folderId,
+                initialFolder: extraFolder,
               );
             },
           ),
+
+          // Type-specific page editor route inside a folder. Including pageType
+          // in the URL lets deep links select the relevant loader directly.
           GoRoute(
-            path: '/settings',
-            name: 'settings',
-            builder: (context, state) => const SettingsScreen(),
+            path: '/folders/:folderId/pages/:pageType/:pageId',
+            name: 'page-detail',
+            builder: (context, state) {
+              return const SizedBox.shrink();
+            },
+          ),
+
+          GoRoute(
+            path: '/pages/:pageType/:pageId',
+            name: 'home-page-detail',
+            builder: (context, state) {
+              return const SizedBox.shrink();
+            },
+          ),
+
+          // Main shell with bottom nav
+          ShellRoute(
+            builder: (context, state, child) => HomeShell(child: child),
+            routes: [
+              GoRoute(
+                path: '/home',
+                name: 'home',
+                builder: (context, state) {
+                  final user = Supabase.instance.client.auth.currentUser!;
+
+                  return HomeScreen(userId: user.id);
+                },
+              ),
+              GoRoute(
+                path: '/settings',
+                name: 'settings',
+                builder: (context, state) => const SettingsScreen(),
+              ),
+            ],
           ),
         ],
       ),
@@ -140,24 +152,21 @@ Widget _pageEditorLoaderFor({
   required String pageType,
   required String pageId,
   NotePage? initialPage,
-}) =>
-    switch (pageType) {
-      PageType.textdoc => TextDocEditorLoader(
-          pageId: pageId,
-          initialPage: initialPage,
-        ),
-      PageType.quicknote => QuickNoteEditorLoader(
-          pageId: pageId,
-          initialPage: initialPage,
-        ),
-      PageType.notebook => NotebooksEditorLoader(
-          pageId: pageId,
-          initialPage: initialPage,
-        ),
-      _ => const Scaffold(
-          body: Center(child: Text('Unsupported page type')),
-        ),
-    };
+}) => switch (pageType) {
+  PageType.textdoc => TextDocEditorLoader(
+    pageId: pageId,
+    initialPage: initialPage,
+  ),
+  PageType.quicknote => QuickNoteEditorLoader(
+    pageId: pageId,
+    initialPage: initialPage,
+  ),
+  PageType.notebook => NotebooksEditorLoader(
+    pageId: pageId,
+    initialPage: initialPage,
+  ),
+  _ => const Scaffold(body: Center(child: Text('Unsupported page type'))),
+};
 
 class GoRouterRefreshStream extends ChangeNotifier {
   GoRouterRefreshStream(Stream<dynamic> stream) {

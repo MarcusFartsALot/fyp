@@ -1,0 +1,311 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:jm_notes/data/page_model.dart';
+import 'package:jm_notes/widgets/pages/document_workspace.dart';
+
+NotePage document(String id, String type) => NotePage(
+  id: id,
+  userId: 'user',
+  pageType: type,
+  pageTitle: id,
+  createdAt: DateTime.utc(2026),
+  updatedAt: DateTime.utc(2026),
+);
+
+class _Editor extends StatefulWidget {
+  const _Editor(this.page, this.saved, this.fail);
+  final NotePage page;
+  final Map<String, String> saved;
+  final bool Function() fail;
+  @override
+  State<_Editor> createState() => _EditorState();
+}
+
+class _EditorState extends State<_Editor> {
+  final controller = TextEditingController();
+  int counter = 0;
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    DocumentWorkspaceScope.maybeOf(context)!.register(widget.page.id, () async {
+      if (widget.fail()) return false;
+      widget.saved[widget.page.id] = controller.text;
+      return true;
+    });
+    return Scaffold(
+      body: Column(
+        children: [
+          DocumentHeader(
+            pageId: widget.page.id,
+            title: widget.page.displayTitle,
+            onHome: () {},
+          ),
+          Text('Editor ${widget.page.id}'),
+          TextField(
+            key: ValueKey('input_${widget.page.id}'),
+            controller: controller,
+          ),
+          TextButton(
+            onPressed: () => setState(() => counter++),
+            child: Text('Count $counter'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+void main() {
+  late GoRouter router;
+  late Map<String, NotePage> records;
+  late Map<String, String> saved;
+  bool fail = false;
+  Future<void> mount(WidgetTester tester, {bool reducedMotion = false}) async {
+    records = {
+      'Notebook': document('Notebook', PageType.notebook),
+      'QuickNote': document('QuickNote', PageType.quicknote),
+      'TextDoc': document('TextDoc', PageType.textdoc),
+      'Fourth': document('Fourth', PageType.notebook),
+    };
+    saved = {};
+    fail = false;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    router = GoRouter(
+      initialLocation: '/home',
+      routes: [
+        ShellRoute(
+          builder:
+              (context, state, child) => DocumentWorkspace(
+                userId: 'user',
+                pageId: state.pathParameters['id'],
+                resolvePage: (id) async => records[id],
+                editorBuilder: (page) => _Editor(page, saved, () => fail),
+                onHome: () => context.go('/home'),
+                onOpen: (page) => context.go('/doc/${page.id}'),
+                child: child,
+              ),
+          routes: [
+            GoRoute(
+              path: '/home',
+              builder:
+                  (_, _) => Scaffold(
+                    body: Column(
+                      children: [
+                        const Text('Library'),
+                        for (final id in records.keys)
+                          TextButton(
+                            onPressed: () => router.go('/doc/$id'),
+                            child: Text('Open $id'),
+                          ),
+                      ],
+                    ),
+                  ),
+            ),
+            GoRoute(
+              path: '/doc/:id',
+              builder: (_, _) => const SizedBox.shrink(),
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        builder:
+            (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(disableAnimations: reducedMotion),
+              child: child!,
+            ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> open(WidgetTester tester, String id) async {
+    await tester.tap(find.text('Open $id'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> home(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('editor_back')));
+    await tester.pumpAndSettle();
+    expect(find.text('Library'), findsOneWidget);
+  }
+
+  testWidgets(
+    'Home retains editors; four mixed tabs scroll and preserve state',
+    (tester) async {
+      await mount(tester);
+      await open(tester, 'TextDoc');
+      await tester.enterText(
+        find.byKey(const ValueKey('input_TextDoc')),
+        'Unsaved idea',
+      );
+      await tester.tap(find.text('Count 0'));
+      await home(tester);
+      expect(saved['TextDoc'], 'Unsaved idea');
+      for (final id in ['Notebook', 'QuickNote', 'Fourth']) {
+        await open(tester, id);
+        if (id != 'Fourth') await home(tester);
+      }
+      final state = tester.state<DocumentWorkspaceState>(
+        find.byType(DocumentWorkspace),
+      );
+      expect(state.pages.length, 4);
+      await tester.drag(
+        find.byKey(const ValueKey('document_tabs')),
+        const Offset(650, 0),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('document_tab_TextDoc')));
+      await tester.pumpAndSettle();
+      expect(find.text('Editor TextDoc'), findsOneWidget);
+      expect(find.text('Count 1'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('input_TextDoc')))
+            .controller!
+            .text,
+        'Unsaved idea',
+      );
+      expect(state.pages.length, 4);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'failed saves block Home, tab switching and closing without losing edits',
+    (tester) async {
+      await mount(tester);
+      await open(tester, 'Notebook');
+      await home(tester);
+      await open(tester, 'TextDoc');
+      await tester.enterText(
+        find.byKey(const ValueKey('input_TextDoc')),
+        'Keep this',
+      );
+      fail = true;
+      await tester.tap(find.byKey(const ValueKey('editor_back')));
+      await tester.pumpAndSettle();
+      expect(find.text('Editor TextDoc'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('document_tab_Notebook')));
+      await tester.pumpAndSettle();
+      expect(find.text('Editor TextDoc'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('close_document_TextDoc')));
+      await tester.pumpAndSettle();
+      expect(find.text('Editor TextDoc'), findsOneWidget);
+      fail = false;
+      await tester.tap(find.byKey(const ValueKey('close_document_TextDoc')));
+      await tester.pumpAndSettle();
+      expect(saved['TextDoc'], 'Keep this');
+      expect(find.text('Editor Notebook'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('close_document_Notebook')));
+      await tester.pumpAndSettle();
+      expect(find.text('Library'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'system Back saves and returns Home; reopening does not duplicate a tab',
+    (tester) async {
+      await mount(tester);
+      await open(tester, 'QuickNote');
+      await tester.enterText(
+        find.byKey(const ValueKey('input_QuickNote')),
+        'Quick thought',
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Library'), findsOneWidget);
+      expect(saved['QuickNote'], 'Quick thought');
+      await open(tester, 'QuickNote');
+      final state = tester.state<DocumentWorkspaceState>(
+        find.byType(DocumentWorkspace),
+      );
+      expect(state.pages.length, 1);
+      expect(find.text('Quick thought'), findsOneWidget);
+    },
+  );
+
+  testWidgets('removed and foreign documents cannot remain in open tabs', (
+    tester,
+  ) async {
+    await mount(tester);
+    await open(tester, 'Notebook');
+    records.remove('Notebook');
+    await home(tester);
+    final state = tester.state<DocumentWorkspaceState>(
+      find.byType(DocumentWorkspace),
+    );
+    expect(state.pages, isEmpty);
+    records['Foreign'] = NotePage(
+      id: 'Foreign',
+      userId: 'another',
+      pageType: PageType.textdoc,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    router.go('/doc/Foreign');
+    await tester.pumpAndSettle();
+    expect(find.text('Could not open this document.'), findsOneWidget);
+    expect(state.pages, isEmpty);
+  });
+
+  testWidgets(
+    'switching to a retained tab visibly animates while preserving its editor',
+    (tester) async {
+      await mount(tester);
+      await open(tester, 'Notebook');
+      await home(tester);
+      await open(tester, 'TextDoc');
+      await tester.tap(find.byKey(const ValueKey('document_tab_Notebook')));
+      await tester.pump();
+      await tester.pump();
+      final fade = tester.widget<FadeTransition>(
+        find.byKey(const ValueKey('document_fade_Notebook')),
+      );
+      final start = fade.opacity.value;
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(fade.opacity.value, greaterThan(start));
+      expect(fade.opacity.value, lessThan(1));
+      await tester.pumpAndSettle();
+      expect(fade.opacity.value, 1);
+      expect(find.text('Editor Notebook'), findsOneWidget);
+    },
+  );
+
+  testWidgets('reduced motion removes workspace animation durations', (
+    tester,
+  ) async {
+    await mount(tester, reducedMotion: true);
+    await open(tester, 'Notebook');
+    expect(
+      tester
+          .widget<FadeTransition>(
+            find.byKey(const ValueKey('document_fade_Notebook')),
+          )
+          .opacity
+          .value,
+      1,
+    );
+    expect(
+      tester
+          .widget<AnimatedContainer>(find.byType(AnimatedContainer).first)
+          .duration,
+      Duration.zero,
+    );
+  });
+}

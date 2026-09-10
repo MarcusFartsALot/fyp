@@ -17,6 +17,7 @@ import '../data/page_model.dart';
 import '../data/sync_status.dart';
 import '../local/local_database.dart';
 import '../services/connectivity_service.dart';
+import '../services/quicknote_canvas.dart';
 import '../services/manual_sync_selection.dart';
 import '../services/sync_preference_service.dart';
 import 'textdoc_repository.dart';
@@ -61,8 +62,43 @@ class NotebookRepository {
     required String pageId,
     required String userId,
   }) async {
-    await _emit(pageId);
-    unawaited(syncNotebook(pageId: pageId, userId: userId));
+    try {
+      final page = await _local.getPageById(pageId);
+      if (page == null || page.userId != userId || page.deletedAt != null) {
+        throw StateError('This document is unavailable.');
+      }
+      if (await _local.getNotebook(pageId) == null &&
+          page.syncStatus == SyncStatus.synced &&
+          SyncPreferenceService.instance.canSync() &&
+          await ConnectivityService.instance.checkNow()) {
+        try {
+          await _pullRemoteNotebook(pageId, userId);
+        } catch (error) {
+          _reportError('Could not download canvas: $error');
+        }
+      }
+      await getOrCreateNotebook(page);
+      await _emit(pageId);
+      unawaited(syncNotebook(pageId: pageId, userId: userId));
+    } catch (error, stack) {
+      _controllers[pageId]?.addError(error, stack);
+    }
+  }
+
+  Future<NotePage> createQuickNote({
+    required String userId,
+    String? folderId,
+  }) async {
+    final page = await _pages.createPage(
+      userId: userId,
+      folderId: folderId,
+      pageType: PageType.quicknote,
+      syncInBackground: false,
+    );
+    await getOrCreateNotebook(page);
+    await _emit(page.id);
+    unawaited(_syncAfterParent(page));
+    return page;
   }
 
   Future<NotePage> createNotebook({
@@ -105,25 +141,41 @@ class NotebookRepository {
   }
 
   Future<NotebookSnapshot> getOrCreateNotebook(NotePage page) async {
-    var notebook = await _local.getNotebook(page.id);
-    if (notebook == null) {
-      notebook = Notebook.empty(page.id, DateTime.now().toUtc());
-      await _local.upsertNotebook(notebook);
+    final quick = page.pageType == PageType.quicknote;
+    final notebook =
+        await _local.getNotebook(page.id) ??
+        Notebook.empty(
+          page.id,
+          DateTime.now().toUtc(),
+          defaultPaperTemplate:
+              quick ? PaperTemplate.ruledNarrow : PaperTemplate.blank,
+        );
+    final existing = await _local.getNotebookPages(page.id);
+    if (existing.isNotEmpty) {
+      return NotebookSnapshot(notebook: notebook, pages: existing);
     }
-
-    var pages = await _local.getNotebookPages(page.id);
-    if (pages.isEmpty) {
-      final firstPage = NotebookPage.paper(
-        id: _uuid.v4(),
-        notebookId: page.id,
-        pageNumber: 1,
-        paperTemplate: notebook.defaultPaperTemplate,
-        now: DateTime.now().toUtc(),
-      );
-      await _local.upsertNotebookPage(firstPage);
-      pages = [firstPage];
-    }
-    return NotebookSnapshot(notebook: notebook, pages: pages);
+    final initial =
+        quick
+            ? initialQuickNotePages(
+              pageId: page.id,
+              text: (await _local.getQuickNote(page.id))?.contentText ?? '',
+              now: page.createdAt,
+              newId: _uuid.v4,
+            )
+            : [
+              NotebookPage.paper(
+                id: _uuid.v4(),
+                notebookId: page.id,
+                pageNumber: 1,
+                paperTemplate: notebook.defaultPaperTemplate,
+                now: page.createdAt,
+              ),
+            ];
+    await _local.initializeNotebookCanvas(notebook, initial);
+    return NotebookSnapshot(
+      notebook: (await _local.getNotebook(page.id))!,
+      pages: await _local.getNotebookPages(page.id),
+    );
   }
 
   Future<void> updateNotebookSettings({
@@ -463,7 +515,11 @@ class NotebookRepository {
     if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     await _pages.syncAll(userId, manual: manual, selection: selection);
     final notebookPages = (await _local.getPagesForUser(userId))
-        .where((page) => page.pageType == PageType.notebook)
+        .where(
+          (page) =>
+              page.pageType == PageType.notebook ||
+              page.pageType == PageType.quicknote,
+        )
         .where((page) => selection == null || selection.includesPage(page));
     for (final page in notebookPages) {
       await syncNotebook(
@@ -493,7 +549,11 @@ class NotebookRepository {
     if (parent == null || parent.syncStatus != SyncStatus.synced) return;
 
     final notebook = await _local.getNotebook(pageId);
-    if (notebook == null) return;
+    if (notebook == null) {
+      await _pullRemoteNotebook(pageId, userId);
+      await _emit(pageId);
+      return;
+    }
     if (notebook.syncStatus != SyncStatus.synced) {
       await _pushNotebook(notebook);
     }

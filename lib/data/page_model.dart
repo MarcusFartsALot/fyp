@@ -48,7 +48,7 @@ class NotePage {
 
   static String _defaultTitleFor(String type) => switch (type) {
         PageType.quicknote => 'Untitled Quicknote',
-        PageType.textdoc => 'Untitled Document',
+        PageType.textdoc => 'Untitled',
         PageType.notebook => 'Untitled Notebook',
         _ => 'Untitled',
       };

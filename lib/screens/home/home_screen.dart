@@ -37,7 +37,7 @@ class HomeScreen extends ConsumerWidget {
       value: PageType.quicknote,
       icon: Icons.bolt_outlined,
       label: 'Quicknote',
-      description: 'Capture a fast voice or text note',
+      description: 'Start writing on narrow-ruled paper',
     ),
     CreateOption(
       value: PageType.notebook,
@@ -58,13 +58,15 @@ class HomeScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadii.sheet),
+        ),
       ),
-      builder: (_) => const CreateNewSheet(
-        title: 'Create New',
-        options: _createOptions,
-      ),
+      builder:
+          (_) => const CreateNewSheet(
+            title: 'Create New',
+            options: _createOptions,
+          ),
     );
     if (selected == null || !context.mounted) return;
 
@@ -72,11 +74,19 @@ class HomeScreen extends ConsumerWidget {
       await _createFolder(context, ref);
       return;
     }
-    // Quicknote / Notebook / Text Doc creation is the next piece of work —
+    if (selected == PageType.quicknote) {
+      final page = await ref
+          .read(notebookRepositoryProvider)
+          .createQuickNote(userId: userId);
+      if (context.mounted) _openHomePage(context, page);
+      return;
+    }
     if (selected == PageType.notebook) {
       final options = await showNotebookCreationDialog(context);
       if (options == null || !context.mounted) return;
-      final page = await ref.read(notebookRepositoryProvider).createNotebook(
+      final page = await ref
+          .read(notebookRepositoryProvider)
+          .createNotebook(
             userId: userId,
             title: options.title.isEmpty ? null : options.title,
             size: options.size,
@@ -87,10 +97,9 @@ class HomeScreen extends ConsumerWidget {
       return;
     }
 
-    final page = await ref.read(textDocRepositoryProvider).createPage(
-          userId: userId,
-          pageType: selected,
-        );
+    final page = await ref
+        .read(textDocRepositoryProvider)
+        .createPage(userId: userId, pageType: selected);
     if (context.mounted) _openHomePage(context, page);
   }
 
@@ -99,14 +108,17 @@ class HomeScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadii.sheet),
+        ),
       ),
       builder: (_) => const CreateEditFolderSheet(),
     );
     if (result == null) return;
 
-    await ref.read(folderRepositoryProvider).createFolder(
+    await ref
+        .read(folderRepositoryProvider)
+        .createFolder(
           userId: userId,
           folderName: result.name,
           icon: result.icon,
@@ -123,14 +135,17 @@ class HomeScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadii.sheet),
+        ),
       ),
       builder: (_) => CreateEditFolderSheet(existing: folder),
     );
     if (result == null) return;
 
-    await ref.read(folderRepositoryProvider).editFolder(
+    await ref
+        .read(folderRepositoryProvider)
+        .editFolder(
           folder,
           folderName: result.name,
           icon: result.icon,
@@ -145,24 +160,27 @@ class HomeScreen extends ConsumerWidget {
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete folder?'),
-        content: Text(
-          '"${folder.folderName}" and everything inside it will be removed. '
-          "This can't be undone.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Delete folder?'),
+            content: Text(
+              '"${folder.folderName}" and everything inside it will be removed. '
+              "This can't be undone.",
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text(
+                  'Delete',
+                  style: TextStyle(color: AppColors.error),
+                ),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child:
-                const Text('Delete', style: TextStyle(color: AppColors.error)),
-          ),
-        ],
-      ),
     );
     if (confirmed == true) {
       await ref.read(folderRepositoryProvider).deleteFolder(folder);
@@ -177,28 +195,33 @@ class HomeScreen extends ConsumerWidget {
   }
 
   void _openHomePage(BuildContext context, NotePage page) {
-    context.push('/pages/${page.pageType}/${page.id}', extra: page);
+    context.go('/pages/${page.pageType}/${page.id}', extra: page);
   }
 
   Future<void> _renamePage(
-      BuildContext context, WidgetRef ref, NotePage page) async {
+    BuildContext context,
+    WidgetRef ref,
+    NotePage page,
+  ) async {
     final controller = TextEditingController(text: page.pageTitle ?? '');
     final title = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Rename page'),
-        content: TextField(controller: controller, autofocus: true),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
-          TextButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('Save'),
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Rename page'),
+            content: TextField(controller: controller, autofocus: true),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed:
+                    () => Navigator.pop(dialogContext, controller.text.trim()),
+                child: const Text('Save'),
+              ),
+            ],
           ),
-        ],
-      ),
     );
     if (title != null) {
       await ref
@@ -208,23 +231,30 @@ class HomeScreen extends ConsumerWidget {
   }
 
   Future<void> _confirmDeletePage(
-      BuildContext context, WidgetRef ref, NotePage page) async {
+    BuildContext context,
+    WidgetRef ref,
+    NotePage page,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete page?'),
-        content: Text('"${page.displayTitle}" will be removed.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel')),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child:
-                const Text('Delete', style: TextStyle(color: AppColors.error)),
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Delete page?'),
+            content: Text('"${page.displayTitle}" will be removed.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text(
+                  'Delete',
+                  style: TextStyle(color: AppColors.error),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
     );
     if (confirmed == true) {
       await ref.read(textDocRepositoryProvider).deletePage(page);
@@ -275,9 +305,9 @@ class HomeScreen extends ConsumerWidget {
                 Text(
                   'SMART NOTE WORKSPACE',
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: AppColors.secondaryTextOf(context),
-                        letterSpacing: 1.1,
-                      ),
+                    color: AppColors.secondaryTextOf(context),
+                    letterSpacing: 1.1,
+                  ),
                 ),
               ],
             ),
@@ -289,18 +319,22 @@ class HomeScreen extends ConsumerWidget {
             child: Icon(
               isOnline ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
               size: 20,
-              color: isOnline
-                  ? AppColors.success
-                  : AppColors.secondaryTextOf(context),
+              color:
+                  isOnline
+                      ? AppColors.success
+                      : AppColors.secondaryTextOf(context),
             ),
           ),
           if (kDebugMode)
             IconButton(
               icon: const Icon(Icons.storage_outlined),
               tooltip: 'Inspect local DB (debug)',
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const LocalDbDebugScreen()),
-              ),
+              onPressed:
+                  () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const LocalDbDebugScreen(),
+                    ),
+                  ),
             ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),
@@ -315,70 +349,80 @@ class HomeScreen extends ConsumerWidget {
         label: const Text('Create New'),
       ),
       body: homePagesAsync.when(
-        data: (homePages) => foldersAsync.when(
-          data: (folders) {
-            if (folders.isEmpty && homePages.isEmpty) {
-              return _EmptyHome(onCreate: () => _showCreateMenu(context, ref));
-            }
-            return RefreshIndicator(
-              onRefresh: () =>
-                  ref.read(folderRepositoryProvider).syncAll(userId),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                children: [
-                  if (folders.isNotEmpty) ...[
-                    JMSectionLabel(
-                      title: 'Folders',
-                      trailing:
-                          '${folders.length} ${folders.length == 1 ? 'folder' : 'folders'}',
-                    ),
-                    GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        mainAxisSpacing: 14,
-                        crossAxisSpacing: 14,
-                        childAspectRatio: 1.05,
-                      ),
-                      itemCount: folders.length,
-                      itemBuilder: (context, i) {
-                        final folder = folders[i];
-                        return FolderCard(
-                          folder: folder,
-                          onTap: () => _openFolder(context, folder),
-                          onEdit: () => _editFolder(context, ref, folder),
-                          onDelete: () =>
-                              _confirmDeleteFolder(context, ref, folder),
-                        );
-                      },
-                    ),
-                  ],
-                  if (homePages.isNotEmpty) ...[
-                    JMSectionLabel(
-                      title: 'My notes',
-                      trailing:
-                          '${homePages.length} ${homePages.length == 1 ? 'page' : 'pages'}',
-                    ),
-                    ...homePages.map((page) => Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: PageCard(
-                            page: page,
-                            onTap: () => _openHomePage(context, page),
-                            onRename: () => _renamePage(context, ref, page),
-                            onDelete: () =>
-                                _confirmDeletePage(context, ref, page),
+        data:
+            (homePages) => foldersAsync.when(
+              data: (folders) {
+                if (folders.isEmpty && homePages.isEmpty) {
+                  return _EmptyHome(
+                    onCreate: () => _showCreateMenu(context, ref),
+                  );
+                }
+                return RefreshIndicator(
+                  onRefresh:
+                      () => ref.read(folderRepositoryProvider).syncAll(userId),
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+                    children: [
+                      if (folders.isNotEmpty) ...[
+                        JMSectionLabel(
+                          title: 'Folders',
+                          trailing:
+                              '${folders.length} ${folders.length == 1 ? 'folder' : 'folders'}',
+                        ),
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                mainAxisSpacing: 14,
+                                crossAxisSpacing: 14,
+                                childAspectRatio: 1.05,
+                              ),
+                          itemCount: folders.length,
+                          itemBuilder: (context, i) {
+                            final folder = folders[i];
+                            return FolderCard(
+                              folder: folder,
+                              onTap: () => _openFolder(context, folder),
+                              onEdit: () => _editFolder(context, ref, folder),
+                              onDelete:
+                                  () => _confirmDeleteFolder(
+                                    context,
+                                    ref,
+                                    folder,
+                                  ),
+                            );
+                          },
+                        ),
+                      ],
+                      if (homePages.isNotEmpty) ...[
+                        JMSectionLabel(
+                          title: 'My notes',
+                          trailing:
+                              '${homePages.length} ${homePages.length == 1 ? 'page' : 'pages'}',
+                        ),
+                        ...homePages.map(
+                          (page) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: PageCard(
+                              page: page,
+                              onTap: () => _openHomePage(context, page),
+                              onRename: () => _renamePage(context, ref, page),
+                              onDelete:
+                                  () => _confirmDeletePage(context, ref, page),
+                            ),
                           ),
-                        )),
-                  ],
-                ],
-              ),
-            );
-          },
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(child: Text('Could not load folders: $e')),
-        ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error:
+                  (e, _) => Center(child: Text('Could not load folders: $e')),
+            ),
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Could not load notes: $e')),
       ),
@@ -416,8 +460,8 @@ class _EmptyHome extends StatelessWidget {
                 'Create a folder, quicknote, notebook, or text doc to get started.',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppColors.secondaryTextOf(context),
-                    ),
+                  color: AppColors.secondaryTextOf(context),
+                ),
               ),
               const SizedBox(height: 24),
               FilledButton.icon(

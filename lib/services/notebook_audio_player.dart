@@ -34,16 +34,15 @@ class NotebookAudioPlaybackState {
     bool? isCompleted,
     String? errorMessage,
     bool clearError = false,
-  }) =>
-      NotebookAudioPlaybackState(
-        localPath: localPath ?? this.localPath,
-        position: position ?? this.position,
-        duration: duration ?? this.duration,
-        isPlaying: isPlaying ?? this.isPlaying,
-        isLoading: isLoading ?? this.isLoading,
-        isCompleted: isCompleted ?? this.isCompleted,
-        errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
-      );
+  }) => NotebookAudioPlaybackState(
+    localPath: localPath ?? this.localPath,
+    position: position ?? this.position,
+    duration: duration ?? this.duration,
+    isPlaying: isPlaying ?? this.isPlaying,
+    isLoading: isLoading ?? this.isLoading,
+    isCompleted: isCompleted ?? this.isCompleted,
+    errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
+  );
 }
 
 /// Small injectable surface around audio playback so widget tests do not need
@@ -68,11 +67,16 @@ abstract interface class NotebookAudioPlayerController {
   Future<void> dispose();
 }
 
+abstract interface class NotebookAudioPlaybackOptions {
+  Future<void> setSpeed(double speed);
+  Future<void> setVolume(double volume);
+}
+
 /// Android-compatible in-app player backed by just_audio.
 class JustAudioNotebookAudioPlayerController
-    implements NotebookAudioPlayerController {
+    implements NotebookAudioPlayerController, NotebookAudioPlaybackOptions {
   JustAudioNotebookAudioPlayerController({just_audio.AudioPlayer? player})
-      : _player = player ?? just_audio.AudioPlayer() {
+    : _player = player ?? just_audio.AudioPlayer() {
     _subscriptions.addAll(<StreamSubscription<dynamic>>[
       _player.positionStream.listen(_onPosition),
       _player.durationStream.listen(_onDuration),
@@ -84,8 +88,8 @@ class JustAudioNotebookAudioPlayerController
   final just_audio.AudioPlayer _player;
   final ValueNotifier<NotebookAudioPlaybackState> _state =
       ValueNotifier<NotebookAudioPlaybackState>(
-    const NotebookAudioPlaybackState(),
-  );
+        const NotebookAudioPlaybackState(),
+      );
   final List<StreamSubscription<dynamic>> _subscriptions =
       <StreamSubscription<dynamic>>[];
 
@@ -156,6 +160,18 @@ class JustAudioNotebookAudioPlayerController
   }
 
   @override
+  Future<void> setSpeed(double speed) async {
+    _checkNotDisposed();
+    await _player.setSpeed(speed.clamp(.5, 2));
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    _checkNotDisposed();
+    await _player.setVolume(volume.clamp(0, 1));
+  }
+
+  @override
   Future<void> pause() async {
     _checkNotDisposed();
     await _player.pause();
@@ -205,7 +221,8 @@ class JustAudioNotebookAudioPlayerController
     _publish(
       current.copyWith(
         position: clamped,
-        isCompleted: current.duration > Duration.zero &&
+        isCompleted:
+            current.duration > Duration.zero &&
             clamped >= current.duration &&
             !current.isPlaying,
       ),
@@ -230,12 +247,13 @@ class JustAudioNotebookAudioPlayerController
         playerState.processingState == just_audio.ProcessingState.completed;
     final loading =
         playerState.processingState == just_audio.ProcessingState.loading ||
-            playerState.processingState == just_audio.ProcessingState.buffering;
+        playerState.processingState == just_audio.ProcessingState.buffering;
     _publish(
       current.copyWith(
-        position: completed && current.duration > Duration.zero
-            ? current.duration
-            : current.position,
+        position:
+            completed && current.duration > Duration.zero
+                ? current.duration
+                : current.position,
         isPlaying: playerState.playing && !completed,
         isLoading: loading,
         isCompleted: completed,
