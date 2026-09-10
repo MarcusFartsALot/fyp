@@ -52,6 +52,13 @@ client UX controls, not replacements for server-enforced rate limits.
 
 ## Storage and callbacks
 
+The last selected theme and UI text size are also saved as device appearance
+preferences. Login, sign-up, verification and recovery keep this appearance after
+logout and a signed-out restart. Account-specific appearance choices still load
+when that account signs in; account data and pending sync flags are not shared.
+The app sets status/navigation icon brightness from the active theme, and shared
+auth branding, buttons and errors use theme colors with dark-mode contrast checks.
+
 Native sessions and PKCE verifiers use `flutter_secure_storage`. Existing
 SharedPreferences sessions/verifiers migrate to secure storage; writes are
 verified before the plaintext copy is removed. A newer secure session wins over

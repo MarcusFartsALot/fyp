@@ -105,6 +105,9 @@ class AppTheme {
     final textDisabled =
         isDark ? AppColors.textDisabledDark : AppColors.textDisabled;
     final primary = isDark ? AppColors.primaryLight : AppColors.primary;
+    final onPrimary =
+        isDark ? AppColors.backgroundDark : AppColors.textOnPrimary;
+    final error = isDark ? const Color(0xFFFFB4AB) : AppColors.error;
     final primarySoft =
         isDark ? AppColors.primarySoftDark : AppColors.primarySoft;
 
@@ -113,11 +116,11 @@ class AppTheme {
       brightness: brightness,
     ).copyWith(
       primary: primary,
-      onPrimary: AppColors.textOnPrimary,
+      onPrimary: onPrimary,
       secondary: AppColors.accent,
       surface: surface,
       onSurface: textPrimary,
-      error: AppColors.error,
+      error: error,
     );
 
     final textTheme = TextTheme(
@@ -246,7 +249,7 @@ class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: primary,
-          foregroundColor: AppColors.textOnPrimary,
+          foregroundColor: onPrimary,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           shape: RoundedRectangleBorder(
@@ -262,7 +265,7 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: primary,
-          foregroundColor: AppColors.textOnPrimary,
+          foregroundColor: onPrimary,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           shape: RoundedRectangleBorder(
@@ -299,16 +302,19 @@ class AppTheme {
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadii.control),
-          borderSide: const BorderSide(color: AppColors.error),
+          borderSide: BorderSide(color: error),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadii.control),
-          borderSide: const BorderSide(color: AppColors.error, width: 1.5),
+          borderSide: BorderSide(color: error, width: 1.5),
         ),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         labelStyle: TextStyle(color: textSecondary, fontFamily: 'Inter'),
         hintStyle: TextStyle(color: textDisabled, fontFamily: 'Inter'),
+        errorStyle: TextStyle(color: error, fontFamily: 'Inter'),
       ),
       navigationBarTheme: NavigationBarThemeData(
         height: 72,
@@ -341,7 +347,7 @@ class AppTheme {
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: primary,
-        foregroundColor: AppColors.textOnPrimary,
+        foregroundColor: onPrimary,
         elevation: 1,
         focusElevation: 1,
         hoverElevation: 2,

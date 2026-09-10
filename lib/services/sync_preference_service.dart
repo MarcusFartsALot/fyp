@@ -28,12 +28,16 @@ class SyncPreferenceService {
   bool canSync({bool manual = false}) => manual || _enabled;
 
   Future<void> initializeForUser(String? userId) async {
-    _preferences ??= await SharedPreferences.getInstance();
+    _preferences = await SharedPreferences.getInstance();
     _activeUserId = userId;
     if (userId == null) {
       _enabled = true;
-      _themeMode = AppThemeMode.light;
-      _uiTextScale = UiTextScale.medium;
+      _themeMode = AppThemeMode.fromValue(
+        _preferences!.getString(_deviceThemeKey),
+      );
+      _uiTextScale = UiTextScale.fromValue(
+        _preferences!.getString(_deviceTextScaleKey),
+      );
       _syncPending = false;
       _themePending = false;
       _textScalePending = false;
@@ -51,6 +55,7 @@ class SyncPreferenceService {
     _themePending = _preferences!.getBool(_themePendingKey(userId)) ?? false;
     _textScalePending =
         _preferences!.getBool(_textScalePendingKey(userId)) ?? false;
+    await _persistDeviceAppearance();
   }
 
   /// Applies each server value unless that individual local field is waiting
@@ -59,7 +64,7 @@ class SyncPreferenceService {
   Future<void> adoptRemoteProfile(UserProfile profile) async {
     _preferences ??= await SharedPreferences.getInstance();
     final userId = _activeUserId;
-    if (userId == null) return;
+    if (userId == null || profile.id != userId) return;
     if (!_syncPending) {
       _enabled = profile.syncEnabled;
       await _preferences!.setBool(_enabledKey(userId), _enabled);
@@ -70,11 +75,9 @@ class SyncPreferenceService {
     }
     if (!_textScalePending) {
       _uiTextScale = profile.uiTextScale;
-      await _preferences!.setString(
-        _textScaleKey(userId),
-        _uiTextScale.value,
-      );
+      await _preferences!.setString(_textScaleKey(userId), _uiTextScale.value);
     }
+    await _persistDeviceAppearance();
   }
 
   /// Backwards-compatible sync-only adoption used by older call sites/tests.
@@ -100,7 +103,8 @@ class SyncPreferenceService {
     _preferences ??= await SharedPreferences.getInstance();
     final userId = _activeUserId;
     _themeMode = value;
-    _themePending = true;
+    _themePending = userId != null;
+    await _persistDeviceAppearance();
     if (userId == null) return;
     await _preferences!.setString(_themeModeKey(userId), value.value);
     await _preferences!.setBool(_themePendingKey(userId), true);
@@ -110,7 +114,8 @@ class SyncPreferenceService {
     _preferences ??= await SharedPreferences.getInstance();
     final userId = _activeUserId;
     _uiTextScale = value;
-    _textScalePending = true;
+    _textScalePending = userId != null;
+    await _persistDeviceAppearance();
     if (userId == null) return;
     await _preferences!.setString(_textScaleKey(userId), value.value);
     await _preferences!.setBool(_textScalePendingKey(userId), true);
@@ -126,10 +131,10 @@ class SyncPreferenceService {
 
   /// Values that still need to be patched to `public.profiles`.
   Map<String, dynamic> get pendingRemoteValues => {
-        if (_themePending) 'theme_mode': _themeMode.value,
-        if (_textScalePending) 'ui_text_scale': _uiTextScale.value,
-        if (_syncPending) 'sync_status': _enabled,
-      };
+    if (_themePending) 'theme_mode': _themeMode.value,
+    if (_textScalePending) 'ui_text_scale': _uiTextScale.value,
+    if (_syncPending) 'sync_status': _enabled,
+  };
 
   /// Clears only values that still equal the values successfully sent. If a
   /// user changes a setting while an earlier request is in flight, the newer
@@ -160,24 +165,34 @@ class SyncPreferenceService {
   }
 
   UserProfile resolveProfile(UserProfile remote) => remote.copyWith(
-        themeMode: _themeMode,
-        uiTextScale: _uiTextScale,
-        syncEnabled: _enabled,
-      );
+    themeMode: _themeMode,
+    uiTextScale: _uiTextScale,
+    syncEnabled: _enabled,
+  );
 
   Map<String, Object> debugSnapshot() => {
-        'theme_mode': _themeMode.value,
-        'ui_text_scale': _uiTextScale.value,
-        'sync_status': _enabled,
-        'pending': hasPendingRemoteUpdate,
-      };
+    'theme_mode': _themeMode.value,
+    'ui_text_scale': _uiTextScale.value,
+    'sync_status': _enabled,
+    'pending': hasPendingRemoteUpdate,
+  };
 
   String _enabledKey(String userId) => 'cloud_sync_enabled_$userId';
+  // Appearance only: signed-out screens never inherit account data or sync flags.
+  static const _deviceThemeKey = 'device_theme_mode';
+  static const _deviceTextScaleKey = 'device_ui_text_scale';
+
+  Future<void> _persistDeviceAppearance() async {
+    final theme = _themeMode.value;
+    final textScale = _uiTextScale.value;
+    await _preferences!.setString(_deviceThemeKey, theme);
+    await _preferences!.setString(_deviceTextScaleKey, textScale);
+  }
+
   String _themeModeKey(String userId) => 'profile_theme_mode_$userId';
   String _textScaleKey(String userId) => 'profile_text_scale_$userId';
   String _syncPendingKey(String userId) => 'cloud_sync_pending_$userId';
   String _themePendingKey(String userId) => 'profile_theme_pending_$userId';
   String _textScalePendingKey(String userId) =>
       'profile_text_scale_pending_$userId';
-
 }

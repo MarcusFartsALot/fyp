@@ -12,23 +12,27 @@ class JMLogoWidget extends StatelessWidget {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _LogoBadge(size: 24),
+          const _LogoBadge(size: 24),
           const SizedBox(width: 6),
-          const Text('J&M Notes',
-              style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                  color: AppColors.textSecondary)),
+          Text(
+            'J&M Notes',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+              color: AppColors.secondaryTextOf(context),
+            ),
+          ),
         ],
       );
     }
 
     return Column(
       children: [
-        _LogoBadge(size: 64),
+        const _LogoBadge(size: 64),
         const SizedBox(height: 12),
         RichText(
-          text: const TextSpan(
+          textScaler: MediaQuery.textScalerOf(context),
+          text: TextSpan(
             children: [
               TextSpan(
                 text: 'J&M ',
@@ -36,7 +40,7 @@ class JMLogoWidget extends StatelessWidget {
                   fontFamily: 'Inter',
                   fontSize: 28,
                   fontWeight: FontWeight.w800,
-                  color: AppColors.primary,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
               ),
               TextSpan(
@@ -45,7 +49,7 @@ class JMLogoWidget extends StatelessWidget {
                   fontFamily: 'Inter',
                   fontSize: 28,
                   fontWeight: FontWeight.w400,
-                  color: AppColors.textPrimary,
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
             ],
@@ -74,7 +78,7 @@ class _LogoBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(size * 0.25),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withOpacity(0.35),
+            color: AppColors.primary.withValues(alpha: 0.35),
             blurRadius: size * 0.3,
             offset: Offset(0, size * 0.1),
           ),

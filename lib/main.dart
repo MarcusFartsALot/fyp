@@ -28,13 +28,6 @@ void main() async {
     DeviceOrientation.landscapeRight,
   ]);
 
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-    ),
-  );
-
   final sessionStorage =
       kIsWeb
           ? null
@@ -94,14 +87,18 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp> {
   void initState() {
     super.initState();
 
-    _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen(
-      (data) {
-        unawaited(_applyLocalPreferencesFor(data.session?.user.id));
-      },
-      onError: (Object _) {
-        // AuthService exposes callback errors to the authentication screens.
-      },
-    );
+    _authSubscription = ref
+        .read(authServiceProvider)
+        .auth
+        .onAuthStateChange
+        .listen(
+          (data) {
+            unawaited(_applyLocalPreferencesFor(data.session?.user.id));
+          },
+          onError: (Object _) {
+            // AuthService exposes callback errors to the authentication screens.
+          },
+        );
   }
 
   Future<void> _applyLocalPreferencesFor(String? userId) async {
@@ -139,11 +136,23 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp> {
       builder: (context, child) {
         final mediaQuery = MediaQuery.of(context);
         final systemScale = mediaQuery.textScaler.scale(1);
-        return MediaQuery(
-          data: mediaQuery.copyWith(
-            textScaler: TextScaler.linear(systemScale * uiTextScale.factor),
+        final theme = Theme.of(context);
+        final dark = theme.brightness == Brightness.dark;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+            statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+            systemNavigationBarColor: theme.scaffoldBackgroundColor,
+            systemNavigationBarIconBrightness:
+                dark ? Brightness.light : Brightness.dark,
           ),
-          child: child ?? const SizedBox.shrink(),
+          child: MediaQuery(
+            data: mediaQuery.copyWith(
+              textScaler: TextScaler.linear(systemScale * uiTextScale.factor),
+            ),
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
       localizationsDelegates: const [

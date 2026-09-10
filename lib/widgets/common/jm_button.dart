@@ -22,7 +22,14 @@ class JMButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveColor = color ?? AppColors.primary;
+    final scheme = Theme.of(context).colorScheme;
+    final effectiveColor = color ?? scheme.primary;
+    final foreground =
+        color == null
+            ? scheme.onPrimary
+            : effectiveColor.computeLuminance() > 0.179
+            ? Colors.black
+            : Colors.white;
 
     if (outlined) {
       return OutlinedButton(
@@ -30,17 +37,17 @@ class JMButton extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           foregroundColor: effectiveColor,
           side: BorderSide(color: effectiveColor),
-          padding:
-          const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadii.control)),
+            borderRadius: BorderRadius.circular(AppRadii.control),
+          ),
           textStyle: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 15,
-              fontWeight: FontWeight.w600),
+            fontFamily: 'Inter',
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-        child: _ButtonContent(
-            label: label, icon: icon, isLoading: isLoading),
+        child: _ButtonContent(label: label, icon: icon, isLoading: isLoading),
       );
     }
 
@@ -48,21 +55,21 @@ class JMButton extends StatelessWidget {
       onPressed: isLoading ? null : onPressed,
       style: ElevatedButton.styleFrom(
         backgroundColor: effectiveColor,
-        foregroundColor: Colors.white,
+        foregroundColor: foreground,
         disabledBackgroundColor: effectiveColor.withValues(alpha: 0.5),
-        disabledForegroundColor: Colors.white70,
-        padding:
-        const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+        disabledForegroundColor: foreground.withValues(alpha: 0.7),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.control)),
+          borderRadius: BorderRadius.circular(AppRadii.control),
+        ),
         elevation: 0,
         textStyle: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 15,
-            fontWeight: FontWeight.w600),
+          fontFamily: 'Inter',
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+        ),
       ),
-      child: _ButtonContent(
-          label: label, icon: icon, isLoading: isLoading),
+      child: _ButtonContent(label: label, icon: icon, isLoading: isLoading),
     );
   }
 }
@@ -81,11 +88,13 @@ class _ButtonContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (isLoading) {
-      return const SizedBox(
+      return SizedBox(
         height: 20,
         width: 20,
         child: CircularProgressIndicator(
-            strokeWidth: 2, color: Colors.white),
+          strokeWidth: 2,
+          color: DefaultTextStyle.of(context).style.color,
+        ),
       );
     }
 
@@ -93,11 +102,7 @@ class _ButtonContent extends StatelessWidget {
       return Row(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 18),
-          const SizedBox(width: 8),
-          Text(label),
-        ],
+        children: [Icon(icon, size: 18), const SizedBox(width: 8), Text(label)],
       );
     }
 

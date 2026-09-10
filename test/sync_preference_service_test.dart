@@ -6,6 +6,39 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test(
+    'appearance survives logout and signed-out startup without carrying account sync flags',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'profile_theme_mode_appearance-user': 'dark',
+        'profile_text_scale_appearance-user': 'large',
+        'cloud_sync_enabled_appearance-user': false,
+      });
+      final service = SyncPreferenceService.instance;
+      await service.initializeForUser('appearance-user');
+      await service.initializeForUser(null);
+      expect(service.themeMode, AppThemeMode.dark);
+      expect(service.uiTextScale, UiTextScale.large);
+      expect(service.activeUserId, isNull);
+      expect(service.isEnabled, isTrue);
+      expect(service.pendingRemoteValues, isEmpty);
+      final stored = await SharedPreferences.getInstance();
+      expect(stored.getString('device_theme_mode'), 'dark');
+      // Reload the saved signed-out values instead of relying on retained memory.
+      await service.initializeForUser('another-user');
+      expect(service.themeMode, AppThemeMode.light);
+      await service.initializeForUser('appearance-user');
+      await service.initializeForUser(null);
+      expect(service.themeMode, AppThemeMode.dark);
+      await service.setThemeModeByUser(AppThemeMode.light);
+      await service.initializeForUser(null);
+      expect(service.themeMode, AppThemeMode.light);
+      expect(service.pendingRemoteValues, isEmpty);
+      await service.initializeForUser('appearance-user');
+      expect(service.themeMode, AppThemeMode.dark);
+    },
+  );
+
   test('sync preference defaults on and persists per user', () async {
     SharedPreferences.setMockInitialValues({});
     final service = SyncPreferenceService.instance;
