@@ -99,20 +99,15 @@ class SettingsScreen extends ConsumerWidget {
           _SettingsTile(
             icon: Icons.palette_outlined,
             title: 'Theme',
-            subtitle: themeMode.name.capitalize(),
-            onTap:
-                userId == null
-                    ? null
-                    : () => _showThemePicker(context, ref, themeMode),
+            subtitle: themeMode.label,
+            onTap: () => _showThemePicker(context, ref, themeMode),
           ),
-          if (userId != null) ...[
-            _SettingsTile(
-              icon: Icons.text_fields_outlined,
-              title: 'UI Text Scale',
-              subtitle: uiTextScale.label,
-              onTap: () => _showUiTextScalePicker(context, ref, uiTextScale),
-            ),
-          ],
+          _SettingsTile(
+            icon: Icons.text_fields_outlined,
+            title: 'Text size',
+            subtitle: uiTextScale.label,
+            onTap: () => _showUiTextScalePicker(context, ref, uiTextScale),
+          ),
 
           // Data synchronization section
           if (userId != null) ...[
@@ -251,7 +246,7 @@ class SettingsScreen extends ConsumerWidget {
         ),
       ),
       builder:
-          (_) => Padding(
+          (_) => SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -272,15 +267,21 @@ class SettingsScreen extends ConsumerWidget {
                       value,
                     );
                     ref.read(appThemeModeProvider.notifier).state = value;
-                    if (context.mounted) Navigator.pop(context);
                     unawaited(_pushPendingProfilePreferences(ref));
+                    if (context.mounted) Navigator.pop(context);
                   },
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: AppThemeMode.values
                         .map(
                           (mode) => RadioListTile<AppThemeMode>(
-                            title: Text(mode.name.capitalize()),
+                            title: Text(mode.label),
+                            subtitle:
+                                mode == AppThemeMode.system
+                                    ? const Text(
+                                      'Follows your device’s appearance',
+                                    )
+                                    : null,
                             value: mode,
                           ),
                         )
@@ -306,13 +307,13 @@ class SettingsScreen extends ConsumerWidget {
         ),
       ),
       builder:
-          (_) => Padding(
+          (_) => SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'UI Text Scale',
+                  'Text size',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -326,15 +327,29 @@ class SettingsScreen extends ConsumerWidget {
                       value,
                     );
                     ref.read(uiTextScaleProvider.notifier).state = value;
-                    if (context.mounted) Navigator.pop(context);
                     unawaited(_pushPendingProfilePreferences(ref));
+                    if (context.mounted) Navigator.pop(context);
                   },
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    children: UiTextScale.values
+                    children: [
+                          UiTextScale.medium,
+                          UiTextScale.small,
+                          UiTextScale.large,
+                        ]
                         .map(
                           (scale) => RadioListTile<UiTextScale>(
                             title: Text(scale.label),
+                            subtitle:
+                                scale == UiTextScale.medium
+                                    ? const Text(
+                                      'Follows your device’s font size',
+                                    )
+                                    : Text(
+                                      scale == UiTextScale.small
+                                          ? 'Slightly smaller than your device setting'
+                                          : 'Slightly larger than your device setting',
+                                    ),
                             value: scale,
                           ),
                         )
@@ -412,12 +427,15 @@ class SettingsScreen extends ConsumerWidget {
 
   Future<void> _pushPendingProfilePreferences(WidgetRef ref) async {
     final preference = SyncPreferenceService.instance;
+    final userId = preference.activeUserId;
     final values = preference.pendingRemoteValues;
-    if (values.isEmpty) return;
+    if (userId == null || values.isEmpty) return;
     try {
-      await ref.read(supabaseServiceProvider).updateProfilePreferences(values);
-      await preference.markPendingRemoteValuesComplete(values);
-      ref.invalidate(profileProvider);
+      await ref
+          .read(supabaseServiceProvider)
+          .updateProfilePreferences(values, userId: userId);
+      await preference.markPendingRemoteValuesComplete(values, userId: userId);
+      if (ref.context.mounted) ref.invalidate(profileProvider);
     } catch (_) {
       // SharedPreferences remains authoritative. profileProvider retries the
       // same narrow patch when the app reconnects.

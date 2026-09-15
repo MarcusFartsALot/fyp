@@ -9,8 +9,10 @@ import 'package:jm_notes/router/app_router.dart';
 import 'package:jm_notes/services/auth_service.dart';
 import 'package:jm_notes/services/sync_preference_service.dart';
 import 'package:jm_notes/theme/app_theme.dart';
+import 'package:jm_notes/theme/app_text_scaler.dart';
 import 'package:jm_notes/widgets/common/jm_logo.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'support/fake_auth_client.dart';
 
 double contrast(Color a, Color b) {
@@ -21,6 +23,100 @@ double contrast(Color a, Color b) {
 }
 
 void main() {
+  test('text size preserves the system nonlinear accessibility curve', () {
+    const system = _NonlinearTestScaler();
+    const adjusted = AppTextScaler(system, 1.15);
+    expect(adjusted.scale(12), closeTo(system.scale(12) * 1.15, 0.001));
+    expect(adjusted.scale(40), closeTo(system.scale(40) * 1.15, 0.001));
+    expect(adjusted.scale(12) / 12, isNot(adjusted.scale(40) / 40));
+  });
+
+  testWidgets(
+    'system theme reacts live and explicit device choices survive account changes',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = SyncPreferenceService.instance;
+      await preferences.initializeForUser(null);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final auth = FakeAuthClient();
+      final container = ProviderContainer(
+        overrides: [
+          authServiceProvider.overrideWith((_) => AuthService(auth)),
+          profileProvider.overrideWith((_) async => null),
+          googleAccountStatusProvider.overrideWith((_) async => null),
+          homePagesProvider.overrideWith((_) => Stream.value([])),
+          foldersProvider.overrideWith((_) => Stream.value([])),
+          isOnlineProvider.overrideWith((_) => Stream.value(true)),
+          syncErrorProvider.overrideWith((_) => const Stream.empty()),
+        ],
+      );
+      addTearDown(container.dispose);
+      addTearDown(auth.events.close);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const JMNotesApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final title = find.text('Welcome back');
+      expect(Theme.of(tester.element(title)).brightness, Brightness.dark);
+      expect(
+        MediaQuery.textScalerOf(tester.element(title)).scale(16),
+        closeTo(22.4, 0.001),
+      );
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      await tester.pumpAndSettle();
+      expect(Theme.of(tester.element(title)).brightness, Brightness.light);
+      auth.currentSession = testSession();
+      auth.emit(AuthChangeEvent.signedIn);
+      await tester.pumpAndSettle();
+      final router = container.read(appRouterProvider);
+      router.go('/settings');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Theme'));
+      await tester.tap(find.text('Theme'));
+      await tester.pumpAndSettle();
+      final darkChoice = find.byWidgetPredicate(
+        (widget) =>
+            widget is RadioListTile<AppThemeMode> &&
+            widget.value == AppThemeMode.dark,
+      );
+      await tester.ensureVisible(darkChoice);
+      await tester.tap(darkChoice);
+      await tester.pumpAndSettle();
+      expect(preferences.themeMode, AppThemeMode.dark);
+      await tester.ensureVisible(find.text('Text size'));
+      await tester.tap(find.text('Text size'));
+      await tester.pumpAndSettle();
+      final largeChoice = find.byWidgetPredicate(
+        (widget) =>
+            widget is RadioListTile<UiTextScale> &&
+            widget.value == UiTextScale.large,
+      );
+      await tester.ensureVisible(largeChoice);
+      await tester.tap(largeChoice);
+      await tester.pumpAndSettle();
+      expect(preferences.uiTextScale, UiTextScale.large);
+      await container.read(authServiceProvider).signOut();
+      await tester.pumpAndSettle();
+      expect(Theme.of(tester.element(title)).brightness, Brightness.dark);
+      expect(
+        MediaQuery.textScalerOf(tester.element(title)).scale(16),
+        closeTo(22.4 * 1.15, 0.001),
+      );
+      auth.currentSession = testSession('second-user');
+      auth.emit(AuthChangeEvent.signedIn);
+      await tester.pumpAndSettle();
+      expect(preferences.themeMode, AppThemeMode.dark);
+      expect(preferences.uiTextScale, UiTextScale.large);
+      expect(preferences.pendingRemoteValues, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   test(
     'dark text, links, buttons and validation colors have readable contrast',
     () {
@@ -146,4 +242,12 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+}
+
+class _NonlinearTestScaler extends TextScaler {
+  const _NonlinearTestScaler();
+  @override
+  double scale(double fontSize) => fontSize * (fontSize < 20 ? 1.8 : 1.3);
+  @override
+  double get textScaleFactor => 1.8;
 }

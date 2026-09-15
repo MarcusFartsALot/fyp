@@ -52,10 +52,26 @@ client UX controls, not replacements for server-enforced rate limits.
 
 ## Storage and callbacks
 
-The last selected theme and UI text size are also saved as device appearance
-preferences. Login, sign-up, verification and recovery keep this appearance after
-logout and a signed-out restart. Account-specific appearance choices still load
-when that account signs in; account data and pending sync flags are not shared.
+Theme and text size are device preferences, preserved across logout, app restarts
+and account switches. New installations use **System default**: the theme follows
+the phone's light/dark appearance and text follows the phone's font-size setting.
+Light and Dark override the phone theme. Small and Large adjust the phone's text
+scale by 0.9 and 1.15 while preserving nonlinear accessibility scaling. Document
+font sizes retain their saved formatting. The existing `medium` storage value is
+displayed as System default (no additional text scaling).
+
+Existing device choices are preserved. If device keys are absent, the currently
+signed-in user's legacy local choices migrate once. While signed in, the current
+device choices are mirrored to `profiles.theme_mode` and `profiles.ui_text_scale`.
+Settings save immediately; login and reconnection compare the profile with the
+persisted local values and retry differences, including changes made offline.
+The device remains authoritative, so another account or phone's saved appearance
+does not change this phone's UI. This is a profile snapshot, not cross-device
+restoration. Save requests are serialized and bound to the originating account.
+Apply `supabase/migrations/202609130001_profile_system_theme.sql` to allow `system`
+and make it the default for new database profiles. Text size keeps the existing
+`small`, `medium` (System default), and `large` values. Account data and pending
+sync flags remain separate per account.
 The app sets status/navigation icon brightness from the active theme, and shared
 auth branding, buttons and errors use theme colors with dark-mode contrast checks.
 

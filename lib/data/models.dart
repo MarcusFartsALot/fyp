@@ -12,13 +12,23 @@ enum NoiseEnvironment { quiet, moderate, loud }
 enum ExportFormat { pdf, docx, markdown, txt }
 
 enum AppThemeMode {
+  system,
   light,
   dark;
 
   String get value => name;
 
-  static AppThemeMode fromValue(Object? value) =>
-      value == 'dark' ? AppThemeMode.dark : AppThemeMode.light;
+  String get label => switch (this) {
+    AppThemeMode.system => 'System default',
+    AppThemeMode.light => 'Light',
+    AppThemeMode.dark => 'Dark',
+  };
+
+  static AppThemeMode fromValue(Object? value) => switch (value) {
+    'light' => AppThemeMode.light,
+    'dark' => AppThemeMode.dark,
+    _ => AppThemeMode.system,
+  };
 }
 
 enum UiTextScale {
@@ -32,32 +42,32 @@ enum UiTextScale {
   final double factor;
 
   String get label => switch (this) {
-        UiTextScale.small => 'Small',
-        UiTextScale.medium => 'Medium',
-        UiTextScale.large => 'Large',
-      };
+    UiTextScale.small => 'Small',
+    UiTextScale.medium => 'System default',
+    UiTextScale.large => 'Large',
+  };
 
   static UiTextScale fromValue(Object? value) => switch (value) {
-        'small' => UiTextScale.small,
-        'large' => UiTextScale.large,
-        _ => UiTextScale.medium,
-      };
+    'small' => UiTextScale.small,
+    'large' => UiTextScale.large,
+    _ => UiTextScale.medium,
+  };
 }
 
 extension ProcessingStatusX on ProcessingStatus {
   String get value => switch (this) {
-        ProcessingStatus.pending => 'pending',
-        ProcessingStatus.processing => 'processing',
-        ProcessingStatus.completed => 'completed',
-        ProcessingStatus.failed => 'failed',
-      };
+    ProcessingStatus.pending => 'pending',
+    ProcessingStatus.processing => 'processing',
+    ProcessingStatus.completed => 'completed',
+    ProcessingStatus.failed => 'failed',
+  };
 
   static ProcessingStatus fromString(String v) => switch (v) {
-        'processing' => ProcessingStatus.processing,
-        'completed' => ProcessingStatus.completed,
-        'failed' => ProcessingStatus.failed,
-        _ => ProcessingStatus.pending,
-      };
+    'processing' => ProcessingStatus.processing,
+    'completed' => ProcessingStatus.completed,
+    'failed' => ProcessingStatus.failed,
+    _ => ProcessingStatus.pending,
+  };
 }
 
 // ── Profile ───────────────────────────────────────────────────────────────
@@ -102,15 +112,15 @@ class UserProfile {
   }
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'full_name': fullName,
-        'email': email,
-        'ui_text_scale': uiTextScale.value,
-        'theme_mode': themeMode.value,
-        'app_language': appLanguage,
-        'sync_status': syncEnabled,
-        'updated_at': updatedAt.toUtc().toIso8601String(),
-      };
+    'id': id,
+    'full_name': fullName,
+    'email': email,
+    'ui_text_scale': uiTextScale.value,
+    'theme_mode': themeMode.value,
+    'app_language': appLanguage,
+    'sync_status': syncEnabled,
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+  };
 
   UserProfile copyWith({
     String? fullName,
@@ -118,16 +128,15 @@ class UserProfile {
     AppThemeMode? themeMode,
     String? appLanguage,
     bool? syncEnabled,
-  }) =>
-      UserProfile(
-        id: id,
-        fullName: fullName ?? this.fullName,
-        email: email,
-        uiTextScale: uiTextScale ?? this.uiTextScale,
-        themeMode: themeMode ?? this.themeMode,
-        appLanguage: appLanguage ?? this.appLanguage,
-        syncEnabled: syncEnabled ?? this.syncEnabled,
-        createdAt: createdAt,
-        updatedAt: DateTime.now().toUtc(),
-      );
+  }) => UserProfile(
+    id: id,
+    fullName: fullName ?? this.fullName,
+    email: email,
+    uiTextScale: uiTextScale ?? this.uiTextScale,
+    themeMode: themeMode ?? this.themeMode,
+    appLanguage: appLanguage ?? this.appLanguage,
+    syncEnabled: syncEnabled ?? this.syncEnabled,
+    createdAt: createdAt,
+    updatedAt: DateTime.now().toUtc(),
+  );
 }

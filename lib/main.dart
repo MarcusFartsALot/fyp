@@ -11,6 +11,7 @@ import 'config/app_config.dart';
 import 'data/models.dart';
 import 'router/app_router.dart';
 import 'theme/app_theme.dart';
+import 'theme/app_text_scaler.dart';
 import 'providers/providers.dart';
 import 'services/sync_preference_service.dart';
 import 'services/secure_auth_storage.dart';
@@ -131,11 +132,13 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp> {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
-      themeMode:
-          themeMode == AppThemeMode.dark ? ThemeMode.dark : ThemeMode.light,
+      themeMode: switch (themeMode) {
+        AppThemeMode.system => ThemeMode.system,
+        AppThemeMode.light => ThemeMode.light,
+        AppThemeMode.dark => ThemeMode.dark,
+      },
       builder: (context, child) {
         final mediaQuery = MediaQuery.of(context);
-        final systemScale = mediaQuery.textScaler.scale(1);
         final theme = Theme.of(context);
         final dark = theme.brightness == Brightness.dark;
         return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -149,7 +152,13 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp> {
           ),
           child: MediaQuery(
             data: mediaQuery.copyWith(
-              textScaler: TextScaler.linear(systemScale * uiTextScale.factor),
+              textScaler:
+                  uiTextScale.factor == 1
+                      ? mediaQuery.textScaler
+                      : AppTextScaler(
+                        mediaQuery.textScaler,
+                        uiTextScale.factor,
+                      ),
             ),
             child: child ?? const SizedBox.shrink(),
           ),

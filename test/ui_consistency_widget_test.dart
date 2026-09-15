@@ -12,8 +12,9 @@ import 'package:jm_notes/widgets/folders/folder_card.dart';
 import 'package:jm_notes/widgets/pages/page_card.dart';
 
 void main() {
-  testWidgets('folder and page cards keep their tap and menu callbacks',
-      (tester) async {
+  testWidgets('folder and page cards keep their tap and menu callbacks', (
+    tester,
+  ) async {
     final now = DateTime.utc(2026, 8, 25);
     final folder = Folder(
       id: 'folder-1',
@@ -85,15 +86,14 @@ void main() {
     expect(pageRenamed, isTrue);
   });
 
-  testWidgets('shared surface uses the dark theme border and background',
-      (tester) async {
+  testWidgets('shared surface uses the dark theme border and background', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.darkTheme,
         home: const Scaffold(
-          body: Center(
-            child: JMSurfaceCard(child: Text('Dark card')),
-          ),
+          body: Center(child: JMSurfaceCard(child: Text('Dark card'))),
         ),
       ),
     );
@@ -111,8 +111,9 @@ void main() {
     expect(shape.borderRadius, BorderRadius.circular(AppRadii.card));
   });
 
-  testWidgets('settings only shows preferences in the current profile schema',
-      (tester) async {
+  testWidgets('settings only shows preferences in the current profile schema', (
+    tester,
+  ) async {
     final profile = UserProfile(
       id: 'user-1',
       fullName: 'Marcus',
@@ -139,7 +140,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Theme'), findsOneWidget);
-    expect(find.text('UI Text Scale'), findsOneWidget);
+    expect(find.text('Text size'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Sync now'), 200);
     expect(find.text('Sync'), findsOneWidget);
     expect(find.text('Sync now'), findsOneWidget);

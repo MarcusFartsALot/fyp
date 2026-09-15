@@ -19,14 +19,18 @@ import '../repositories/annotation_repository.dart';
 
 // ── Core Services ─────────────────────────────────────────────────────────
 
-final supabaseServiceProvider =
-    Provider<SupabaseService>((_) => SupabaseService());
+final supabaseServiceProvider = Provider<SupabaseService>(
+  (_) => SupabaseService(),
+);
 
 // ── Auth ──────────────────────────────────────────────────────────────────
 
 final authServiceProvider = ChangeNotifierProvider<AuthService>((ref) {
-  return AuthService(Supabase.instance.client.auth,
-    clearLocalSession: ref.read(authLocalStorageProvider)?.removePersistedSession);
+  return AuthService(
+    Supabase.instance.client.auth,
+    clearLocalSession:
+        ref.read(authLocalStorageProvider)?.removePersistedSession,
+  );
 });
 
 final authLocalStorageProvider = Provider<LocalStorage?>((ref) => null);
@@ -87,20 +91,31 @@ final profileProvider = FutureProvider<UserProfile?>((ref) async {
 
   final service = ref.read(supabaseServiceProvider);
   final profile = await service.getProfile();
-  if (profile == null) return null;
+  if (profile == null ||
+      syncPreference.activeUserId != user.id ||
+      ref.read(currentUserProvider)?.id != user.id) {
+    return null;
+  }
 
   await syncPreference.adoptRemoteProfile(profile);
   if (syncPreference.hasPendingRemoteUpdate) {
     final pendingValues = syncPreference.pendingRemoteValues;
     try {
-      await service.updateProfilePreferences(pendingValues);
-      await syncPreference.markPendingRemoteValuesComplete(pendingValues);
+      await service.updateProfilePreferences(pendingValues, userId: user.id);
+      await syncPreference.markPendingRemoteValuesComplete(
+        pendingValues,
+        userId: user.id,
+      );
     } catch (_) {
       // Local values remain authoritative until connectivity or profile
       // access is restored and this provider retries.
     }
   }
 
+  if (syncPreference.activeUserId != user.id ||
+      ref.read(currentUserProvider)?.id != user.id) {
+    return null;
+  }
   final resolved = syncPreference.resolveProfile(profile);
   ref.read(appThemeModeProvider.notifier).state = resolved.themeMode;
   ref.read(uiTextScaleProvider.notifier).state = resolved.uiTextScale;
@@ -133,8 +148,9 @@ final syncCoordinatorProvider = Provider<SyncCoordinator>((_) {
 // Folders are read from local SQLite (instant, works offline) and synced to
 // Supabase in the background. See lib/repositories/folder_repository.dart.
 
-final folderRepositoryProvider =
-    Provider<FolderRepository>((_) => FolderRepository());
+final folderRepositoryProvider = Provider<FolderRepository>(
+  (_) => FolderRepository(),
+);
 
 final connectivityServiceProvider = Provider<ConnectivityService>((_) {
   final service = ConnectivityService.instance;
@@ -180,8 +196,8 @@ final foldersProvider = StreamProvider<List<Folder>>((ref) {
   // account switch. Filtering here guarantees the UI never shows another
   // user's folders even in that edge case.
   return repo.watchFolders().map(
-        (folders) => folders.where((f) => f.userId == user.id).toList(),
-      );
+    (folders) => folders.where((f) => f.userId == user.id).toList(),
+  );
 });
 
 // ── Pages (Offline-first) ───────────────────────────────────────────────────
@@ -189,8 +205,9 @@ final foldersProvider = StreamProvider<List<Folder>>((ref) {
 // Same shape as folders: local SQLite is the source of truth, synced to
 // Supabase in the background. See lib/repositories/textdoc_repository.dart.
 
-final textDocRepositoryProvider =
-    Provider<TextDocRepository>((_) => TextDocRepository());
+final textDocRepositoryProvider = Provider<TextDocRepository>(
+  (_) => TextDocRepository(),
+);
 
 final textDocSyncErrorProvider = StreamProvider<String>((ref) {
   return ref.watch(textDocRepositoryProvider).syncErrors;
@@ -199,8 +216,10 @@ final textDocSyncErrorProvider = StreamProvider<String>((ref) {
 /// Streams pages for one specific folder. Watching this also kicks off an
 /// initial load + sync of the user's pages across *all* folders (mirrors
 /// FolderRepository — one sync pass, filtered downstream per screen).
-final pagesForFolderProvider =
-    StreamProvider.family<List<NotePage>, String>((ref, folderId) {
+final pagesForFolderProvider = StreamProvider.family<List<NotePage>, String>((
+  ref,
+  folderId,
+) {
   final user = ref.watch(currentUserProvider);
   final repo = ref.watch(textDocRepositoryProvider);
 
@@ -218,10 +237,11 @@ final pagesForFolderProvider =
   });
 
   return repo.watchPages().map(
-        (pages) => pages
+    (pages) =>
+        pages
             .where((p) => p.userId == user.id && p.folderId == folderId)
             .toList(),
-      );
+  );
 });
 
 /// Pages that live directly on Home rather than inside a folder.
@@ -239,53 +259,60 @@ final homePagesProvider = StreamProvider<List<NotePage>>((ref) {
   });
 
   return repo.watchPages().map(
-        (pages) => pages
+    (pages) =>
+        pages
             .where((page) => page.userId == user.id && page.folderId == null)
             .toList(),
-      );
+  );
 });
 
 /// Loads a page's draft content once (not a live stream — the editor's
 /// TextEditingController is the source of truth while editing; this just
 /// supplies the initial value). Re-fetch by invalidating this provider if
 /// you need the latest saved content again later.
-final textDocumentProvider =
-    FutureProvider.autoDispose.family<TextDocument, String>((ref, pageId) {
-  return ref.watch(textDocRepositoryProvider).getOrCreateTextDocument(pageId);
-});
+final textDocumentProvider = FutureProvider.autoDispose
+    .family<TextDocument, String>((ref, pageId) {
+      return ref
+          .watch(textDocRepositoryProvider)
+          .getOrCreateTextDocument(pageId);
+    });
 
-final quickNoteProvider =
-    FutureProvider.autoDispose.family<QuickNote, String>((ref, pageId) {
+final quickNoteProvider = FutureProvider.autoDispose.family<QuickNote, String>((
+  ref,
+  pageId,
+) {
   return ref.watch(textDocRepositoryProvider).getOrCreateQuickNote(pageId);
 });
 
 // ── Notebooks (Offline-first) ───────────────────────────────────────────
 
-final notebookRepositoryProvider =
-    Provider<NotebookRepository>((_) => NotebookRepository());
+final notebookRepositoryProvider = Provider<NotebookRepository>(
+  (_) => NotebookRepository(),
+);
 
 final notebookSyncErrorProvider = StreamProvider<String>((ref) {
   return ref.watch(notebookRepositoryProvider).syncErrors;
 });
 
-final notebookProvider =
-    StreamProvider.autoDispose.family<NotebookSnapshot, NotePage>((ref, page) {
-  final repository = ref.watch(notebookRepositoryProvider);
-  repository.loadInitial(pageId: page.id, userId: page.userId);
+final notebookProvider = StreamProvider.autoDispose
+    .family<NotebookSnapshot, NotePage>((ref, page) {
+      final repository = ref.watch(notebookRepositoryProvider);
+      repository.loadInitial(pageId: page.id, userId: page.userId);
 
-  ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
-    final cameOnline = next.value == true && previous?.value != true;
-    if (cameOnline) {
-      repository.syncNotebook(pageId: page.id, userId: page.userId);
-    }
-  });
-  return repository.watchNotebook(page.id);
-});
+      ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
+        final cameOnline = next.value == true && previous?.value != true;
+        if (cameOnline) {
+          repository.syncNotebook(pageId: page.id, userId: page.userId);
+        }
+      });
+      return repository.watchNotebook(page.id);
+    });
 
 // ── Annotations (Offline-first) ─────────────────────────────────────────────
 
-final annotationRepositoryProvider =
-    Provider<AnnotationRepository>((_) => AnnotationRepository());
+final annotationRepositoryProvider = Provider<AnnotationRepository>(
+  (_) => AnnotationRepository(),
+);
 
 final annotationSyncErrorProvider = StreamProvider<String>((ref) {
   return ref.watch(annotationRepositoryProvider).syncErrors;
@@ -294,21 +321,22 @@ final annotationSyncErrorProvider = StreamProvider<String>((ref) {
 /// Streams annotations for one specific page.
 final annotationsForPageProvider =
     StreamProvider.family<List<Annotation>, String>((ref, pageId) {
-  final user = ref.watch(currentUserProvider);
-  final repo = ref.watch(annotationRepositoryProvider);
+      final user = ref.watch(currentUserProvider);
+      final repo = ref.watch(annotationRepositoryProvider);
 
-  if (user == null) return Stream.value(const <Annotation>[]);
+      if (user == null) return Stream.value(const <Annotation>[]);
 
-  repo.loadInitial(user.id);
+      repo.loadInitial(user.id);
 
-  ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
-    final cameOnline = next.value == true && previous?.value != true;
-    if (cameOnline) repo.syncAll(user.id);
-  });
+      ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
+        final cameOnline = next.value == true && previous?.value != true;
+        if (cameOnline) repo.syncAll(user.id);
+      });
 
-  return repo.watchAnnotations().map(
-        (annotations) => annotations
-            .where((a) => a.userId == user.id && a.pageId == pageId)
-            .toList(),
+      return repo.watchAnnotations().map(
+        (annotations) =>
+            annotations
+                .where((a) => a.userId == user.id && a.pageId == pageId)
+                .toList(),
       );
-});
+    });

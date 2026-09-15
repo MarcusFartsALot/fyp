@@ -51,6 +51,11 @@ void main() {
         router.go('/settings');
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(find.text('Sign Out'), 200);
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Sign Out')),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Sign Out'));
         await tester.pumpAndSettle();
         expect(router.routeInformationProvider.value.uri.path, '/auth/login');

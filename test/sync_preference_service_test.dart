@@ -26,7 +26,7 @@ void main() {
       expect(stored.getString('device_theme_mode'), 'dark');
       // Reload the saved signed-out values instead of relying on retained memory.
       await service.initializeForUser('another-user');
-      expect(service.themeMode, AppThemeMode.light);
+      expect(service.themeMode, AppThemeMode.dark);
       await service.initializeForUser('appearance-user');
       await service.initializeForUser(null);
       expect(service.themeMode, AppThemeMode.dark);
@@ -35,7 +35,7 @@ void main() {
       expect(service.themeMode, AppThemeMode.light);
       expect(service.pendingRemoteValues, isEmpty);
       await service.initializeForUser('appearance-user');
-      expect(service.themeMode, AppThemeMode.dark);
+      expect(service.themeMode, AppThemeMode.light);
     },
   );
 
@@ -59,11 +59,11 @@ void main() {
 
     final pending = service.pendingRemoteValues;
     expect(pending, {
+      'sync_status': false,
       'theme_mode': 'dark',
       'ui_text_scale': 'large',
-      'sync_status': false,
     });
-    await service.markPendingRemoteValuesComplete(pending);
+    await service.markPendingRemoteValuesComplete(pending, userId: 'user-a');
     await service.initializeForUser('user-a');
     expect(service.isEnabled, isFalse);
     expect(service.themeMode, AppThemeMode.dark);
@@ -72,11 +72,11 @@ void main() {
 
     await service.initializeForUser('user-b');
     expect(service.isEnabled, isTrue);
-    expect(service.themeMode, AppThemeMode.light);
-    expect(service.uiTextScale, UiTextScale.medium);
+    expect(service.themeMode, AppThemeMode.dark);
+    expect(service.uiTextScale, UiTextScale.large);
   });
 
-  test('remote adoption cannot overwrite a locally pending field', () async {
+  test('remote adoption never overwrites device appearance', () async {
     SharedPreferences.setMockInitialValues({});
     final service = SyncPreferenceService.instance;
     await service.initializeForUser('pending-user');
@@ -95,8 +95,109 @@ void main() {
     await service.adoptRemoteProfile(remote);
 
     expect(service.themeMode, AppThemeMode.dark);
-    expect(service.uiTextScale, UiTextScale.large);
+    expect(service.uiTextScale, UiTextScale.medium);
     expect(service.isEnabled, isFalse);
-    expect(service.pendingRemoteValues, {'theme_mode': 'dark'});
+    expect(service.pendingRemoteValues, {
+      'theme_mode': 'dark',
+      'ui_text_scale': 'medium',
+    });
   });
+
+  test(
+    'fresh installs follow system and cloud profiles cannot replace defaults',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final service = SyncPreferenceService.instance;
+      await service.initializeForUser(null);
+      expect(service.themeMode, AppThemeMode.system);
+      expect(service.uiTextScale, UiTextScale.medium);
+      await service.initializeForUser('fresh-user');
+      await service.adoptRemoteProfile(
+        UserProfile(
+          id: 'fresh-user',
+          fullName: 'Test',
+          email: 'test@example.com',
+          themeMode: AppThemeMode.dark,
+          uiTextScale: UiTextScale.large,
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      );
+      expect(service.themeMode, AppThemeMode.system);
+      expect(service.uiTextScale, UiTextScale.medium);
+      await service.setThemeModeByUser(AppThemeMode.dark);
+      await service.setThemeModeByUser(AppThemeMode.system);
+      await service.initializeForUser(null);
+      expect(service.themeMode, AppThemeMode.system);
+      expect(service.pendingRemoteValues, isEmpty);
+    },
+  );
+
+  test(
+    'offline appearance is reconciled after restart without losing local choices',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final service = SyncPreferenceService.instance;
+      await service.initializeForUser('offline-user');
+      await service.setThemeModeByUser(AppThemeMode.dark);
+      await service.setUiTextScaleByUser(UiTextScale.large);
+      await service.initializeForUser(null);
+      await service.initializeForUser('offline-user');
+      await service.adoptRemoteProfile(_profile('offline-user'));
+      expect(service.pendingRemoteValues, {
+        'theme_mode': 'dark',
+        'ui_text_scale': 'large',
+      });
+      await service.markPendingRemoteValuesComplete(
+        service.pendingRemoteValues,
+        userId: 'offline-user',
+      );
+      await service.adoptRemoteProfile(
+        _profile('offline-user').copyWith(
+          themeMode: AppThemeMode.dark,
+          uiTextScale: UiTextScale.large,
+        ),
+      );
+      expect(service.pendingRemoteValues, isEmpty);
+    },
+  );
+
+  test(
+    'save acknowledgements cannot clear a newer choice or another account',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final service = SyncPreferenceService.instance;
+      await service.initializeForUser('first-user');
+      await service.setThemeModeByUser(AppThemeMode.dark);
+      final old = service.pendingRemoteValues;
+      await service.setThemeModeByUser(AppThemeMode.system);
+      await service.markPendingRemoteValuesComplete(old, userId: 'first-user');
+      expect(service.pendingRemoteValues, {'theme_mode': 'system'});
+      final system = service.pendingRemoteValues;
+      await service.initializeForUser('second-user');
+      await service.setThemeModeByUser(AppThemeMode.system);
+      await service.markPendingRemoteValuesComplete(
+        system,
+        userId: 'first-user',
+      );
+      expect(service.pendingRemoteValues, {'theme_mode': 'system'});
+      await service.adoptRemoteProfile(_profile('first-user'));
+      expect(service.pendingRemoteValues, {'theme_mode': 'system'});
+      await service.markPendingRemoteValuesComplete(
+        system,
+        userId: 'second-user',
+      );
+      expect(service.pendingRemoteValues, isEmpty);
+    },
+  );
 }
+
+UserProfile _profile(String id) => UserProfile(
+  id: id,
+  fullName: 'Test',
+  email: 'test@example.com',
+  themeMode: AppThemeMode.light,
+  uiTextScale: UiTextScale.medium,
+  createdAt: DateTime.utc(2026),
+  updatedAt: DateTime.utc(2026),
+);
