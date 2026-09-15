@@ -17,6 +17,7 @@ import '../data/page_model.dart';
 import '../data/sync_status.dart';
 import '../local/local_database.dart';
 import '../services/connectivity_service.dart';
+import '../services/notebook_asset_uploader.dart';
 import '../services/quicknote_canvas.dart';
 import '../services/manual_sync_selection.dart';
 import '../services/sync_preference_service.dart';
@@ -40,6 +41,23 @@ class NotebookRepository {
   final LocalDatabase _local = LocalDatabase.instance;
   final TextDocRepository _pages = TextDocRepository();
   final Uuid _uuid = const Uuid();
+  late final _assetUploader = NotebookAssetUploader(
+    upload: (storagePath, file) async {
+      final owner = storagePath.split('/').first;
+      if (_remote.auth.currentUser?.id != owner) {
+        throw const StorageException(
+          'Sign in to the document owner account to upload.',
+        );
+      }
+      await _remote.storage
+          .from(_storageBucket)
+          .upload(
+            storagePath,
+            file,
+            fileOptions: const FileOptions(upsert: true),
+          );
+    },
+  );
   SupabaseClient get _remote => Supabase.instance.client;
 
   final Map<String, StreamController<NotebookSnapshot>> _controllers = {};
@@ -570,13 +588,7 @@ class NotebookRepository {
       if (notebook.localPdfPath != null && notebook.importedPdfPath != null) {
         final pdf = File(notebook.localPdfPath!);
         if (await pdf.exists()) {
-          await _remote.storage
-              .from(_storageBucket)
-              .upload(
-                notebook.importedPdfPath!,
-                pdf,
-                fileOptions: const FileOptions(upsert: true),
-              );
+          await _assetUploader.ensureUploaded(notebook.importedPdfPath!, pdf);
         }
       }
       await _remote
@@ -720,14 +732,7 @@ class NotebookRepository {
     for (final element in page.elements.whereType<ImageElement>()) {
       if (element.storagePath == null || element.localPath == null) continue;
       final file = File(element.localPath!);
-      if (!await file.exists()) continue;
-      await _remote.storage
-          .from(_storageBucket)
-          .upload(
-            element.storagePath!,
-            file,
-            fileOptions: const FileOptions(upsert: true),
-          );
+      await _assetUploader.ensureUploaded(element.storagePath!, file);
     }
   }
 

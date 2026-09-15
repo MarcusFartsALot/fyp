@@ -244,6 +244,33 @@ final pagesForFolderProvider = StreamProvider.family<List<NotePage>, String>((
   );
 });
 
+/// All owned documents, including pages inside folders, for Favourites.
+final libraryAvatarProvider = FutureProvider<String?>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  final google =
+      user?.identities
+          ?.where((identity) => identity.provider == 'google')
+          .firstOrNull;
+  final value =
+      google?.identityData?['avatar_url'] ??
+      google?.identityData?['picture'] ??
+      user?.userMetadata?['avatar_url'] ??
+      user?.userMetadata?['picture'];
+  final uri = value is String ? Uri.tryParse(value) : null;
+  return uri != null && uri.scheme == 'https' ? uri.toString() : null;
+});
+
+final libraryPagesProvider = StreamProvider<List<NotePage>>((ref) {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return Stream.value(const []);
+  final repo = ref.watch(textDocRepositoryProvider);
+  repo.loadInitial(user.id);
+  return repo.watchPages().map(
+    (pages) =>
+        pages.where((p) => p.userId == user.id && p.deletedAt == null).toList(),
+  );
+});
+
 /// Pages that live directly on Home rather than inside a folder.
 final homePagesProvider = StreamProvider<List<NotePage>>((ref) {
   final user = ref.watch(currentUserProvider);

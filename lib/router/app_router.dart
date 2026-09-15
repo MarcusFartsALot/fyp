@@ -148,6 +148,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 },
               ),
               GoRoute(
+                path: '/favourites',
+                name: 'favourites',
+                builder:
+                    (context, state) => HomeScreen(
+                      userId: auth.auth.currentUser!.id,
+                      favouritesOnly: true,
+                    ),
+              ),
+              GoRoute(
                 path: '/settings',
                 name: 'settings',
                 builder: (context, state) => const SettingsScreen(),

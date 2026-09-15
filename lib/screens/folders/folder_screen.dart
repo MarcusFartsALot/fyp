@@ -316,6 +316,23 @@ class FolderScreen extends ConsumerWidget {
                       onTap: () => _openPage(context, page),
                       onRename: () => _renamePage(context, ref, page),
                       onDelete: () => _confirmDeletePage(context, ref, page),
+                      onFavourite: () async {
+                        try {
+                          await ref
+                              .read(textDocRepositoryProvider)
+                              .editPage(page, isBookmarked: !page.isBookmarked);
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Could not save favourite. Please try again.',
+                                ),
+                              ),
+                            );
+                          }
+                        }
+                      },
                     ),
                   ),
                 ),

@@ -1,60 +1,59 @@
-// lib/screens/home/home_shell.dart
-
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../theme/app_theme.dart';
 
 class HomeShell extends StatelessWidget {
+  const HomeShell({super.key, required this.child});
   final Widget child;
-
-  const HomeShell({
-    super.key,
-    required this.child,
-  });
-
-  int _selectedIndex(BuildContext context) {
-    final location = GoRouterState.of(context).uri.toString();
-
-    if (location.startsWith('/settings')) {
-      return 1;
-    }
-
-    return 0; // /home
-  }
 
   @override
   Widget build(BuildContext context) {
-    final idx = _selectedIndex(context);
-
+    final location = GoRouterState.of(context).uri.path;
+    final selected =
+        location.startsWith('/settings')
+            ? 2
+            : location.startsWith('/favourites')
+            ? 1
+            : 0;
     return Scaffold(
       body: child,
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(
-              color: AppColors.borderOf(context),
-              width: 1,
-            ),
-          ),
-        ),
-        child: NavigationBar(
-          selectedIndex: idx,
-          onDestinationSelected: (i) {
-            switch (i) {
-              case 0:
-                context.go('/home');
-                break;
+      bottomNavigationBar: LibraryNavigationBar(
+        selectedIndex: selected,
+        onDestinationSelected:
+            (index) => context.go(['/home', '/favourites', '/settings'][index]),
+      ),
+    );
+  }
+}
 
-              case 1:
-                context.go('/settings');
-                break;
-            }
-          },
+class LibraryNavigationBar extends StatelessWidget {
+  const LibraryNavigationBar({
+    super.key,
+    required this.selectedIndex,
+    required this.onDestinationSelected,
+  });
+  final int selectedIndex;
+  final ValueChanged<int> onDestinationSelected;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(42),
+        child: NavigationBar(
+          selectedIndex: selectedIndex,
+          onDestinationSelected: onDestinationSelected,
           destinations: const [
             NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
-              label: 'Home',
+              icon: Icon(Icons.folder_outlined),
+              selectedIcon: Icon(Icons.folder),
+              label: 'Documents',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.star_border_rounded),
+              selectedIcon: Icon(Icons.star_rounded),
+              label: 'Favourites',
             ),
             NavigationDestination(
               icon: Icon(Icons.settings_outlined),
@@ -64,6 +63,6 @@ class HomeShell extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }

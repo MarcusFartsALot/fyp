@@ -48,6 +48,7 @@ dependencies:
   google_mlkit_text_recognition: ^0.16.0
 
   # File Operations & Export
+  archive: ^4.0.9
   path_provider: ^2.1.3
   path: ^1.9.1
   sqflite: ^2.4.2
@@ -76,6 +77,8 @@ dependencies:
   uuid: ^4.4.0
   equatable: ^2.0.5
   google_sign_in: ^7.2.0
+  # Bind Drive authorization to the server-verified linked Google identity.
+  google_sign_in_platform_interface: ^3.1.0
   font_awesome_flutter: ^11.0.0
   connectivity_plus: ^6.0.0
   flutter_quill: ^11.5.0

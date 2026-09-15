@@ -59,6 +59,7 @@ class Folder {
   final DateTime createdAt;
   final DateTime updatedAt;
   final FolderSyncStatus syncStatus;
+  final bool isBookmarked;
 
   const Folder({
     required this.id,
@@ -70,6 +71,7 @@ class Folder {
     required this.createdAt,
     required this.updatedAt,
     this.syncStatus = FolderSyncStatus.synced,
+    this.isBookmarked = false,
   });
 
   bool get isPendingSync => syncStatus != FolderSyncStatus.synced;
@@ -87,12 +89,14 @@ class Folder {
       folderName: map['folder_name'] as String,
       icon: map['icon'] as String?,
       color: map['color'] as String?,
-      deletedAt: map['deleted_at'] != null
-          ? DateTime.parse(map['deleted_at'] as String).toUtc()
-          : null,
+      deletedAt:
+          map['deleted_at'] != null
+              ? DateTime.parse(map['deleted_at'] as String).toUtc()
+              : null,
       createdAt: DateTime.parse(map['created_at'] as String).toUtc(),
       updatedAt: DateTime.parse(map['updated_at'] as String).toUtc(),
       syncStatus: FolderSyncStatus.synced,
+      isBookmarked: map['is_bookmarked'] as bool? ?? false,
     );
   }
 
@@ -107,9 +111,11 @@ class Folder {
     'color': color,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
+    'is_bookmarked': isBookmarked,
   };
 
   Map<String, dynamic> toSupabaseUpdateMap() => {
+    'is_bookmarked': isBookmarked,
     'folder_name': folderName,
     'icon': icon,
     'color': color,
@@ -125,16 +131,19 @@ class Folder {
       folderName: map['folder_name'] as String,
       icon: map['icon'] as String?,
       color: map['color'] as String?,
-      deletedAt: map['deleted_at'] != null
-          ? DateTime.parse(map['deleted_at'] as String)
-          : null,
+      deletedAt:
+          map['deleted_at'] != null
+              ? DateTime.parse(map['deleted_at'] as String)
+              : null,
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
       syncStatus: FolderSyncStatusX.fromString(map['sync_status'] as String?),
+      isBookmarked: (map['is_bookmarked'] as int? ?? 0) == 1,
     );
   }
 
   Map<String, dynamic> toLocalMap() => {
+    'is_bookmarked': isBookmarked ? 1 : 0,
     'id': id,
     'user_id': userId,
     'folder_name': folderName,
@@ -153,6 +162,7 @@ class Folder {
     DateTime? deletedAt,
     DateTime? updatedAt,
     FolderSyncStatus? syncStatus,
+    bool? isBookmarked,
   }) {
     return Folder(
       id: id,
@@ -164,6 +174,7 @@ class Folder {
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       syncStatus: syncStatus ?? this.syncStatus,
+      isBookmarked: isBookmarked ?? this.isBookmarked,
     );
   }
 }

@@ -16,6 +16,7 @@ import '../../widgets/common/jm_app_bar.dart';
 import '../../widgets/common/jm_logo.dart';
 import '../../widgets/common/jm_surface_card.dart';
 import 'google_linkage_card.dart';
+import 'cloud_backup_sheet.dart';
 import '../../services/auth_errors.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -112,7 +113,13 @@ class SettingsScreen extends ConsumerWidget {
           // Data synchronization section
           if (userId != null) ...[
             const SizedBox(height: 8),
-            const _SectionHeader(title: 'Data synchronization'),
+            _SettingsTile(
+              icon: Icons.cloud_outlined,
+              title: 'Data synchronization',
+              subtitle: 'Cloud & Backup Status',
+              onTap: () => showCloudBackupStatus(context),
+            ),
+            const _SectionHeader(title: 'App synchronization'),
             _SettingsSwitchTile(
               icon:
                   syncEnabled

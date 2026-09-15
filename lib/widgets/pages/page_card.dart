@@ -9,24 +9,25 @@ import '../../theme/app_theme.dart';
 import '../common/jm_surface_card.dart';
 
 IconData iconForPageType(String pageType) => switch (pageType) {
-      PageType.quicknote => Icons.bolt_outlined,
-      PageType.notebook => Icons.menu_book_outlined,
-      PageType.textdoc => Icons.description_outlined,
-      _ => Icons.insert_drive_file_outlined,
-    };
+  PageType.quicknote => Icons.bolt_outlined,
+  PageType.notebook => Icons.menu_book_outlined,
+  PageType.textdoc => Icons.description_outlined,
+  _ => Icons.insert_drive_file_outlined,
+};
 
 String labelForPageType(String pageType) => switch (pageType) {
-      PageType.quicknote => 'Quicknote',
-      PageType.notebook => 'Notebook',
-      PageType.textdoc => 'Text Doc',
-      _ => pageType,
-    };
+  PageType.quicknote => 'Quicknote',
+  PageType.notebook => 'Notebook',
+  PageType.textdoc => 'Text Doc',
+  _ => pageType,
+};
 
 class PageCard extends StatelessWidget {
   final NotePage page;
   final VoidCallback onTap;
   final VoidCallback onRename;
   final VoidCallback onDelete;
+  final VoidCallback? onFavourite;
 
   const PageCard({
     super.key,
@@ -34,6 +35,7 @@ class PageCard extends StatelessWidget {
     required this.onTap,
     required this.onRename,
     required this.onDelete,
+    this.onFavourite,
   });
 
   @override
@@ -55,9 +57,9 @@ class PageCard extends StatelessWidget {
                   page.displayTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 4),
                 Row(
@@ -67,8 +69,8 @@ class PageCard extends StatelessWidget {
                         labelForPageType(page.pageType),
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: AppColors.secondaryTextOf(context),
-                            ),
+                          color: AppColors.secondaryTextOf(context),
+                        ),
                       ),
                     ),
                     if (page.isPendingSync) ...[
@@ -83,10 +85,11 @@ class PageCard extends StatelessWidget {
                         child: Text(
                           'Pending sync',
                           overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: AppColors.secondaryTextOf(context),
-                                  ),
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodySmall?.copyWith(
+                            color: AppColors.secondaryTextOf(context),
+                          ),
                         ),
                       ),
                     ],
@@ -95,6 +98,20 @@ class PageCard extends StatelessWidget {
               ],
             ),
           ),
+          if (onFavourite != null)
+            IconButton(
+              tooltip:
+                  page.isBookmarked
+                      ? 'Remove from Favourites'
+                      : 'Add to Favourites',
+              onPressed: onFavourite,
+              icon: Icon(
+                page.isBookmarked
+                    ? Icons.star_rounded
+                    : Icons.star_border_rounded,
+                color: page.isBookmarked ? const Color(0xffe4ad35) : null,
+              ),
+            ),
           PopupMenuButton<String>(
             tooltip: 'Page actions',
             icon: Icon(
@@ -106,10 +123,11 @@ class PageCard extends StatelessWidget {
               if (value == 'rename') onRename();
               if (value == 'delete') onDelete();
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'rename', child: Text('Rename')),
-              PopupMenuItem(value: 'delete', child: Text('Delete')),
-            ],
+            itemBuilder:
+                (_) => const [
+                  PopupMenuItem(value: 'rename', child: Text('Rename')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
           ),
         ],
       ),

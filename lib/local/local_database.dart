@@ -32,9 +32,42 @@ class LocalDatabase {
   // v3: page_drafts split into text_documents and quicknotes.
   // v4: notebooks and notebook_pages.
   // v5: canonical paper template values (`dotted_paper`, `squared_paper`).
-  static const _dbVersion = 5;
+  // v6: folder favourites, matching the existing page bookmark flag.
+  static const _dbVersion = 6;
 
   Database? _db;
+
+  /// A consistent, account-scoped snapshot; never export the shared SQLite file.
+  Future<Map<String, List<Map<String, Object?>>>> backupSnapshot(
+    String userId,
+  ) async {
+    final db = await _database;
+    return db.transaction((txn) async {
+      final result = <String, List<Map<String, Object?>>>{};
+      for (final table in ['folders', 'pages', 'annotations']) {
+        result[table] = await txn.query(
+          table,
+          where: 'user_id = ? AND deleted_at IS NULL',
+          whereArgs: [userId],
+          orderBy: 'id',
+        );
+      }
+      for (final table in ['text_documents', 'quicknotes', 'notebooks']) {
+        result[table] = await txn.rawQuery(
+          'SELECT child.* FROM $table child INNER JOIN pages p ON p.id = child.page_id '
+          'WHERE p.user_id = ? AND p.deleted_at IS NULL ORDER BY child.page_id',
+          [userId],
+        );
+      }
+      result['notebook_pages'] = await txn.rawQuery(
+        'SELECT child.* FROM notebook_pages child INNER JOIN pages p ON p.id = child.notebook_id '
+        'WHERE p.user_id = ? AND p.deleted_at IS NULL AND child.deleted_at IS NULL '
+        'ORDER BY child.notebook_id, child.page_number',
+        [userId],
+      );
+      return result;
+    });
+  }
 
   Future<Database> get _database async {
     if (_db != null) return _db!;
@@ -65,6 +98,11 @@ class LocalDatabase {
         if (oldVersion >= 4 && oldVersion < 5) {
           await _migrateV4ToV5(db);
         }
+        if (oldVersion < 6) {
+          await db.execute(
+            'ALTER TABLE folders ADD COLUMN is_bookmarked INTEGER NOT NULL DEFAULT 0',
+          );
+        }
       },
     );
   }
@@ -75,6 +113,7 @@ class LocalDatabase {
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
         folder_name TEXT NOT NULL,
+        is_bookmarked INTEGER NOT NULL DEFAULT 0,
         icon TEXT,
         color TEXT,
         deleted_at TEXT,

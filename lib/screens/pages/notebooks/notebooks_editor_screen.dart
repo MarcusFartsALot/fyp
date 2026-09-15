@@ -29,6 +29,7 @@ import '../../../widgets/notebook/notebook_background.dart';
 import '../../../widgets/notebook/notebook_canvas.dart';
 import '../../../widgets/notebook/notebook_audio_sheet.dart';
 import '../../../widgets/notebook/notebook_continuous_pages.dart';
+import '../../../widgets/notebook/notebook_view_transform.dart';
 import '../../../widgets/notebook/notebook_pages_sheet.dart';
 import '../../../widgets/notebook/notebook_toolbar.dart';
 import '../../../widgets/notebook/notebook_tool_sheets.dart';
@@ -40,7 +41,6 @@ import '../../../widgets/notebook/notebook_connector_geometry.dart';
 import '../../../widgets/notebook/notebook_selection_toolbar.dart';
 import '../../../widgets/notebook/notebook_laser_sheet.dart';
 import '../../../widgets/notebook/notebook_text_editor.dart';
-import '../../../widgets/notebook/notebook_view_transform.dart';
 
 class NotebooksEditorScreen extends ConsumerStatefulWidget {
   const NotebooksEditorScreen({super.key, required this.page});
@@ -56,13 +56,6 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     with WidgetsBindingObserver {
   static const Uuid _uuid = Uuid();
 
-  final Map<String, TransformationController> _pageViews = {};
-  TransformationController _viewFor(String id) =>
-      _pageViews.putIfAbsent(id, () {
-        final controller = TransformationController();
-        controller.addListener(_scheduleSelectionLayout);
-        return controller;
-      });
   final GlobalKey _viewportKey = GlobalKey();
   final Map<String, GlobalKey> _pageRenderKeys = {};
   final ValueNotifier<Rect?> _selectionBounds = ValueNotifier(null);
@@ -142,11 +135,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
   final Map<NotebookTool, Color> _inkColors = {
     NotebookTool.highlighter: const Color(0xFFFFEB3B),
   };
-  Size _viewportSize = Size.zero;
-  double get _zoomScale =>
-      _currentPageId == null
-          ? 1
-          : _viewFor(_currentPageId!).value.getMaxScaleOnAxis();
+  double get _zoomScale => _pageNavigationController.scale;
 
   NotebookPage? get _currentPage {
     final id = _currentPageId;
@@ -175,6 +164,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _pageNavigationController.addListener(_scheduleSelectionLayout);
     final repository = ref.read(notebookRepositoryProvider);
     final notePage = widget.page;
     _saves = NotebookSaveCoordinator(
@@ -196,9 +186,8 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     for (final ruler in _rulers.values) {
       ruler.dispose();
     }
-    for (final controller in _pageViews.values) {
-      controller.dispose();
-    }
+    _pageNavigationController.removeListener(_scheduleSelectionLayout);
+    _pageNavigationController.dispose();
     super.dispose();
   }
 
@@ -1499,30 +1488,23 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     );
   }
 
-  void _zoom(double factor) {
-    if (_currentPageId == null || _viewportSize.isEmpty) return;
-    final view = _viewFor(_currentPageId!);
-    final box =
-        _pageRenderKeys[_currentPageId]?.currentContext?.findRenderObject();
-    final pageSize =
-        box is RenderBox
-            ? box.size
-            : Size(
-              _viewportSize.width,
-              _viewportSize.width / _pageRatio(_notebook!, _currentPage!),
-            );
-    final center = Offset(
-      pageSize.width / 2,
-      math.min(pageSize.height, _viewportSize.height) / 2,
-    );
-    transformNotebookView(
-      view,
-      pageSize,
-      scale: _zoomScale * factor,
-      compactPage: true,
-      sceneAnchor: view.toScene(center),
-      focalPoint: center,
-    );
+  void _zoom(double factor) =>
+      _pageNavigationController.zoomTo(_zoomScale * factor);
+
+  Matrix4 _documentPageTransform(String pageId) {
+    final page = _pageRenderKeys[pageId]?.currentContext?.findRenderObject();
+    final viewport = _viewportKey.currentContext?.findRenderObject();
+    var origin = Offset.zero;
+    if (page is RenderBox && viewport is RenderBox) {
+      origin =
+          MatrixUtils.transformRect(
+            page.getTransformTo(viewport),
+            Offset.zero & page.size,
+          ).topLeft;
+    }
+    return Matrix4.diagonal3Values(_zoomScale, _zoomScale, _zoomScale)
+      ..setEntry(0, 3, math.min(0.0, origin.dx))
+      ..setEntry(1, 3, math.min(0.0, origin.dy));
   }
 
   Future<void> _leave() async {
@@ -1653,7 +1635,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                     initialPage: pageId,
                     service: ref.read(notebookExportServiceProvider),
                     fullPage: action == NotebookDocumentAction.mirrorFull,
-                    initialTransform: Matrix4.copy(_viewFor(pageId).value),
+                    initialTransform: _documentPageTransform(pageId),
                   ),
             ),
           );
@@ -1826,7 +1808,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     _applyPageSettings(
       settings.copyWith(quarterTurns: settings.quarterTurns + turns),
     );
-    _viewFor(pageId).value = Matrix4.identity();
+    _pageNavigationController.zoomTo(1);
   }
 
   Future<void> _editOutline(String pageId) async {
@@ -2192,7 +2174,6 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     List<NotebookPage> pages,
   ) => LayoutBuilder(
     builder: (context, constraints) {
-      _viewportSize = constraints.biggest;
       _scheduleSelectionLayout();
       return Stack(
         key: _viewportKey,
@@ -2209,7 +2190,6 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
               pageAspectRatio: (page) => notebookDisplayRatio(notebook, page),
               activePageId: _currentPageId ?? pages.first.id,
               navigationController: _pageNavigationController,
-              transformationForPage: _viewFor,
               onVisiblePageChanged:
                   (pageId) =>
                       unawaited(_switchPage(pageId, scrollToPage: false)),
@@ -2223,6 +2203,11 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                         key: ValueKey('notebook_page_canvas_${page.id}'),
                         gestureSession: _gestureSession,
                         compactZoom: true,
+                        onViewportPinchStart:
+                            _pageNavigationController.beginPinch,
+                        onViewportPinchUpdate:
+                            _pageNavigationController.updatePinch,
+                        onViewportPinchEnd: _pageNavigationController.endPinch,
                         eraserSize: _eraserSize,
                         eraserOptions: _eraser,
                         onEraserFinished: () {
@@ -2255,7 +2240,8 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                         onHideRuler:
                             () => setState(() => _rulerVisible = false),
                         laserMode: _laserMode,
-                        transformationController: _viewFor(page.id),
+                        viewportScale: _zoomScale,
+                        onViewportPan: _pageNavigationController.panBy,
                         background: NotebookBackground(
                           notebook: notebook,
                           page: page,
@@ -2403,8 +2389,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
         _selectionBounds.value = null;
         return;
       }
-      final transform = page.getTransformTo(viewport)
-        ..multiply(_viewFor(_currentPageId!).value);
+      final transform = page.getTransformTo(viewport);
       final visible = MatrixUtils.transformRect(transform, rect);
       _selectionBounds.value =
           visible.inflate(8).overlaps(Offset.zero & viewport.size)
@@ -2608,10 +2593,10 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                   ),
                 ],
               ),
-              ValueListenableBuilder<Matrix4>(
-                valueListenable: _viewFor(_currentPageId!),
+              AnimatedBuilder(
+                animation: _pageNavigationController,
                 builder:
-                    (context, value, _) => Row(
+                    (context, _) => Row(
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
                         IconButton(
@@ -2620,15 +2605,10 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                           icon: const Icon(Icons.remove),
                         ),
                         TextButton(
-                          onPressed:
-                              () =>
-                                  _viewFor(_currentPageId!).value =
-                                      Matrix4.identity(),
+                          onPressed: () => _pageNavigationController.zoomTo(1),
                           child: Tooltip(
                             message: 'Reset zoom',
-                            child: Text(
-                              '${(value.getMaxScaleOnAxis() * 100).round()}%',
-                            ),
+                            child: Text('${(_zoomScale * 100).round()}%'),
                           ),
                         ),
                         IconButton(

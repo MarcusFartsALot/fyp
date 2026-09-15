@@ -363,6 +363,11 @@ void main() {
         find.byKey(ValueKey('notebook_page_canvas_page-$index')),
       );
 
+  NotebookPageNavigationController documentView(WidgetTester tester) =>
+      tester
+          .widget<NotebookContinuousPages>(find.byType(NotebookContinuousPages))
+          .navigationController!;
+
   Future<void> dot(WidgetTester tester, [int index = 0]) async {
     final origin = tester.getTopLeft(
       find.byKey(ValueKey('notebook_page_canvas_page-$index')),
@@ -855,10 +860,7 @@ void main() {
         lessThan(origin.dy + shape.y * pageSize.height),
       );
       await capturePreview(tester, 'notebook-floating-lower');
-      canvas(tester).transformationController!.value =
-          Matrix4.identity()
-            ..translateByDouble(-50, -350, 0, 1)
-            ..scaleByDouble(1.5, 1.5, 1, 1);
+      documentView(tester).zoomTo(1.5);
       await tester.pumpAndSettle();
       expect(tester.getSize(bar), first.size);
       expect(tester.getRect(bar).left, greaterThanOrEqualTo(viewport.left));
@@ -1339,10 +1341,7 @@ void main() {
     await openViewControls(tester);
     await tester.tap(find.byTooltip('Zoom in'));
     await tester.pumpAndSettle();
-    expect(
-      canvas(tester).transformationController!.value.getMaxScaleOnAxis(),
-      1.25,
-    );
+    expect(documentView(tester).scale, 1.25);
     await tester.tap(find.byTooltip('Reset zoom'));
     await tester.pumpAndSettle();
     await closeSheet(tester);
@@ -1525,23 +1524,39 @@ void main() {
   ) async {
     await pumpEditor(tester);
     await dot(tester);
-    final view = canvas(tester).transformationController!;
-    view.value = Matrix4.diagonal3Values(2, 2, 1);
+    documentView(tester).zoomTo(2);
+    await tester.pumpAndSettle();
     await openViewControls(tester);
     await tester.tap(find.byTooltip('Next page'));
     await tester.pumpAndSettle();
     expect(find.text('Page 2 of 3'), findsOneWidget);
+    expect(documentView(tester).scale, 2);
+    expect(canvas(tester, 1).viewportScale, 2);
     await closeSheet(tester);
-    await dot(tester, 1);
+    final contact = tester.getCenter(
+      find.byKey(const ValueKey('notebook_edge_to_edge_canvas')),
+    );
+    final pageBox = tester.renderObject<RenderBox>(
+      find.byKey(const ValueKey('notebook_page_canvas_page-1')),
+    );
+    final pagePoint = pageBox.globalToLocal(contact);
+    await tester.tapAt(contact);
+    await tester.pump();
+    final mark = canvas(tester, 1).elements.single as StrokeElement;
+    expect(
+      mark.points.single.x,
+      closeTo(pagePoint.dx / pageBox.size.width, .001),
+    );
+    expect(
+      mark.points.single.y,
+      closeTo(pagePoint.dy / pageBox.size.height, .001),
+    );
     await openViewControls(tester);
     await tester.tap(find.byTooltip('Previous page'));
     await tester.pumpAndSettle();
     await closeSheet(tester);
     expect(canvas(tester).elements, hasLength(1));
-    expect(
-      canvas(tester).transformationController!.value.getMaxScaleOnAxis(),
-      2,
-    );
+    expect(documentView(tester).scale, 2);
     await tester.tap(find.byKey(const ValueKey('editor_undo')));
     await tester.pumpAndSettle();
     expect(canvas(tester).elements, isEmpty);
@@ -1581,10 +1596,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(canvas(tester).elements, isEmpty);
     expect(canvas(tester, 1).elements, isEmpty);
-    expect(
-      canvas(tester).transformationController!.value.getMaxScaleOnAxis(),
-      greaterThan(1),
-    );
+    expect(documentView(tester).scale, greaterThan(1));
     expect(tester.takeException(), isNull);
   });
 

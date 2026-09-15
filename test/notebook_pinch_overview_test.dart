@@ -122,13 +122,9 @@ void main() {
   );
 
   testWidgets(
-    'zooming out a scrolled page reveals its edges and preserves page navigation',
+    'the whole scrolled stack shrinks together and returns to its reading position',
     (tester) async {
       final navigation = NotebookPageNavigationController();
-      final views = List.generate(3, (_) => TransformationController());
-      for (final view in views) {
-        addTearDown(view.dispose);
-      }
       final pages = List.generate(
         3,
         (index) => NotebookPage.paper(
@@ -152,12 +148,10 @@ void main() {
                   activePageId: 'page-1',
                   navigationController: navigation,
                   pageAspectRatio: (_) => .5,
-                  transformationForPage:
-                      (id) => views[pages.indexWhere((p) => p.id == id)],
                   pageBuilder:
                       (_, page, _) => ColoredBox(
-                        key: ValueKey('content-${page.id}'),
                         color: Colors.white,
+                        key: ValueKey('content-${page.id}'),
                       ),
                 ),
               ),
@@ -169,33 +163,69 @@ void main() {
       await tester.pumpAndSettle();
       navigation.scrollBy(180);
       await tester.pumpAndSettle();
-      final pageFinder = find.byKey(
-        const ValueKey('notebook_continuous_page_page-1'),
-      );
-      expect(tester.getTopLeft(pageFinder).dy, -180);
-      transformNotebookView(
-        views[1],
-        const Size(400, 800),
-        scale: .5,
-        sceneAnchor: const Offset(200, 400),
-        focalPoint: const Offset(200, 200),
-        compactPage: true,
-      );
-      await tester.pumpAndSettle();
-      final paper = tester.getRect(pageFinder);
-      expect(paper.top, 16);
-      expect(paper.height, 400);
-      expect(paper.bottom, lessThan(600));
-      // The content retains its original coordinate system after compacting layout.
+      final list = tester.state<ScrollableState>(find.byType(Scrollable));
+      final originalOffset = list.position.pixels;
+      navigation.beginPinch(const Offset(200, 300));
+      expect(navigation.updatePinch(.4), isTrue);
+      await tester.pump();
+      final transform =
+          tester
+              .widget<Transform>(
+                find.byKey(const ValueKey('notebook_stack_transform')),
+              )
+              .transform;
+      expect(transform.getMaxScaleOnAxis(), .4);
+      // All three pages are present at once, and share one document transform.
+      for (var i = 0; i < 3; i++) {
+        final box = tester.renderObject<RenderBox>(
+          find.byKey(ValueKey('content-page-$i')),
+        );
+        expect(box.size.height, 800);
+        expect(
+          MatrixUtils.transformRect(
+            box.getTransformTo(null),
+            Offset.zero & box.size,
+          ).height,
+          closeTo(320, .01),
+        );
+      }
+      final gap = find.byKey(const ValueKey('notebook_page_gap_1'));
       expect(
-        tester.getSize(find.byKey(const ValueKey('content-page-1'))).height,
-        800,
+        find.descendant(of: gap, matching: find.byType(Divider)),
+        findsNothing,
       );
-      expect(views[0].value.getMaxScaleOnAxis(), 1);
-      expect(views[2].value.getMaxScaleOnAxis(), 1);
+      expect(tester.getSize(gap).height, 16);
+      navigation.endPinch();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final midway =
+          tester
+              .widget<Transform>(
+                find.byKey(const ValueKey('notebook_stack_transform')),
+              )
+              .transform
+              .getMaxScaleOnAxis();
+      expect(midway, greaterThan(.4));
+      expect(midway, lessThan(1));
+      // A new pinch can interrupt the return without jumping to 100%.
+      final resumed = navigation.beginPinch(const Offset(200, 300));
+      expect(resumed, closeTo(midway, .001));
+      navigation.updatePinch(resumed! * .9);
+      await tester.pump();
+      navigation.endPinch();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Transform>(
+              find.byKey(const ValueKey('notebook_stack_transform')),
+            )
+            .transform
+            .getMaxScaleOnAxis(),
+        1,
+      );
+      expect(list.position.pixels, closeTo(originalOffset, .01));
       navigation.jumpToPage('page-2');
       await tester.pumpAndSettle();
-
       expect(
         tester
             .getTopLeft(
@@ -209,7 +239,119 @@ void main() {
   );
 
   testWidgets(
-    'QuickNote pinch reveals full paper and surrounding workspace without changing content',
+    'magnification and panning apply to every page and persist across page changes',
+    (tester) async {
+      final navigation = NotebookPageNavigationController();
+      final pages = List.generate(
+        3,
+        (i) => NotebookPage.paper(
+          id: 'zoom-$i',
+          notebookId: 'book',
+          pageNumber: i + 1,
+          paperTemplate: PaperTemplate.ruledNarrow,
+          now: DateTime.utc(2026),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: 600,
+                child: NotebookContinuousPages(
+                  pages: pages,
+                  activePageId: 'zoom-1',
+                  navigationController: navigation,
+                  pageAspectRatio: (_) => 1.6,
+                  pageBuilder:
+                      (_, page, _) => ColoredBox(
+                        key: ValueKey('surface-${page.id}'),
+                        color: Colors.white,
+                      ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(navigation.beginPinch(const Offset(200, 300)), 1);
+      expect(navigation.updatePinch(2, const Offset(220, 280)), isTrue);
+      await tester.pumpAndSettle();
+      final firstBox = tester.renderObject<RenderBox>(
+        find.byKey(const ValueKey('surface-zoom-0')),
+      );
+      final secondBox = tester.renderObject<RenderBox>(
+        find.byKey(const ValueKey('surface-zoom-1')),
+      );
+      expect(
+        MatrixUtils.transformRect(
+          firstBox.getTransformTo(null),
+          Offset.zero & firstBox.size,
+        ).width,
+        800,
+      );
+      expect(
+        MatrixUtils.transformRect(
+          secondBox.getTransformTo(null),
+          Offset.zero & secondBox.size,
+        ).width,
+        800,
+      );
+      // The same document point stays under the moving pinch midpoint.
+      expect(
+        (firstBox.localToGlobal(const Offset(200, 300)) -
+                const Offset(220, 280))
+            .distance,
+        lessThan(.01),
+      );
+      final gapBox = tester.renderObject<RenderBox>(
+        find.byKey(const ValueKey('notebook_page_gap_0')),
+      );
+      expect(
+        MatrixUtils.transformRect(
+          gapBox.getTransformTo(null),
+          Offset.zero & gapBox.size,
+        ).height,
+        32,
+      );
+      navigation.endPinch();
+      await tester.pumpAndSettle();
+      expect(navigation.scale, 2);
+      final beforePan = secondBox.localToGlobal(Offset.zero);
+      navigation.panBy(const Offset(-60, -80));
+      await tester.pumpAndSettle();
+      expect(
+        (secondBox.localToGlobal(Offset.zero) -
+                beforePan -
+                const Offset(-60, -80))
+            .distance,
+        lessThan(.01),
+      );
+      navigation.jumpToPage('zoom-2');
+      await tester.pumpAndSettle();
+      expect(navigation.scale, 2);
+      final lastBox = tester.renderObject<RenderBox>(
+        find.byKey(const ValueKey('surface-zoom-2')),
+      );
+      expect(lastBox.localToGlobal(Offset.zero).dy, closeTo(0, .01));
+      expect(
+        MatrixUtils.transformRect(
+          lastBox.getTransformTo(null),
+          Offset.zero & lastBox.size,
+        ).width,
+        800,
+      );
+      navigation.zoomTo(1);
+      await tester.pumpAndSettle();
+      expect(navigation.scale, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'QuickNote pinch shows neighboring pages and automatically rebounds on release',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -246,7 +388,18 @@ void main() {
           now,
           defaultPaperTemplate: PaperTemplate.ruledNarrow,
         ),
-        pages: pages,
+        pages: [
+          ...pages,
+          for (var i = 1; i <= 2; i++)
+            NotebookPage.paper(
+              id: 'extra-$i',
+              notebookId: page.id,
+              pageNumber: i + 1,
+              paperTemplate:
+                  i == 1 ? PaperTemplate.squared : PaperTemplate.ruledNarrow,
+              now: now,
+            ),
+        ],
       );
       final boundary = GlobalKey();
       await tester.pumpWidget(
@@ -265,7 +418,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final canvas = find.byType(NotebookCanvas);
+      final canvas = find.byKey(const ValueKey('notebook_page_canvas_id-0'));
       final origin = tester.getTopLeft(canvas);
       final before = tester.getSize(
         find.byKey(const ValueKey('notebook_continuous_page_id-0')),
@@ -284,12 +437,15 @@ void main() {
         await b.moveTo(origin + Offset(330 - 15.0 * step, 220));
         await tester.pump(const Duration(milliseconds: 16));
       }
-      await b.up();
-      await a.up();
-      await tester.pumpAndSettle();
       final rendered = tester.widget<NotebookCanvas>(canvas);
       final scale =
-          rendered.transformationController!.value.getMaxScaleOnAxis();
+          tester
+              .widget<Transform>(
+                find.byKey(const ValueKey('notebook_stack_transform')),
+              )
+              .transform
+              .getMaxScaleOnAxis();
+      expect(rendered.viewportScale, closeTo(scale, .001));
       expect(scale, closeTo(120 / 270, .001));
       final paper = tester.getRect(
         find.byKey(const ValueKey('notebook_continuous_page_id-0')),
@@ -298,6 +454,10 @@ void main() {
         find.byKey(const ValueKey('notebook_workspace_background')),
       );
       expect(paper.height, closeTo(before.height * scale, .1));
+      expect(
+        find.byKey(const ValueKey('notebook_page_canvas_extra-1')),
+        findsOneWidget,
+      );
       expect(paper.top, greaterThan(viewport.top));
       expect(paper.bottom, lessThan(viewport.bottom));
       expect(rendered.elements, pages.single.elements);
@@ -309,6 +469,62 @@ void main() {
           final data = await image.toByteData(format: ui.ImageByteFormat.png);
           await File(
             'build/notebook-pinch-out.png',
+          ).writeAsBytes(data!.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+      await b.up();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(
+        tester
+            .widget<Transform>(
+              find.byKey(const ValueKey('notebook_stack_transform')),
+            )
+            .transform
+            .getMaxScaleOnAxis(),
+        closeTo(scale, .001),
+      );
+      await a.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        tester
+            .widget<Transform>(
+              find.byKey(const ValueKey('notebook_stack_transform')),
+            )
+            .transform
+            .getMaxScaleOnAxis(),
+        inExclusiveRange(scale, 1),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Transform>(
+              find.byKey(const ValueKey('notebook_stack_transform')),
+            )
+            .transform
+            .getMaxScaleOnAxis(),
+        1,
+      );
+      expect(rendered.elements, pages.single.elements);
+      if (preview) {
+        final navigation =
+            tester
+                .widget<NotebookContinuousPages>(
+                  find.byType(NotebookContinuousPages),
+                )
+                .navigationController!;
+        navigation.zoomTo(1.6);
+        await tester.pumpAndSettle();
+        navigation.scrollBy(200);
+        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          final image = await (boundary.currentContext!.findRenderObject()
+                  as RenderRepaintBoundary)
+              .toImage(pixelRatio: 2);
+          final data = await image.toByteData(format: ui.ImageByteFormat.png);
+          await File(
+            'build/notebook-document-zoom.png',
           ).writeAsBytes(data!.buffer.asUint8List());
           image.dispose();
         });

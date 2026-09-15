@@ -89,17 +89,20 @@ class FolderRepository {
     String? folderName,
     String? icon,
     String? color,
+    bool? isBookmarked,
   }) async {
     final updated = folder.copyWith(
       folderName: folderName,
+      isBookmarked: isBookmarked,
       icon: icon,
       color: color,
       updatedAt: DateTime.now().toUtc(),
       // A folder that hasn't reached the server yet stays "pendingCreate" —
       // it only ever needs a single insert, never an insert then an update.
-      syncStatus: folder.syncStatus == FolderSyncStatus.pendingCreate
-          ? FolderSyncStatus.pendingCreate
-          : FolderSyncStatus.pendingUpdate,
+      syncStatus:
+          folder.syncStatus == FolderSyncStatus.pendingCreate
+              ? FolderSyncStatus.pendingCreate
+              : FolderSyncStatus.pendingUpdate,
     );
 
     await _local.upsertFolder(updated);
@@ -140,11 +143,7 @@ class FolderRepository {
     final inFlight = _syncInFlight;
     if (inFlight != null) return inFlight;
 
-    final sync = _syncAllInternal(
-      userId,
-      manual: manual,
-      selection: selection,
-    );
+    final sync = _syncAllInternal(userId, manual: manual, selection: selection);
     _syncInFlight = sync;
     sync.then(
       (_) {
@@ -172,12 +171,7 @@ class FolderRepository {
         )
         .toList(growable: false);
     for (final folder in pending) {
-      await _pushFolder(
-        folder,
-        userId: userId,
-        silent: true,
-        manual: manual,
-      );
+      await _pushFolder(folder, userId: userId, silent: true, manual: manual);
     }
     await _pullRemote(userId, selection: selection);
     await _emit(userId);
@@ -207,9 +201,10 @@ class FolderRepository {
               .eq('id', folder.id);
           break;
         case FolderSyncStatus.pendingDelete:
-          await _remote.from('folders').update({
-            'deleted_at': folder.deletedAt!.toIso8601String(),
-          }).eq('id', folder.id);
+          await _remote
+              .from('folders')
+              .update({'deleted_at': folder.deletedAt!.toIso8601String()})
+              .eq('id', folder.id);
           break;
         case FolderSyncStatus.synced:
           return;
@@ -244,8 +239,9 @@ class FolderRepository {
     String userId, {
     ManualSyncSelection? selection,
   }) async {
-    final rows = await _remote.from('folders').select().eq('user_id', userId)
-        as List<dynamic>;
+    final rows =
+        await _remote.from('folders').select().eq('user_id', userId)
+            as List<dynamic>;
 
     for (final row in rows) {
       final remote = Folder.fromSupabaseMap(row as Map<String, dynamic>);

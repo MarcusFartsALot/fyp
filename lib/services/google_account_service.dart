@@ -22,7 +22,7 @@ class GoogleCredentials {
 class NativeGoogleAuth {
   static Future<void>? _initialization;
 
-  static Future<GoogleCredentials> authenticate() async {
+  static Future<void> initialize() async {
     _initialization ??= GoogleSignIn.instance.initialize(
       serverClientId:
           '661066219736-3b164j2ke6qh247leqqrhklsiefg7pkf.apps.googleusercontent.com',
@@ -33,6 +33,10 @@ class NativeGoogleAuth {
       _initialization = null;
       rethrow;
     }
+  }
+
+  static Future<GoogleCredentials> authenticate() async {
+    await initialize();
     final account = await GoogleSignIn.instance.authenticate();
     final idToken = account.authentication.idToken;
     if (idToken == null) {

@@ -34,21 +34,34 @@ notebook Audio panel. The existing remote notebooks schema must allow a notebook
 record to reference a quicknote parent page; this checkout has no base schema or
 credentials for verifying a deployed subtype trigger.
 
-Notebook and QuickNote support two-finger zoom from 25% to 500%. Below fit-width,
-paper is centered horizontally on a contrasting workspace, and each page's layout
-height shrinks with its zoom so its edges and neighboring pages can be seen. A
-scrolled page reveals its top gutter when it becomes small enough to fit. Content
-coordinates and PDF raster dimensions remain stable, and contacts in the side
-gutters scroll without drawing. Per-page zoom is retained when changing pages or
-tabs. TextDoc keeps its normal editing layout without canvas pinch zoom.
+Notebook and QuickNote use one document-wide zoom and pan state from 25% to 500%.
+Both pinch directions scale the entire page stack and its open 16 dp gutters;
+there is no per-page zoom or separator line. The document point beneath the pinch
+midpoint follows the fingers, including horizontal and vertical panning. Changing
+pages preserves the current document magnification. Zoom buttons and reset control
+the same shared view, while floating selection controls remain at screen size.
 
-Validation: all 218 tests passed in `build/pinch-full-tests.log`, with native
-PDFium enabled. Static analysis of the changed files reported no issues in
-`build/pinch-analysis-final.log`. Pinch checks cover complete paper visibility,
-frame-by-frame gestures, gutter contacts, drawing coordinates, scrolled pages
-and navigation after zooming. Phone previews are `build/workspace-notebook.png`,
-`build/workspace-quicknote.png`, `build/workspace-textdoc.png` and
-`build/notebook-pinch-out.png`.
+Below fit-width, releasing all contacts returns the stack to fit-width over 280 ms
+with ease-out motion. Magnification above fit-width stays in place after release.
+A new pinch can interrupt the return; system reduced-motion settings make it
+immediate. TextDoc has no canvas pinch zoom.
+
+The expanded viewport renders neighboring pages during the overview while each
+paper, annotation coordinate system and PDF raster keeps its original layout size.
+This avoids resizing/reloading PDF backgrounds. Both `pinch.mp4` and
+`pinchmechanics.mp4` were inspected for the shared stack motion, magnification,
+panning, automatic return and open page gaps.
+
+Validation: all 317 tests passed in `build/document-zoom-full-final.log`, with
+native PDFium enabled. Static analysis reported no issues in
+`build/document-zoom-analysis-clean.log`. Checks cover shared magnification on
+adjacent pages, the moving pinch midpoint, horizontal and vertical panning,
+retained zoom after page navigation, automatic return, interrupting the return,
+correct drawing coordinates at 200%, selection controls and cross-page contacts.
+Phone previews include `build/notebook-document-zoom.png` (magnified ruled and
+squared pages together) and `build/notebook-pinch-out.png` (document overview),
+plus the existing `build/workspace-notebook.png`, `build/workspace-quicknote.png`
+and `build/workspace-textdoc.png`.
 
 Coverage includes mixed scrolling tabs, save failures, Android Back, duplicate
 prevention, deleted/foreign pages, reduced motion, actual Quill state across both

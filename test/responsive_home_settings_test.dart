@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/data/folder_model.dart';
@@ -10,6 +11,7 @@ import 'package:jm_notes/services/google_account_service.dart';
 import 'package:jm_notes/theme/app_theme.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final size in [
     const Size(320, 568),
     const Size(360, 640),
@@ -35,6 +37,7 @@ void main() {
 
         Widget app(Widget screen) => ProviderScope(
           overrides: [
+            libraryAvatarProvider.overrideWith((_) async => null),
             foldersProvider.overrideWith((_) => Stream.value([folder])),
             homePagesProvider.overrideWith((_) => Stream.value([])),
             isOnlineProvider.overrideWith((_) => Stream.value(true)),
@@ -71,11 +74,11 @@ void main() {
         await tester.pumpWidget(app(const HomeScreen(userId: 'user-1')));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.byTooltip('Settings'), findsOneWidget);
-        expect(find.byTooltip('Inspect local DB (debug)'), findsOneWidget);
-        final titleBox = tester.getRect(find.text('J&M Notes'));
-        final settingsBox = tester.getRect(find.byTooltip('Settings'));
-        expect(titleBox.right, lessThan(settingsBox.left));
+        expect(find.byTooltip('Search'), findsOneWidget);
+        expect(find.byTooltip('Notifications'), findsOneWidget);
+        expect(find.byTooltip('Google profile'), findsOneWidget);
+        expect(find.text('Documents'), findsOneWidget);
+        expect(find.byTooltip('Cloud & Backup Status'), findsOneWidget);
 
         await tester.pumpWidget(app(const SettingsScreen()));
         await tester.pumpAndSettle();

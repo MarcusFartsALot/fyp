@@ -11,8 +11,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('sync off opens selective page type and folder picker',
-      (tester) async {
+  testWidgets('sync off opens selective page type and folder picker', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final now = DateTime.utc(2026, 8, 26);
     final profile = UserProfile(
@@ -48,6 +49,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(find.text('Sync now'), 200);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Sync now'));
     await tester.pumpAndSettle();
 
@@ -56,10 +58,7 @@ void main() {
     expect(find.byKey(const ValueKey('manual_sync_textdoc')), findsOneWidget);
     expect(find.byKey(const ValueKey('manual_sync_notebook')), findsOneWidget);
     expect(find.byKey(const ValueKey('manual_sync_home')), findsOneWidget);
-    await tester.drag(
-      find.byType(ListView).last,
-      const Offset(0, -260),
-    );
+    await tester.drag(find.byType(ListView).last, const Offset(0, -260));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('manual_sync_folder_folder-1')),

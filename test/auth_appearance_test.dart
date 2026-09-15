@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/data/models.dart';
 import 'package:jm_notes/main.dart';
 import 'package:jm_notes/providers/providers.dart';
+import 'package:jm_notes/providers/backup_provider.dart';
 import 'package:jm_notes/router/app_router.dart';
 import 'package:jm_notes/services/auth_service.dart';
 import 'package:jm_notes/services/sync_preference_service.dart';
@@ -149,6 +150,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           authServiceProvider.overrideWith((_) => service),
+          backupControllerProvider.overrideWith((_) => null),
           profileProvider.overrideWith((_) async => null),
           googleAccountStatusProvider.overrideWith((_) async => null),
           homePagesProvider.overrideWith((_) => Stream.value([])),

@@ -107,6 +107,11 @@ class NotebookCanvas extends StatefulWidget {
     this.onConnectorChanged,
     this.onSelectionGestureChanged,
     this.compactZoom = false,
+    this.onViewportPinchStart,
+    this.onViewportPinchUpdate,
+    this.onViewportPinchEnd,
+    this.onViewportPan,
+    this.viewportScale = 1,
   });
 
   final List<NotebookElement> elements;
@@ -129,6 +134,12 @@ class NotebookCanvas extends StatefulWidget {
   final Widget? background;
   final bool readOnly;
   final bool compactZoom;
+  final double? Function(Offset globalFocalPoint)? onViewportPinchStart;
+  final bool Function(double scale, Offset globalFocalPoint)?
+  onViewportPinchUpdate;
+  final ValueChanged<Offset>? onViewportPan;
+  final double viewportScale;
+  final VoidCallback? onViewportPinchEnd;
   final double? strokeWidth;
   final NotebookGestureSession? gestureSession;
   final double eraserSize;
@@ -504,7 +515,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
               isNotebookConnector(selected.shape) &&
               widget.onConnectorChanged != null) {
             final anchors = connectorScenePoints(selected, size);
-            final zoom = _view.value.getMaxScaleOnAxis();
+            final zoom = _view.value.getMaxScaleOnAxis() * widget.viewportScale;
             var closest = 16 / zoom;
             for (var i = 0; i < anchors.length; i++) {
               final distance = (anchors[i] - position).distance;
@@ -537,7 +548,8 @@ class _NotebookCanvasState extends State<NotebookCanvas>
               rect.center,
               _rotationOf(selected!),
             );
-            final tolerance = 22 / _view.value.getMaxScaleOnAxis();
+            final tolerance =
+                22 / (_view.value.getMaxScaleOnAxis() * widget.viewportScale);
             final corners = {
               'bottomRight': rect.bottomRight,
               if (widget.onResizeFrom != null) 'topLeft': rect.topLeft,
@@ -580,6 +592,12 @@ class _NotebookCanvasState extends State<NotebookCanvas>
     _pinchAnchor = _view.toScene(_lastFocal);
     _pinchSpan = math.max(1, (points[0] - points[1]).distance);
     _pinchScale = _view.value.getMaxScaleOnAxis();
+    final frame = _session._transform;
+    final globalFocal =
+        frame == null
+            ? _lastFocal
+            : MatrixUtils.transformPoint(Matrix4.inverted(frame), _lastFocal);
+    _pinchScale = widget.onViewportPinchStart?.call(globalFocal) ?? _pinchScale;
   }
 
   void _pointerMove(PointerMoveEvent event, Size size) {
@@ -589,6 +607,16 @@ class _NotebookCanvasState extends State<NotebookCanvas>
       final points = _pointers.values.take(2).toList();
       final focal = (points[0] + points[1]) / 2;
       final scale = _pinchScale * (points[0] - points[1]).distance / _pinchSpan;
+      final frame = _session._transform;
+      final globalFocal =
+          frame == null
+              ? focal
+              : MatrixUtils.transformPoint(Matrix4.inverted(frame), focal);
+      if (widget.onViewportPinchUpdate?.call(scale, globalFocal) ?? false) {
+        if (_view.value != Matrix4.identity()) _view.value = Matrix4.identity();
+        _lastFocal = focal;
+        return;
+      }
       // Scroll only a two-finger translation, never the inward pinch itself.
       if ((scale - _pinchScale).abs() < .025 &&
           _view.value.getMaxScaleOnAxis() <= 1.02) {
@@ -608,7 +636,11 @@ class _NotebookCanvasState extends State<NotebookCanvas>
     // A finger left on the screen after a pinch must never resume writing.
     if (_navigating) return;
     if (_startedOnWorkspace) {
-      widget.onScroll?.call(-event.localDelta.dy);
+      if (widget.onViewportPan != null) {
+        widget.onViewportPan!(event.delta);
+      } else {
+        widget.onScroll?.call(-event.localDelta.dy);
+      }
       return;
     }
     final position = _view.toScene(event.localPosition);
@@ -699,7 +731,9 @@ class _NotebookCanvasState extends State<NotebookCanvas>
         widget.onMoveElement(_dragId!, normalized);
       }
     } else if (_moved) {
-      if (_view.value.getMaxScaleOnAxis() > 1.001) {
+      if (widget.onViewportPan != null) {
+        widget.onViewportPan!(event.delta);
+      } else if (_view.value.getMaxScaleOnAxis() > 1.001) {
         transformNotebookView(
           _view,
           size,
@@ -808,6 +842,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
     if (event.pointer == _stylusPointer) _stylusPointer = null;
     if (_pointers.length >= 2) _startPinch();
     if (_pointers.isEmpty) {
+      if (_navigating) widget.onViewportPinchEnd?.call();
       _navigating = false;
       _startedOnWorkspace = false;
       _setSelectionGestureActive(false);
@@ -970,7 +1005,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
           );
 
   Widget _connectorSelection(ShapeElement shape, Size size) {
-    final zoom = _view.value.getMaxScaleOnAxis();
+    final zoom = _view.value.getMaxScaleOnAxis() * widget.viewportScale;
     Widget handle(Offset point, int index, bool midpoint) {
       final diameter = (midpoint ? 8.0 : 13.0) / zoom;
       return Positioned(
@@ -1063,7 +1098,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
           element.flipY ? rect.height - local.dy : local.dy,
         );
         final tolerance = math.max(
-          8 / _view.value.getMaxScaleOnAxis(),
+          8 / (_view.value.getMaxScaleOnAxis() * widget.viewportScale),
           element.strokeWidth * size.width / notebookReferenceWidth / 2 + 3,
         );
         for (final metric
