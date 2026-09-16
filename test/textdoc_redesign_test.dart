@@ -39,7 +39,7 @@ class MemoryTextDocRepo implements TextDocRepository {
     NotePage page, {
     String? pageTitle,
     String? color,
-    bool? isBookmarked,
+    bool? isFavourite,
   }) async {
     title = pageTitle ?? '';
     return page.copyWith(pageTitle: pageTitle);

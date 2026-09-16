@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/library_item.dart';
 import 'library_preview.dart';
+import 'folder_artwork.dart';
 
 /// Shared Documents/Favourites presentation; actions stay in the screen/repositories.
 class LibraryBrowser extends StatefulWidget {
@@ -25,7 +26,13 @@ class LibraryBrowser extends StatefulWidget {
     this.avatarUrl,
     this.notification,
     this.online = true,
+    this.folderName,
+    this.onBack,
+    this.folderActions,
   });
+  final String? folderName;
+  final VoidCallback? onBack;
+  final Widget? folderActions;
   final String userId;
   final List<LibraryItem> items;
   final bool favouritesOnly, loading, online;
@@ -97,6 +104,9 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
           (v) => v.name == values[3],
           orElse: () => LibraryFilter.all,
         );
+        if (widget.folderName != null && _filter == LibraryFilter.folders) {
+          _filter = LibraryFilter.all;
+        }
       });
     } catch (_) {
       /* Use the default view when preferences are unavailable. */
@@ -333,7 +343,12 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
   );
 
   Widget _tile(LibraryItem item) {
-    final date = DateFormat.yMd().format(item.createdAt.toLocal());
+    final created = item.createdAt.toLocal();
+    final now = DateTime.now();
+    final date =
+        DateUtils.isSameDay(created, now)
+            ? 'Today'
+            : DateFormat.yMd().format(created);
     final selected = _selected.contains(item.key);
     final title = Text(
       item.name,
@@ -462,7 +477,10 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
     final visible = visibleLibraryItems(
       userId: widget.userId,
       items: widget.items,
-      filter: _filter,
+      filter:
+          widget.folderName != null && _filter == LibraryFilter.folders
+              ? LibraryFilter.all
+              : _filter,
       sort: _sort,
       descending: _descending,
       favouritesOnly: widget.favouritesOnly,
@@ -476,79 +494,111 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest.withValues(
-                        alpha: .55,
+                Row(
+                  children: [
+                    if (widget.onBack != null)
+                      IconButton.filledTonal(
+                        tooltip: 'Back',
+                        onPressed: widget.onBack,
+                        icon: const Icon(Icons.chevron_left_rounded),
                       ),
-                      borderRadius: BorderRadius.circular(40),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'Search',
-                          icon: const Icon(Icons.search_rounded),
-                          onPressed:
-                              () => setState(() {
-                                _searching = !_searching;
-                                if (!_searching) {
-                                  _query = '';
-                                  _search.clear();
-                                }
-                              }),
-                        ),
-                        IconButton(
-                          tooltip: 'Notifications',
-                          icon: const Icon(Icons.notifications_none_rounded),
-                          onPressed: _showNotifications,
-                        ),
-                        IconButton(
-                          tooltip: 'Google profile',
-                          onPressed: widget.onProfile,
-                          icon: CircleAvatar(
-                            radius: 17,
-                            backgroundColor: colors.primary,
-                            foregroundColor: colors.onPrimary,
-                            child: ClipOval(
-                              child:
-                                  widget.avatarUrl != null
-                                      ? Image.network(
-                                        widget.avatarUrl!,
-                                        width: 34,
-                                        height: 34,
-                                        fit: BoxFit.cover,
-                                        errorBuilder:
-                                            (_, __, ___) => const Icon(
-                                              Icons.person,
-                                              size: 22,
-                                            ),
-                                      )
-                                      : Text(
-                                        widget.profileName.trim().isEmpty
-                                            ? '?'
-                                            : widget.profileName
-                                                .trim()
-                                                .characters
-                                                .first
-                                                .toUpperCase(),
-                                      ),
+                    if (widget.folderName != null)
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                widget.folderName!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                          ),
+                            if (widget.folderActions != null)
+                              SizedBox(width: 32, child: widget.folderActions!),
+                          ],
                         ),
-                      ],
+                      )
+                    else
+                      const Spacer(),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainerHighest.withValues(
+                            alpha: .55,
+                          ),
+                          borderRadius: BorderRadius.circular(40),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Search',
+                              icon: const Icon(Icons.search_rounded),
+                              onPressed:
+                                  () => setState(() {
+                                    _searching = !_searching;
+                                    if (!_searching) {
+                                      _query = '';
+                                      _search.clear();
+                                    }
+                                  }),
+                            ),
+                            IconButton(
+                              tooltip: 'Notifications',
+                              icon: const Icon(
+                                Icons.notifications_none_rounded,
+                              ),
+                              onPressed: _showNotifications,
+                            ),
+                            IconButton(
+                              tooltip: 'Google profile',
+                              onPressed: widget.onProfile,
+                              icon: CircleAvatar(
+                                radius: 17,
+                                backgroundColor: colors.primary,
+                                foregroundColor: colors.onPrimary,
+                                child: ClipOval(
+                                  child:
+                                      widget.avatarUrl != null
+                                          ? Image.network(
+                                            widget.avatarUrl!,
+                                            width: 34,
+                                            height: 34,
+                                            fit: BoxFit.cover,
+                                            errorBuilder:
+                                                (_, __, ___) => const Icon(
+                                                  Icons.person,
+                                                  size: 22,
+                                                ),
+                                          )
+                                          : Text(
+                                            widget.profileName.trim().isEmpty
+                                                ? '?'
+                                                : widget.profileName
+                                                    .trim()
+                                                    .characters
+                                                    .first
+                                                    .toUpperCase(),
+                                          ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (widget.folderName == null) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    widget.favouritesOnly ? 'Favourites' : 'Documents',
+                    style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  widget.favouritesOnly ? 'Favourites' : 'Documents',
-                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                ],
                 if (_searching)
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
@@ -611,7 +661,11 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                           },
                           itemBuilder:
                               (_) => [
-                                for (final filter in LibraryFilter.values)
+                                for (final filter in LibraryFilter.values.where(
+                                  (f) =>
+                                      widget.folderName == null ||
+                                      f != LibraryFilter.folders,
+                                ))
                                   PopupMenuItem(
                                     value: filter,
                                     child: Row(
@@ -730,19 +784,24 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(
-                                  widget.favouritesOnly
-                                      ? Icons.star_border_rounded
-                                      : Icons.folder_open_rounded,
-                                  size: 52,
-                                  color: colors.primary,
-                                ),
+                                if (widget.folderName != null && _query.isEmpty)
+                                  const EmptyFolderArtwork()
+                                else
+                                  Icon(
+                                    widget.favouritesOnly
+                                        ? Icons.star_border_rounded
+                                        : Icons.folder_open_rounded,
+                                    size: 52,
+                                    color: colors.primary,
+                                  ),
                                 const SizedBox(height: 16),
                                 Text(
                                   _query.isNotEmpty
                                       ? 'No matching items'
                                       : widget.favouritesOnly
                                       ? 'Your favourites live here'
+                                      : widget.folderName != null
+                                      ? 'This Folder is Empty'
                                       : 'No items here yet',
                                   textAlign: TextAlign.center,
                                   style:
@@ -752,6 +811,8 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                                 Text(
                                   widget.favouritesOnly
                                       ? 'Tap a star on a document or folder to save it here.'
+                                      : widget.folderName != null
+                                      ? 'Create a new document with New.'
                                       : 'Create a document or folder with New.',
                                   textAlign: TextAlign.center,
                                 ),

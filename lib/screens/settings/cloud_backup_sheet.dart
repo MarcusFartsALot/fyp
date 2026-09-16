@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../providers/backup_provider.dart';
 import '../../services/backup_controller.dart';
+import '../../services/backup_selection.dart';
+import 'backup_selection_sheet.dart';
 import '../../theme/app_theme.dart';
 
 Future<void> showCloudBackupStatus(BuildContext context) =>
@@ -25,6 +27,41 @@ class CloudBackupSheet extends ConsumerStatefulWidget {
 class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
   BackupScreen screen = BackupScreen.status;
   void _go(BackupScreen next) => setState(() => screen = next);
+
+  Future<void> _connect(BackupController c) async {
+    await c.connect();
+    if (mounted && c.error == null && c.email != null) _go(BackupScreen.manual);
+  }
+
+  Future<void> _upload(BackupController c) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Upload to Google Drive?'),
+            content: Text(
+              '${c.selection.label}\n\nFormat: ${_formatName(c.format)}\nDestination: ${c.destination?.name ?? 'J&M Notes Backups'}\n${c.email ?? 'Your linked Google account'}',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Upload'),
+              ),
+            ],
+          ),
+    );
+    if (confirmed == true && mounted) await c.backup(interactive: true);
+  }
+
+  String _formatName(BackupFormat format) => switch (format) {
+    BackupFormat.archive => 'Editable backup (ZIP)',
+    BackupFormat.pdf => 'Individual PDFs',
+    BackupFormat.both => 'ZIP and PDFs',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -198,6 +235,40 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
         ),
       ),
     );
+    Widget choices() => card([
+      row(
+        'Folders & documents',
+        enabled ? () => showBackupSelection(context, c) : null,
+        subtitle: c.selection.label,
+      ),
+      const Divider(height: 1, indent: 18, endIndent: 18),
+      row(
+        'Google Drive destination',
+        enabled ? c.chooseDestination : null,
+        subtitle: c.destination?.name ?? 'J&M Notes Backups (default)',
+        trailing: const Icon(Icons.folder_open),
+      ),
+      const Divider(height: 1, indent: 18, endIndent: 18),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        child: DropdownButtonFormField<BackupFormat>(
+          key: ValueKey(c.format),
+          initialValue: c.format,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Upload format'),
+          items: [
+            for (final format in BackupFormat.values)
+              DropdownMenuItem(value: format, child: Text(_formatName(format))),
+          ],
+          onChanged:
+              enabled
+                  ? (value) {
+                    if (value != null) c.configure(fileFormat: value);
+                  }
+                  : null,
+        ),
+      ),
+    ]);
     switch (screen) {
       case BackupScreen.status:
         return [
@@ -228,10 +299,21 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
               c.email == null
                   ? 'Connect Google Drive'
                   : 'Reconnect Google Drive',
-              enabled ? c.connect : null,
+              enabled ? () => _connect(c) : null,
               trailing: const Icon(Icons.cloud_outlined),
             ),
           ]),
+          if (c.email != null) ...[
+            const SizedBox(height: 20),
+            card([
+              row('Choose items & upload', () => _go(BackupScreen.manual)),
+              row(
+                'Open Google Drive',
+                enabled ? () => c.openDrive() : null,
+                trailing: const Icon(Icons.open_in_new),
+              ),
+            ]),
+          ],
           const SizedBox(height: 20),
           card([
             row('Cloud & Backup Settings', () => _go(BackupScreen.settings)),
@@ -256,26 +338,43 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
         ];
       case BackupScreen.manual:
         return [
+          choices(),
+          const SizedBox(height: 20),
           card([
             row(
               'Backup Now',
-              enabled ? () => c.backup(interactive: true) : null,
+              enabled && !c.selection.isEmpty ? () => _upload(c) : null,
               trailing: const Icon(Icons.cloud_upload_outlined),
             ),
           ]),
           note(
-            'Back up your library from time to time to keep a copy if your device is lost or damaged. '
-            'The ZIP archive includes the folders, document data, and attachments saved in your library on this device.',
+            'Choose folders or individual documents, then choose a destination in Google Drive. '
+            'ZIP preserves editable document data and attachments. PDFs can be opened directly in Drive; audio and video are kept in the ZIP.',
           ),
           note(
             'The backup may take some time depending on the size of your library. '
             'Keep the app open until the upload finishes.',
           ),
+          if (c.email != null)
+            card([
+              row(
+                'Open Google Drive',
+                enabled ? () => c.openDrive() : null,
+                trailing: const Icon(Icons.open_in_new),
+              ),
+              if (c.lastFileId != null)
+                row(
+                  'View last uploaded file',
+                  enabled ? () => c.openDrive(uploadedFile: true) : null,
+                ),
+            ]),
           if (date != null)
             note('Last backup: ${DateFormat.yMMMd().add_jm().format(date)}'),
         ];
       case BackupScreen.automatic:
         return [
+          choices(),
+          const SizedBox(height: 20),
           card([
             SwitchListTile.adaptive(
               title: const Text('Auto Backup'),
@@ -292,7 +391,9 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
             'Changes are checked every two minutes while the app is open and online.',
           ),
           if (c.email != null) note('Google Drive account: ${c.email}'),
-          note('Backups are stored in the J&M Notes Backups folder.'),
+          note(
+            'Backups use the selected items, format, and Google Drive destination.',
+          ),
         ];
     }
   }

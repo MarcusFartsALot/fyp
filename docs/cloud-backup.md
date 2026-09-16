@@ -6,7 +6,7 @@ Home's cloud button and Settings → Data synchronization open the same Cloud & 
 
 The implementation uses the existing native Google sign-in configuration and requests only `https://www.googleapis.com/auth/drive.file` when the user connects Drive, enables automatic backup, or starts a manual backup. Drive authorization is bound directly to the Google subject and email from the current Supabase user's server-verified identity. It does not rerun Google authentication or lightweight authentication (which can open Android's account chooser). The Android SDK receives an explicit account; existing Drive permission is reused silently, and first-time permission opens only the Google consent flow. It never creates or replaces the app's login session. Email users link Google through the existing Account & security card first.
 
-Drive API calls are real HTTPS requests. They create a private `J&M Notes Backups` folder in that Google account's My Drive, then upload a ZIP using a resumable upload session. Manual backup creates a dated file. Automatic backup updates the application's latest automatic file; manual files are retained. Completion is shown only after Google returns the file ID. Expired authorization, cancellation, offline state, quota/permission/API errors, and account changes never advance the last-success timestamp.
+Drive API calls are real HTTPS requests. They upload to the chosen destination, or create/use `J&M Notes Backups` by default. ZIPs and individual PDFs use resumable uploads. PDFs from app folders go into corresponding Drive subfolders identified by app metadata. Manual uploads create new files. Automatic backup updates the app-managed ZIP and each document PDF; manual files are retained. Completion is shown only after Google returns the file ID. Expired authorization, cancellation, offline state, quota/permission/API errors, and account changes never advance the last-success timestamp.
 
 Automatic backup is opt-in, stored separately for each Supabase account, and checks for changes every two minutes while the app is foregrounded. It pauses its timer when the app is backgrounded, stops on sign-out/account switch, and retries on a later foreground interval. This is not an Android OS background worker and does not promise uploads after force-closing the app. Authorization requiring a consent prompt is never requested by the automatic timer.
 
@@ -27,7 +27,7 @@ This is a Google Cloud configuration change; an app update cannot remove the all
 ### Google Cloud configuration required
 
 Use the same Google Cloud project that owns the existing web and Android OAuth clients (web client ID is in `NativeGoogleAuth`):
-1. Enable **Google Drive API**.
+1. Enable **Google Drive API** and **Google Picker API**.
 2. Add the `drive.file` scope to the OAuth consent configuration. If the app remains in Testing, include the participating accounts as test users.
 3. Retain the teammate's Android package/signing fingerprints and web server client ID. No service-account key or client secret belongs in the APK.
 
@@ -47,7 +47,7 @@ ZIP entries:
 
 The shared SQLite file and authentication credentials are never archived. A read transaction scopes all rows by the current user's ID. Asset files are copied into a temporary snapshot before checksumming and compression. Compression runs in another isolate. An unchanged automatic snapshot skips compression and upload. Temporary data is removed after success/failure.
 
-This is a native data archive of the library saved on this device, including content already downloaded by app synchronization. It is not PDF export and does not claim a cross-device merge or an in-app restore feature. The manifest and attachments preserve the source document data for a future restore importer.
+This is a native data archive of the library saved on this device, including content already downloaded by app synchronization. ZIP does not provide a cross-device merge or an in-app restore feature. Individual PDF export is a separate choice. The manifest and attachments preserve the source document data for a future restore importer.
 
 ## Supabase image upload fix — server deployment required
 
@@ -81,3 +81,21 @@ The SQL migration has been prepared locally. It has **not** been applied to the 
 Drive now requests account-bound authorization directly from the Google identity returned by Supabase Auth. It no longer calls Google authenticate/lightweight-authentication from the backup flow. Existing permission is checked silently; interactive consent is restricted to that same linked account. Missing identity details, a switched app account, or a changed Google link fail before returning credentials.
 
 Validation: **52 related tests passed**, including six new account-reuse/consent tests, Drive request tests, backup tests, and existing Google linking tests. The changed service and new tests pass static analysis. Live consent remains dependent on adding the affected account to the Google Cloud project's test-user list.
+
+## Selected Drive uploads
+
+Connecting opens Backup Data. Users can select app folders or individual documents, choose a Google Drive destination, and choose Editable backup (ZIP), Individual PDFs, or ZIP and PDFs. Backup Now displays a review dialog before uploading. Open Google Drive and View last uploaded file open the corresponding Drive location.
+
+The destination action uses Google's native Picker with the linked account, only drive.file scope, folder selection enabled, and one destination folder. The returned token is checked against the linked Google email, and the destination must be writable and not trashed. The token stays in memory and is never logged or saved. Android uses play-services-auth:21.6.0 for folder selection. Google Picker API must be enabled in the existing Google Cloud project; no new OAuth client or API key is embedded in the app.
+
+Selection filtering includes owned active documents and their parent folder metadata. Unselected items, Trash (including children of trashed folders), and other accounts are excluded. Selecting a whole folder includes new documents added later. Choices are saved per app account and shared by manual/automatic backup. Changing choices invalidates the automatic fingerprint; a manual upload does not suppress the next automatic copy. Partial multi-file failures report completed uploads and do not update the last-success time.
+
+PDFs are rendered from the same staged snapshot as the ZIP with the existing TextDoc and Notebook/QuickNote exporters. Visible content and annotations are included; audio/video remain in the ZIP data. Missing document content or attachments stops the upload and asks the user to open the document first.
+
+Validation includes mocked account binding, cancellation, chosen folder and MIME type, PDF folder creation, selection boundaries, real PDF output, per-account preferences, and the connection/selection/review screen. Android compilation is checked separately. A live upload still requires an Android device signed into an approved Google account and both Google APIs enabled.
+
+Reference: [Native Google Picker and Android folder selection](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker).
+
+## ZIP preparation regression fix
+
+ZIP compression runs through a top-level worker entry point with only serializable paths, manifest JSON, and asset names. Creating the worker closure inside the archive builder captured its surrounding context, including native/network service objects, and could throw an unsendable-isolate-message error before any Drive upload. A regression test includes an unsendable native-backed download callback and verifies the archive is created successfully. Errors now identify the failing stage; storage, device-file, authorization, and malformed-data failures have specific messages. Diagnostic logs contain the stage, exception type, and code stack, without dumping document data or authorization tokens.

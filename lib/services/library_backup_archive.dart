@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import '../local/local_database.dart';
 import 'google_drive_backup.dart';
+import 'backup_selection.dart';
 
 typedef BackupTables = Map<String, List<Map<String, Object?>>>;
 
@@ -15,12 +16,16 @@ class LibraryBackupArchive {
     this.directory,
     this.file,
     this.fingerprint,
-    this.documentCount,
-  );
+    this.documentCount, {
+    this.tables = const {},
+    this.assetFiles = const {},
+  });
   final Directory directory;
   final File file;
   final String fingerprint;
   final int documentCount;
+  final BackupTables tables;
+  final Map<String, String> assetFiles;
   Future<void> dispose() => directory.delete(recursive: true);
 }
 
@@ -41,8 +46,21 @@ class LibraryBackupBuilder {
   Future<LibraryBackupArchive> build(
     String userId, {
     String? unchangedFingerprint,
+    BackupSelection selection = const BackupSelection(),
+    void Function(String stage)? onStage,
   }) async {
-    final tables = await snapshot(userId);
+    if (selection.isEmpty) {
+      throw const BackupException('Choose at least one folder or document.');
+    }
+    onStage?.call('Reading selected documents');
+    final tables = selection.filter(await snapshot(userId), userId);
+    if (!selection.all &&
+        tables['pages']!.isEmpty &&
+        tables['folders']!.isEmpty) {
+      throw const BackupException(
+        'The selected items are no longer in your library. Choose items again.',
+      );
+    }
     final root = await documents();
     final work = await (await temporary()).createTemp('jm-backup-');
     try {
@@ -153,8 +171,10 @@ class LibraryBackupBuilder {
         }
       }
 
+      onStage?.call('Preparing attachments');
       await visit(tables);
       final names = sources.keys.toList()..sort();
+      onStage?.call('Copying backup files');
       for (final name in names) {
         final staged = File(p.join(work.path, 'snapshot', name));
         await staged.parent.create(recursive: true);
@@ -198,24 +218,47 @@ class LibraryBackupBuilder {
         'sha256': hashes,
       };
       // Compression must not block drawing/typing on the Flutter UI isolate.
-      await Isolate.run(() async {
-        final encoder = ZipFileEncoder()..create(file.path);
-        try {
-          final bytes = utf8.encode(jsonEncode(manifest));
-          encoder.addArchiveFile(
-            ArchiveFile('manifest.json', bytes.length, bytes),
-          );
-          for (final name in names) {
-            await encoder.addFile(File(sources[name]!), name);
-          }
-        } finally {
-          await encoder.close();
-        }
-      });
-      return LibraryBackupArchive(work, file, fingerprint, ids.length);
+      onStage?.call('Creating ZIP archive');
+      await _compressBackup((
+        path: file.path,
+        manifest: jsonEncode(manifest),
+        files: [for (final name in names) (name: name, path: sources[name]!)],
+      ));
+      return LibraryBackupArchive(
+        work,
+        file,
+        fingerprint,
+        ids.length,
+        tables: cleanTables,
+        assetFiles: {
+          for (final entry in assets.entries) entry.key: sources[entry.value]!,
+        },
+      );
     } catch (_) {
       await work.delete(recursive: true);
       rethrow;
     }
+  }
+}
+
+// Keep the worker closure outside LibraryBackupBuilder.build. A closure made
+// inside build can retain its entire context, including Supabase's native
+// network objects, which cannot be sent to another isolate.
+typedef _BackupZipJob =
+    ({String path, String manifest, List<({String name, String path})> files});
+
+Future<void> _compressBackup(_BackupZipJob job) =>
+    Isolate.run(() => _writeBackupZip(job));
+
+Future<void> _writeBackupZip(_BackupZipJob job) async {
+  final encoder = ZipFileEncoder()..create(job.path);
+  try {
+    final bytes = utf8.encode(job.manifest);
+    encoder.addArchiveFile(ArchiveFile('manifest.json', bytes.length, bytes));
+    for (final asset in job.files) {
+      await encoder.addFile(File(asset.path), asset.name);
+    }
+  } finally {
+    await encoder.close();
   }
 }

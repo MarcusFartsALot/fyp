@@ -20,13 +20,16 @@ import '../local/local_database.dart';
 import '../services/connectivity_service.dart';
 import '../services/manual_sync_selection.dart';
 import '../services/sync_preference_service.dart';
+import '../services/library_file_cleanup.dart';
 
 class FolderRepository {
   static final FolderRepository _instance = FolderRepository._();
   factory FolderRepository() => _instance;
-  FolderRepository._();
+  FolderRepository._() : _local = LocalDatabase.instance;
+  @visibleForTesting
+  FolderRepository.forTesting({required LocalDatabase local}) : _local = local;
 
-  final LocalDatabase _local = LocalDatabase.instance;
+  final LocalDatabase _local;
   final Uuid _uuid = const Uuid();
   SupabaseClient get _remote => Supabase.instance.client;
 
@@ -38,6 +41,18 @@ class FolderRepository {
   final StreamController<String> _errorController =
       StreamController<String>.broadcast();
   Future<void>? _syncInFlight;
+  final Map<String, Future<void>> _metadataWrites = {};
+  Future<void> _writeMetadata(String id, Future<void> Function() action) {
+    final previous = _metadataWrites[id] ?? Future<void>.value();
+    final next = previous.then((_) => action(), onError: (_) => action());
+    _metadataWrites[id] = next;
+    void done() {
+      if (identical(_metadataWrites[id], next)) _metadataWrites.remove(id);
+    }
+
+    next.then((_) => done(), onError: (_) => done());
+    return next;
+  }
 
   Stream<List<Folder>> watchFolders() => _controller.stream;
 
@@ -89,11 +104,11 @@ class FolderRepository {
     String? folderName,
     String? icon,
     String? color,
-    bool? isBookmarked,
+    bool? isFavourite,
   }) async {
     final updated = folder.copyWith(
       folderName: folderName,
-      isBookmarked: isBookmarked,
+      isFavourite: isFavourite,
       icon: icon,
       color: color,
       updatedAt: DateTime.now().toUtc(),
@@ -113,23 +128,77 @@ class FolderRepository {
   // ── Delete ──────────────────────────────────────────────────────────────
 
   Future<void> deleteFolder(Folder folder) async {
-    if (folder.syncStatus == FolderSyncStatus.pendingCreate) {
-      // Never existed on the server — just drop it locally, nothing to sync.
-      await _local.deleteFolderRow(folder.id);
-      await _emit(folder.userId);
-      return;
-    }
-
     final now = DateTime.now().toUtc();
     final deleted = folder.copyWith(
       deletedAt: now,
       updatedAt: now,
-      syncStatus: FolderSyncStatus.pendingDelete,
+      syncStatus:
+          folder.syncStatus == FolderSyncStatus.pendingCreate
+              ? FolderSyncStatus.pendingCreate
+              : FolderSyncStatus.pendingUpdate,
     );
     await _local.upsertFolder(deleted);
     await _emit(folder.userId);
     unawaited(_pushFolder(deleted, userId: folder.userId));
   }
+
+  Future<void> restoreFolder(Folder folder) async {
+    final restored = folder.copyWith(
+      restoreFromTrash: true,
+      updatedAt: DateTime.now().toUtc(),
+      syncStatus:
+          folder.syncStatus == FolderSyncStatus.pendingCreate
+              ? FolderSyncStatus.pendingCreate
+              : FolderSyncStatus.pendingUpdate,
+    );
+    await _local.upsertFolder(restored);
+    await _emit(folder.userId);
+    unawaited(_pushFolder(restored, userId: folder.userId));
+  }
+
+  Future<void> permanentlyDeleteFolder(Folder folder) =>
+      _writeMetadata(folder.id, () async {
+        final current = await _local.getFolderById(folder.id);
+        if (current == null) return;
+        if (current.userId != folder.userId || current.deletedAt == null) {
+          throw StateError('Move this folder to Trash first.');
+        }
+        if (!await ConnectivityService.instance.checkNow()) {
+          throw StateError('Connect to the internet to delete permanently.');
+        }
+        final remotePages = await _remote
+            .from('pages')
+            .select('id')
+            .eq('folder_id', folder.id)
+            .eq('user_id', folder.userId);
+        final pages = await _local.getPagesForFolder(
+          folder.id,
+          includeDeleted: true,
+        );
+        final ids = {
+          ...remotePages.map((p) => p['id'] as String),
+          ...pages.map((p) => p.id),
+        };
+        for (final id in ids) {
+          await deleteDocumentUploads(_remote, folder.userId, id);
+        }
+        await _remote
+            .from('pages')
+            .delete()
+            .eq('folder_id', folder.id)
+            .eq('user_id', folder.userId);
+        await _remote
+            .from('folders')
+            .delete()
+            .eq('id', folder.id)
+            .eq('user_id', folder.userId);
+        for (final page in pages) {
+          await _local.deletePageContentRows(page.id);
+          await _local.deletePageRow(page.id);
+        }
+        await _local.deleteFolderRow(folder.id);
+        await _emit(folder.userId);
+      });
 
   // ── Sync ────────────────────────────────────────────────────────────────
 
@@ -182,6 +251,23 @@ class FolderRepository {
     required String userId,
     bool silent = false,
     bool manual = false,
+  }) => _writeMetadata(folder.id, () async {
+    final current = await _local.getFolderById(folder.id);
+    if (current != null && current.userId == folder.userId) {
+      await _pushFolderNow(
+        current,
+        userId: userId,
+        silent: silent,
+        manual: manual,
+      );
+    }
+  });
+
+  Future<void> _pushFolderNow(
+    Folder folder, {
+    required String userId,
+    bool silent = false,
+    bool manual = false,
   }) async {
     if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     if (!ConnectivityService.instance.isOnlineNow &&
@@ -210,9 +296,8 @@ class FolderRepository {
           return;
       }
 
-      if (folder.syncStatus == FolderSyncStatus.pendingDelete) {
-        await _local.deleteFolderRow(folder.id);
-      } else {
+      final latest = await _local.getFolderById(folder.id);
+      if (latest != null && !latest.updatedAt.isAfter(folder.updatedAt)) {
         await _local.upsertFolder(
           folder.copyWith(syncStatus: FolderSyncStatus.synced),
         );
@@ -251,7 +336,7 @@ class FolderRepository {
       final local = await _local.getFolderById(remote.id);
 
       if (local == null) {
-        if (remote.deletedAt == null) await _local.upsertFolder(remote);
+        await _local.upsertFolder(remote);
         continue;
       }
 
@@ -259,9 +344,7 @@ class FolderRepository {
       // it will overwrite the server on the next push, so don't clobber it.
       if (local.syncStatus != FolderSyncStatus.synced) continue;
 
-      if (remote.deletedAt != null) {
-        await _local.deleteFolderRow(remote.id);
-      } else if (remote.updatedAt.isAfter(local.updatedAt)) {
+      if (remote.updatedAt.isAfter(local.updatedAt)) {
         await _local.upsertFolder(remote);
       }
     }

@@ -101,15 +101,15 @@ class PageCard extends StatelessWidget {
           if (onFavourite != null)
             IconButton(
               tooltip:
-                  page.isBookmarked
+                  page.isFavourite
                       ? 'Remove from Favourites'
                       : 'Add to Favourites',
               onPressed: onFavourite,
               icon: Icon(
-                page.isBookmarked
+                page.isFavourite
                     ? Icons.star_rounded
                     : Icons.star_border_rounded,
-                color: page.isBookmarked ? const Color(0xffe4ad35) : null,
+                color: page.isFavourite ? const Color(0xffe4ad35) : null,
               ),
             ),
           PopupMenuButton<String>(

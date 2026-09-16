@@ -36,7 +36,7 @@ void main() {
         pageTitle: 'Research notebook',
         createdAt: date,
         updatedAt: date,
-        isBookmarked: true,
+        isFavourite: true,
       ),
     ),
     LibraryItem.page(

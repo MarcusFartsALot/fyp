@@ -7,6 +7,7 @@ import '../../data/text_document_model.dart';
 import '../../data/table_embed_model.dart';
 import '../../local/local_database.dart';
 import '../../services/notebook_export_service.dart';
+import 'folder_artwork.dart';
 
 typedef LibraryPreviewKey =
     ({String userId, String pageId, String type, DateTime updatedAt});
@@ -53,33 +54,12 @@ class LibraryPreview extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final folder = item.folder;
     if (folder != null) {
-      return AspectRatio(
-        aspectRatio: .85,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Positioned.fill(
-              child: FittedBox(
-                child: Icon(Icons.folder_rounded, color: folder.displayColor),
-              ),
-            ),
-            FractionallySizedBox(
-              widthFactor: .5,
-              heightFactor: .45,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: .85),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                child: Icon(
-                  folder.displayIcon,
-                  color: folder.displayColor,
-                  size: 28,
-                ),
-              ),
-            ),
-          ],
-        ),
+      return FolderArtwork(
+        color: folder.displayColor,
+        icon:
+            folder.icon == null || folder.icon == 'folder'
+                ? null
+                : folder.displayIcon,
       );
     }
     final page = item.page!;
@@ -201,7 +181,7 @@ class _TextPreview extends StatelessWidget {
               ),
             ),
           );
-        } else if (insert.containsKey('image'))
+        } else if (insert.containsKey('image')) {
           blocks.add(
             const Align(
               alignment: Alignment.centerLeft,
@@ -212,6 +192,7 @@ class _TextPreview extends StatelessWidget {
               ),
             ),
           );
+        }
       }
     }
     return ColoredBox(

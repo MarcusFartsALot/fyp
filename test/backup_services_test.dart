@@ -13,6 +13,20 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 class FakeDrive implements BackupDrive {
   int uploads = 0;
+  final List<({String? folder, String mime, String? document})> uploaded = [];
+  @override
+  Future<DriveDestination?> pickFolder(String userId) async =>
+      const DriveDestination(
+        'chosen-folder',
+        'Study backups',
+        'linked@example.com',
+      );
+  @override
+  Future<void> openDrive({
+    String? id,
+    String? email,
+    bool folder = true,
+  }) async {}
   Object? failure;
   Completer<DriveAuthorization>? gate;
   @override
@@ -29,10 +43,17 @@ class FakeDrive implements BackupDrive {
     DriveAuthorization authorization,
     File archive, {
     required bool automatic,
+    String? folderId,
+    String? documentId,
+    String? fileName,
+    String mimeType = 'application/zip',
+    String? libraryFolderId,
+    String? libraryFolderName,
     required CancelToken cancelToken,
     required void Function(double) progress,
   }) async {
     uploads++;
+    uploaded.add((folder: folderId, mime: mimeType, document: documentId));
     if (failure != null) throw failure!;
     expect(await archive.exists(), isTrue);
     return 'confirmed-file-id';
@@ -184,6 +205,7 @@ void main() {
     () async {
       tables['notebook_pages'] = [
         {
+          'notebook_id': 'doc-1',
           'elements': jsonEncode([
             {'storagePath': 'owner/doc-1/images/remote.png'},
           ]),
@@ -195,6 +217,7 @@ void main() {
       await backup.dispose();
       tables['notebook_pages'] = [
         {
+          'notebook_id': 'doc-1',
           'elements': jsonEncode([
             {'storagePath': 'someone-else/doc-1/images/remote.png'},
           ]),
@@ -224,10 +247,15 @@ void main() {
       expect(controller.lastBackup, isNotNull);
       controller.automatic = true;
       await controller.backup(interactive: false);
-      expect(drive.uploads, 1);
-      tables['pages']![0]['page_title'] = 'Changed';
+      expect(
+        drive.uploads,
+        2,
+      ); // Automatic backup creates its own managed copy.
       await controller.backup(interactive: false);
       expect(drive.uploads, 2);
+      tables['pages']![0]['page_title'] = 'Changed';
+      await controller.backup(interactive: false);
+      expect(drive.uploads, 3);
       controller.dispose();
     },
   );

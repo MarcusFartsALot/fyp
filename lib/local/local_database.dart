@@ -33,7 +33,8 @@ class LocalDatabase {
   // v4: notebooks and notebook_pages.
   // v5: canonical paper template values (`dotted_paper`, `squared_paper`).
   // v6: folder favourites, matching the existing page bookmark flag.
-  static const _dbVersion = 6;
+  // v7: is_favourite naming; preserves existing page/folder stars.
+  static const _dbVersion = 7;
 
   Database? _db;
 
@@ -98,13 +99,30 @@ class LocalDatabase {
         if (oldVersion >= 4 && oldVersion < 5) {
           await _migrateV4ToV5(db);
         }
-        if (oldVersion < 6) {
-          await db.execute(
-            'ALTER TABLE folders ADD COLUMN is_bookmarked INTEGER NOT NULL DEFAULT 0',
-          );
+        if (oldVersion < 7) {
+          await _migrateFavourites(db);
         }
       },
     );
+  }
+
+  Future<void> _migrateFavourites(Database db) async {
+    for (final table in ['pages', 'folders']) {
+      final columns = await db.rawQuery('PRAGMA table_info($table)');
+      final names = columns.map((column) => column['name']).toSet();
+      if (!names.contains('is_favourite')) {
+        await db.execute(
+          'ALTER TABLE $table ADD COLUMN is_favourite INTEGER NOT NULL DEFAULT 0',
+        );
+        if (names.contains('is_bookmarked')) {
+          // Copy once. Legacy columns may remain locally for older SQLite
+          // engines, but only is_favourite is read/written by this app.
+          await db.execute(
+            'UPDATE $table SET is_favourite = COALESCE(is_bookmarked, 0)',
+          );
+        }
+      }
+    }
   }
 
   Future<void> _createFoldersTable(Database db) async {
@@ -113,7 +131,7 @@ class LocalDatabase {
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
         folder_name TEXT NOT NULL,
-        is_bookmarked INTEGER NOT NULL DEFAULT 0,
+        is_favourite INTEGER NOT NULL DEFAULT 0,
         icon TEXT,
         color TEXT,
         deleted_at TEXT,
@@ -138,7 +156,7 @@ class LocalDatabase {
         deleted_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        is_bookmarked INTEGER NOT NULL DEFAULT 0,
+        is_favourite INTEGER NOT NULL DEFAULT 0,
         sync_status TEXT NOT NULL DEFAULT 'pendingCreate'
       )
     ''');
@@ -198,7 +216,7 @@ class LocalDatabase {
 
   Future<void> _migrateV2ToV3(Database db) async {
     await db.execute(
-      'ALTER TABLE pages ADD COLUMN is_bookmarked INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE pages ADD COLUMN is_favourite INTEGER NOT NULL DEFAULT 0',
     );
     await db.execute('''
       CREATE TABLE text_documents (
@@ -520,11 +538,17 @@ class LocalDatabase {
   }
 
   /// All non-deleted pages in a folder, newest-updated first.
-  Future<List<NotePage>> getPagesForFolder(String folderId) async {
+  Future<List<NotePage>> getPagesForFolder(
+    String folderId, {
+    bool includeDeleted = false,
+  }) async {
     final db = await _database;
     final rows = await db.query(
       'pages',
-      where: 'folder_id = ? AND deleted_at IS NULL',
+      where:
+          includeDeleted
+              ? 'folder_id = ?'
+              : 'folder_id = ? AND deleted_at IS NULL',
       whereArgs: [folderId],
       orderBy: 'updated_at DESC',
     );
@@ -534,11 +558,33 @@ class LocalDatabase {
   /// All non-deleted pages for a user across every folder. The
   /// per-folder repository stream is just this, filtered downstream —
   /// mirrors how folders filters everything by user_id in one query.
+  Future<List<Folder>> getTrashedFolders(String userId) async {
+    final db = await _database;
+    final rows = await db.query(
+      'folders',
+      where: 'user_id = ? AND deleted_at IS NOT NULL',
+      whereArgs: [userId],
+      orderBy: 'deleted_at DESC',
+    );
+    return rows.map(Folder.fromLocalMap).toList();
+  }
+
+  Future<List<NotePage>> getTrashedPages(String userId) async {
+    final db = await _database;
+    final rows = await db.rawQuery(
+      'SELECT p.* FROM pages p WHERE p.user_id = ? AND p.deleted_at IS NOT NULL '
+      'AND NOT EXISTS (SELECT 1 FROM folders f WHERE f.id = p.folder_id AND f.deleted_at IS NOT NULL) ORDER BY p.deleted_at DESC',
+      [userId],
+    );
+    return rows.map(NotePage.fromLocalMap).toList();
+  }
+
   Future<List<NotePage>> getPagesForUser(String userId) async {
     final db = await _database;
     final rows = await db.query(
       'pages',
-      where: 'user_id = ? AND deleted_at IS NULL',
+      where:
+          'user_id = ? AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM folders f WHERE f.id = pages.folder_id AND f.deleted_at IS NOT NULL)',
       whereArgs: [userId],
       orderBy: 'updated_at DESC',
     );
@@ -790,6 +836,11 @@ class LocalDatabase {
         whereArgs: [pageId],
       );
       await txn.delete('notebooks', where: 'page_id = ?', whereArgs: [pageId]);
+      await txn.delete(
+        'annotations',
+        where: 'page_id = ?',
+        whereArgs: [pageId],
+      );
     });
   }
 

@@ -17,7 +17,7 @@ class LibraryItem {
   String get type => folder != null ? 'folder' : page!.pageType;
   DateTime get createdAt => folder?.createdAt ?? page!.createdAt;
   DateTime get updatedAt => folder?.updatedAt ?? page!.updatedAt;
-  bool get favourite => folder?.isBookmarked ?? page!.isBookmarked;
+  bool get favourite => folder?.isFavourite ?? page!.isFavourite;
 }
 
 List<LibraryItem> visibleLibraryItems({

@@ -16,6 +16,7 @@ import '../../widgets/common/create_new_sheet.dart';
 import '../../data/library_item.dart';
 import '../../widgets/library/library_browser.dart';
 import '../settings/cloud_backup_sheet.dart';
+import '../settings/profile_sheet.dart';
 import '../folders/widgets/create_edit_folder_sheet.dart';
 import '../pages/notebooks/notebook_creation_dialog.dart';
 
@@ -86,7 +87,7 @@ class HomeScreen extends ConsumerWidget {
       return;
     }
     if (selected == PageType.notebook) {
-      final options = await showNotebookCreationDialog(context);
+      final options = await showNotebookCreationDialog(context, userId: userId);
       if (options == null || !context.mounted) return;
       final page = await ref
           .read(notebookRepositoryProvider)
@@ -166,10 +167,10 @@ class HomeScreen extends ConsumerWidget {
       context: context,
       builder:
           (ctx) => AlertDialog(
-            title: const Text('Delete folder?'),
+            title: const Text('Move folder to Trash?'),
             content: Text(
-              '"${folder.folderName}" and everything inside it will be removed. '
-              "This can't be undone.",
+              '"${folder.folderName}" and everything inside it will move to Trash and can be restored. '
+              "You can restore it from Trash Bin.",
             ),
             actions: [
               TextButton(
@@ -179,7 +180,7 @@ class HomeScreen extends ConsumerWidget {
               TextButton(
                 onPressed: () => Navigator.pop(ctx, true),
                 child: const Text(
-                  'Delete',
+                  'Move to Trash',
                   style: TextStyle(color: AppColors.error),
                 ),
               ),
@@ -188,6 +189,8 @@ class HomeScreen extends ConsumerWidget {
     );
     if (confirmed == true) {
       await ref.read(folderRepositoryProvider).deleteFolder(folder);
+      ref.invalidate(homePagesProvider);
+      ref.invalidate(libraryPagesProvider);
     }
   }
 
@@ -243,8 +246,10 @@ class HomeScreen extends ConsumerWidget {
       context: context,
       builder:
           (dialogContext) => AlertDialog(
-            title: const Text('Delete page?'),
-            content: Text('"${page.displayTitle}" will be removed.'),
+            title: const Text('Move document to Trash?'),
+            content: Text(
+              '"${page.displayTitle}" will move to Trash and can be restored.',
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, false),
@@ -253,7 +258,7 @@ class HomeScreen extends ConsumerWidget {
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, true),
                 child: const Text(
-                  'Delete',
+                  'Move to Trash',
                   style: TextStyle(color: AppColors.error),
                 ),
               ),
@@ -320,11 +325,11 @@ class HomeScreen extends ConsumerWidget {
           if (item.folder != null) {
             await ref
                 .read(folderRepositoryProvider)
-                .editFolder(item.folder!, isBookmarked: value);
+                .editFolder(item.folder!, isFavourite: value);
           } else {
             await ref
                 .read(textDocRepositoryProvider)
-                .editPage(item.page!, isBookmarked: value);
+                .editPage(item.page!, isFavourite: value);
           }
         },
         onRefresh: () async {
@@ -339,41 +344,7 @@ class HomeScreen extends ConsumerWidget {
           );
         },
         onCloud: () => showCloudBackupStatus(context),
-        onProfile:
-            () => showModalBottomSheet<void>(
-              context: context,
-              showDragHandle: true,
-              builder:
-                  (sheetContext) => SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            profile?.fullName ?? 'Your account',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            profile?.email ?? '',
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 20),
-                          ListTile(
-                            leading: const Icon(Icons.manage_accounts_outlined),
-                            title: const Text('Account settings'),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () {
-                              Navigator.pop(sheetContext);
-                              context.go('/settings');
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-            ),
+        onProfile: () => showLibraryProfile(context, userId),
       ),
     );
   }

@@ -16,8 +16,11 @@ import '../../data/page_model.dart';
 import '../../providers/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/create_new_sheet.dart';
-import '../../widgets/common/jm_surface_card.dart';
-import '../../widgets/pages/page_card.dart';
+import '../../data/library_item.dart';
+import '../../widgets/library/library_browser.dart';
+import '../home/home_shell.dart';
+import '../settings/profile_sheet.dart';
+import '../settings/cloud_backup_sheet.dart';
 import '../pages/notebooks/notebook_creation_dialog.dart';
 import 'widgets/create_edit_folder_sheet.dart';
 
@@ -77,7 +80,7 @@ class FolderScreen extends ConsumerWidget {
     }
 
     if (selected == PageType.notebook) {
-      final options = await showNotebookCreationDialog(context);
+      final options = await showNotebookCreationDialog(context, userId: userId);
       if (options == null || !context.mounted) return;
       final page = await ref
           .read(notebookRepositoryProvider)
@@ -151,9 +154,9 @@ class FolderScreen extends ConsumerWidget {
       context: context,
       builder:
           (ctx) => AlertDialog(
-            title: const Text('Delete page?'),
+            title: const Text('Move document to Trash?'),
             content: Text(
-              '"${page.displayTitle}" will be removed. This can\'t be undone.',
+              '"${page.displayTitle}" will move to Trash and can be restored.',
             ),
             actions: [
               TextButton(
@@ -163,7 +166,7 @@ class FolderScreen extends ConsumerWidget {
               TextButton(
                 onPressed: () => Navigator.pop(ctx, true),
                 child: const Text(
-                  'Delete',
+                  'Move to Trash',
                   style: TextStyle(color: AppColors.error),
                 ),
               ),
@@ -176,6 +179,13 @@ class FolderScreen extends ConsumerWidget {
   }
 
   Future<void> _editFolder(BuildContext context, WidgetRef ref) async {
+    final editing =
+        ref
+            .read(foldersProvider)
+            .valueOrNull
+            ?.where((f) => f.id == folder.id)
+            .firstOrNull ??
+        folder;
     final result = await showModalBottomSheet<FolderFormResult>(
       context: context,
       isScrollControlled: true,
@@ -184,14 +194,14 @@ class FolderScreen extends ConsumerWidget {
           top: Radius.circular(AppRadii.sheet),
         ),
       ),
-      builder: (_) => CreateEditFolderSheet(existing: folder),
+      builder: (_) => CreateEditFolderSheet(existing: editing),
     );
     if (result == null) return;
 
     await ref
         .read(folderRepositoryProvider)
         .editFolder(
-          folder,
+          editing,
           folderName: result.name,
           icon: result.icon,
           color: result.color,
@@ -203,10 +213,10 @@ class FolderScreen extends ConsumerWidget {
       context: context,
       builder:
           (ctx) => AlertDialog(
-            title: const Text('Delete folder?'),
+            title: const Text('Move folder to Trash?'),
             content: Text(
-              '"${folder.folderName}" and everything inside it will be removed. '
-              "This can't be undone.",
+              '"${folder.folderName}" and everything inside it will move to Trash. '
+              "You can restore them from Trash Bin.",
             ),
             actions: [
               TextButton(
@@ -216,7 +226,7 @@ class FolderScreen extends ConsumerWidget {
               TextButton(
                 onPressed: () => Navigator.pop(ctx, true),
                 child: const Text(
-                  'Delete',
+                  'Move to Trash',
                   style: TextStyle(color: AppColors.error),
                 ),
               ),
@@ -225,172 +235,89 @@ class FolderScreen extends ConsumerWidget {
     );
     if (confirmed == true) {
       await ref.read(folderRepositoryProvider).deleteFolder(folder);
-      if (context.mounted) context.pop();
+      ref.invalidate(homePagesProvider);
+      ref.invalidate(libraryPagesProvider);
+      if (context.mounted) context.go('/home');
     }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
-    final color = folder.displayColor;
-
-    if (user == null) return const SizedBox.shrink();
-    final userId = user.id;
-
-    final pagesAsync = ref.watch(pagesForFolderProvider(folder.id));
-
-    // Same pattern as Home: surface page sync failures as SnackBars.
-    ref.listen<AsyncValue<String>>(textDocSyncErrorProvider, (previous, next) {
-      final message = next.valueOrNull;
-      if (message == null) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), backgroundColor: AppColors.error),
-      );
-    });
-
+    if (user == null || user.id != folder.userId) {
+      return const SizedBox.shrink();
+    }
+    final pages = ref.watch(pagesForFolderProvider(folder.id));
+    final profile = ref.watch(profileProvider).valueOrNull;
+    final avatar = ref.watch(libraryAvatarProvider).valueOrNull;
+    final currentFolder =
+        ref
+            .watch(foldersProvider)
+            .valueOrNull
+            ?.where((f) => f.id == folder.id)
+            .firstOrNull ??
+        folder;
     return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 68,
-        title: Row(
-          children: [
-            JMIconBadge(
-              icon: folder.displayIcon,
-              color: color,
-              size: 38,
-              iconSize: 20,
-            ),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Text(
-                folder.folderName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          PopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'edit') _editFolder(context, ref);
-              if (value == 'delete') _confirmDeleteFolder(context, ref);
-            },
-            itemBuilder:
-                (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit Folder')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete Folder')),
-                ],
-          ),
-        ],
+      bottomNavigationBar: LibraryNavigationBar(
+        selectedIndex: 0,
+        onDestinationSelected:
+            (index) => context.go(['/home', '/favourites', '/settings'][index]),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showCreatePageMenu(context, ref, userId),
-        icon: const Icon(Icons.add),
-        label: const Text('New Page'),
-      ),
-      body: pagesAsync.when(
-        data: (pages) {
-          if (pages.isEmpty) {
-            return _EmptyFolder(
-              color: color,
-              icon: folder.displayIcon,
-              onCreate: () => _showCreatePageMenu(context, ref, userId),
-            );
+      body: LibraryBrowser(
+        key: ValueKey('folder_${user.id}_${folder.id}'),
+        userId: user.id,
+        folderName: currentFolder.folderName,
+        onBack: () {
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go('/home');
           }
-          return RefreshIndicator(
-            onRefresh:
-                () => ref.read(textDocRepositoryProvider).syncAll(userId),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-              children: [
-                JMSectionLabel(
-                  title: 'Pages',
-                  trailing:
-                      '${pages.length} ${pages.length == 1 ? 'page' : 'pages'}',
-                ),
-                ...pages.map(
-                  (page) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: PageCard(
-                      page: page,
-                      onTap: () => _openPage(context, page),
-                      onRename: () => _renamePage(context, ref, page),
-                      onDelete: () => _confirmDeletePage(context, ref, page),
-                      onFavourite: () async {
-                        try {
-                          await ref
-                              .read(textDocRepositoryProvider)
-                              .editPage(page, isBookmarked: !page.isBookmarked);
-                        } catch (_) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Could not save favourite. Please try again.',
-                                ),
-                              ),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                  ),
+        },
+        folderActions: PopupMenuButton<String>(
+          tooltip: 'Folder actions',
+          onSelected: (value) {
+            if (value == 'edit') {
+              _editFolder(context, ref);
+            } else {
+              _confirmDeleteFolder(context, ref);
+            }
+          },
+          itemBuilder:
+              (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('Edit Folder')),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Move Folder to Trash'),
                 ),
               ],
-            ),
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Could not load pages: $e')),
-      ),
-    );
-  }
-}
-
-class _EmptyFolder extends StatelessWidget {
-  final Color color;
-  final IconData icon;
-  final VoidCallback onCreate;
-
-  const _EmptyFolder({
-    required this.color,
-    required this.icon,
-    required this.onCreate,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: JMSurfaceCard(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              JMIconBadge(icon: icon, color: color, size: 64, iconSize: 30),
-              const SizedBox(height: 20),
-              Text(
-                'This folder is empty',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Add a quicknote, notebook, or text doc to get started.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: AppColors.secondaryTextOf(context),
-                ),
-              ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: onCreate,
-                icon: const Icon(Icons.add),
-                label: const Text('New Page'),
-              ),
-            ],
-          ),
         ),
+        items: [
+          for (final page in pages.valueOrNull ?? <NotePage>[])
+            LibraryItem.page(page),
+        ],
+        loading: pages.isLoading,
+        error: pages.hasError ? 'Could not load folder' : null,
+        profileName: profile?.fullName ?? '',
+        avatarUrl: avatar,
+        online: ref.watch(isOnlineProvider).valueOrNull ?? true,
+        notification: ref.watch(textDocSyncErrorProvider).valueOrNull,
+        onOpen: (item) => _openPage(context, item.page!),
+        onRename: (item) => _renamePage(context, ref, item.page!),
+        onDelete: (item) => _confirmDeletePage(context, ref, item.page!),
+        onFavourite: (item, value) async {
+          await ref
+              .read(textDocRepositoryProvider)
+              .editPage(item.page!, isFavourite: value);
+        },
+        onCreate: () => _showCreatePageMenu(context, ref, user.id),
+        onRefresh: () async {
+          await ref.read(textDocRepositoryProvider).syncAll(user.id);
+          await ref.read(notebookRepositoryProvider).syncAll(user.id);
+          ref.invalidate(pagesForFolderProvider(folder.id));
+        },
+        onCloud: () => showCloudBackupStatus(context),
+        onProfile: () => showLibraryProfile(context, user.id),
       ),
     );
   }

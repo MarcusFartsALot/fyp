@@ -46,6 +46,8 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           authServiceProvider.overrideWith((_) => AuthService(auth)),
+          backupControllerProvider.overrideWith((_) => null),
+          libraryAvatarProvider.overrideWith((_) async => null),
           profileProvider.overrideWith((_) async => null),
           googleAccountStatusProvider.overrideWith((_) async => null),
           homePagesProvider.overrideWith((_) => Stream.value([])),

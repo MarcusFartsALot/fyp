@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -33,6 +34,7 @@ class _CreationRepo implements NotebookRepository {
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final inFolder in [false, true]) {
     testWidgets(
       'QuickNote creates immediately from ${inFolder ? "Folder" : "Home"}',
@@ -78,6 +80,8 @@ void main() {
                   createdAt: '2026-01-01T00:00:00Z',
                 ),
               ),
+              profileProvider.overrideWith((_) async => null),
+              libraryAvatarProvider.overrideWith((_) async => null),
               notebookRepositoryProvider.overrideWithValue(repo),
               foldersProvider.overrideWith((_) => Stream.value([])),
               homePagesProvider.overrideWith((_) => Stream.value([])),
@@ -94,7 +98,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byType(FloatingActionButton));
+        await tester.tap(find.text('New'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Quicknote'));
         await tester.pumpAndSettle();

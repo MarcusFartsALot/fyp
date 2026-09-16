@@ -11,7 +11,7 @@ void main() {
     folderName: 'Research',
     createdAt: now.subtract(const Duration(days: 3)),
     updatedAt: now,
-    isBookmarked: true,
+    isFavourite: true,
   );
   final inside = NotePage(
     id: 'inside',
@@ -21,7 +21,7 @@ void main() {
     pageTitle: 'Alpha',
     createdAt: now,
     updatedAt: now.subtract(const Duration(days: 1)),
-    isBookmarked: true,
+    isFavourite: true,
   );
   final root = NotePage(
     id: 'root',
@@ -37,7 +37,7 @@ void main() {
     pageType: PageType.textdoc,
     createdAt: now,
     updatedAt: now,
-    isBookmarked: true,
+    isFavourite: true,
   );
   final items = [
     LibraryItem.folder(folder),
@@ -106,18 +106,18 @@ void main() {
     );
   });
   test('folder stars survive local and remote serialization', () {
-    expect(Folder.fromLocalMap(folder.toLocalMap()).isBookmarked, isTrue);
+    expect(Folder.fromLocalMap(folder.toLocalMap()).isFavourite, isTrue);
     expect(
-      Folder.fromSupabaseMap(folder.toSupabaseInsertMap()).isBookmarked,
+      Folder.fromSupabaseMap(folder.toSupabaseInsertMap()).isFavourite,
       isTrue,
     );
-    final unstarred = folder.copyWith(isBookmarked: false);
-    expect(unstarred.toLocalMap()['is_bookmarked'], 0);
-    expect(unstarred.toSupabaseUpdateMap()['is_bookmarked'], false);
+    final unstarred = folder.copyWith(isFavourite: false);
+    expect(unstarred.toLocalMap()['is_favourite'], 0);
+    expect(unstarred.toSupabaseUpdateMap()['is_favourite'], false);
     expect(
       Folder.fromSupabaseMap(
-        {...folder.toSupabaseInsertMap()}..remove('is_bookmarked'),
-      ).isBookmarked,
+        {...folder.toSupabaseInsertMap()}..remove('is_favourite'),
+      ).isFavourite,
       false,
     );
   });

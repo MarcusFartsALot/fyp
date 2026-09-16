@@ -244,7 +244,7 @@ final pagesForFolderProvider = StreamProvider.family<List<NotePage>, String>((
   );
 });
 
-/// All owned documents, including pages inside folders, for Favourites.
+/// Avatar from the current account's Google identity, with metadata fallback.
 final libraryAvatarProvider = FutureProvider<String?>((ref) async {
   final user = ref.watch(currentUserProvider);
   final google =
@@ -260,6 +260,7 @@ final libraryAvatarProvider = FutureProvider<String?>((ref) async {
   return uri != null && uri.scheme == 'https' ? uri.toString() : null;
 });
 
+/// All owned documents, including pages inside folders, for Favourites.
 final libraryPagesProvider = StreamProvider<List<NotePage>>((ref) {
   final user = ref.watch(currentUserProvider);
   if (user == null) return Stream.value(const []);

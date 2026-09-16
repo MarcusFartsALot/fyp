@@ -64,7 +64,7 @@ class _CreateEditFolderSheetState extends State<CreateEditFolderSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
@@ -100,9 +100,11 @@ class _CreateEditFolderSheetState extends State<CreateEditFolderSheet> {
               hint: 'e.g. Biology 101',
               prefixIcon: Icons.folder_outlined,
               textCapitalization: TextCapitalization.words,
-              validator: (v) => (v == null || v.trim().isEmpty)
-                  ? 'Folder name is required'
-                  : null,
+              validator:
+                  (v) =>
+                      (v == null || v.trim().isEmpty)
+                          ? 'Folder name is required'
+                          : null,
             ),
             const SizedBox(height: 20),
             Text('Color', style: Theme.of(context).textTheme.labelLarge),
@@ -110,29 +112,39 @@ class _CreateEditFolderSheetState extends State<CreateEditFolderSheet> {
             Wrap(
               spacing: 12,
               runSpacing: 12,
-              children: kFolderColors.map((hex) {
-                final selected = hex == _selectedColor;
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedColor = hex),
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: hexToColor(hex),
-                      shape: BoxShape.circle,
-                      border: selected
-                          ? Border.all(
-                              color: Theme.of(context).colorScheme.onSurface,
-                              width: 2.5,
-                            )
-                          : Border.all(color: AppColors.borderOf(context)),
-                    ),
-                    child: selected
-                        ? const Icon(Icons.check, color: Colors.white, size: 18)
-                        : null,
-                  ),
-                );
-              }).toList(),
+              children:
+                  kFolderColors.map((hex) {
+                    final selected = hex == _selectedColor;
+                    return GestureDetector(
+                      onTap: () => setState(() => _selectedColor = hex),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: hexToColor(hex),
+                          shape: BoxShape.circle,
+                          border:
+                              selected
+                                  ? Border.all(
+                                    color:
+                                        Theme.of(context).colorScheme.onSurface,
+                                    width: 2.5,
+                                  )
+                                  : Border.all(
+                                    color: AppColors.borderOf(context),
+                                  ),
+                        ),
+                        child:
+                            selected
+                                ? const Icon(
+                                  Icons.check,
+                                  color: Colors.white,
+                                  size: 18,
+                                )
+                                : null,
+                      ),
+                    );
+                  }).toList(),
             ),
             const SizedBox(height: 20),
             Text('Icon', style: Theme.of(context).textTheme.labelLarge),
@@ -140,30 +152,36 @@ class _CreateEditFolderSheetState extends State<CreateEditFolderSheet> {
             Wrap(
               spacing: 12,
               runSpacing: 12,
-              children: kFolderIcons.entries.map((entry) {
-                final selected = entry.key == _selectedIcon;
-                final activeColor = hexToColor(_selectedColor);
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedIcon = entry.key),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? activeColor.withValues(alpha: 0.14)
-                          : AppColors.subtleSurfaceOf(context),
-                      borderRadius: BorderRadius.circular(AppRadii.control),
-                      border: selected
-                          ? Border.all(color: activeColor, width: 2)
-                          : Border.all(color: AppColors.borderOf(context)),
-                    ),
-                    child: Icon(
-                      entry.value,
-                      color: selected ? activeColor : AppColors.textSecondary,
-                    ),
-                  ),
-                );
-              }).toList(),
+              children:
+                  kFolderIcons.entries.map((entry) {
+                    final selected = entry.key == _selectedIcon;
+                    final activeColor = hexToColor(_selectedColor);
+                    return GestureDetector(
+                      onTap: () => setState(() => _selectedIcon = entry.key),
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color:
+                              selected
+                                  ? activeColor.withValues(alpha: 0.14)
+                                  : AppColors.subtleSurfaceOf(context),
+                          borderRadius: BorderRadius.circular(AppRadii.control),
+                          border:
+                              selected
+                                  ? Border.all(color: activeColor, width: 2)
+                                  : Border.all(
+                                    color: AppColors.borderOf(context),
+                                  ),
+                        ),
+                        child: Icon(
+                          entry.value,
+                          color:
+                              selected ? activeColor : AppColors.textSecondary,
+                        ),
+                      ),
+                    );
+                  }).toList(),
             ),
             const SizedBox(height: 28),
             JMButton(

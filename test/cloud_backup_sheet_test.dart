@@ -85,7 +85,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Backup Data'), findsOneWidget);
       expect(find.text('Backup Now'), findsOneWidget);
+      await tester.ensureVisible(find.text('Backup Now'));
       await tester.tap(find.text('Backup Now'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Upload'));
       await tester.pumpAndSettle();
       expect(find.textContaining('offline'), findsOneWidget);
       await tester.tap(find.byTooltip('Back'));

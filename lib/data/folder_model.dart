@@ -23,6 +23,7 @@ extension FolderSyncStatusX on FolderSyncStatus {
 /// rendering.
 const Map<String, IconData> kFolderIcons = {
   'folder': Icons.folder_rounded,
+  'apple': Icons.apple_outlined,
   'work': Icons.work_rounded,
   'school': Icons.school_rounded,
   'star': Icons.star_rounded,
@@ -39,6 +40,7 @@ const List<String> kFolderColors = [
   '#00BCD4', // Cyan
   '#00C853', // Green
   '#FFAB00', // Amber
+  '#B5432E', // Red
   '#FF5722', // Orange
   '#E91E63', // Pink
   '#607D8B', // Blue Grey
@@ -59,7 +61,7 @@ class Folder {
   final DateTime createdAt;
   final DateTime updatedAt;
   final FolderSyncStatus syncStatus;
-  final bool isBookmarked;
+  final bool isFavourite;
 
   const Folder({
     required this.id,
@@ -71,7 +73,7 @@ class Folder {
     required this.createdAt,
     required this.updatedAt,
     this.syncStatus = FolderSyncStatus.synced,
-    this.isBookmarked = false,
+    this.isFavourite = false,
   });
 
   bool get isPendingSync => syncStatus != FolderSyncStatus.synced;
@@ -96,7 +98,7 @@ class Folder {
       createdAt: DateTime.parse(map['created_at'] as String).toUtc(),
       updatedAt: DateTime.parse(map['updated_at'] as String).toUtc(),
       syncStatus: FolderSyncStatus.synced,
-      isBookmarked: map['is_bookmarked'] as bool? ?? false,
+      isFavourite: map['is_favourite'] as bool? ?? false,
     );
   }
 
@@ -104,6 +106,7 @@ class Folder {
   /// explicitly (rather than left to server defaults) so the remote row
   /// ends up identical to the local row that created it.
   Map<String, dynamic> toSupabaseInsertMap() => {
+    'deleted_at': deletedAt?.toIso8601String(),
     'id': id,
     'user_id': userId,
     'folder_name': folderName,
@@ -111,11 +114,12 @@ class Folder {
     'color': color,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
-    'is_bookmarked': isBookmarked,
+    'is_favourite': isFavourite,
   };
 
   Map<String, dynamic> toSupabaseUpdateMap() => {
-    'is_bookmarked': isBookmarked,
+    'deleted_at': deletedAt?.toIso8601String(),
+    'is_favourite': isFavourite,
     'folder_name': folderName,
     'icon': icon,
     'color': color,
@@ -138,12 +142,12 @@ class Folder {
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
       syncStatus: FolderSyncStatusX.fromString(map['sync_status'] as String?),
-      isBookmarked: (map['is_bookmarked'] as int? ?? 0) == 1,
+      isFavourite: (map['is_favourite'] as int? ?? 0) == 1,
     );
   }
 
   Map<String, dynamic> toLocalMap() => {
-    'is_bookmarked': isBookmarked ? 1 : 0,
+    'is_favourite': isFavourite ? 1 : 0,
     'id': id,
     'user_id': userId,
     'folder_name': folderName,
@@ -160,9 +164,10 @@ class Folder {
     String? icon,
     String? color,
     DateTime? deletedAt,
+    bool restoreFromTrash = false,
     DateTime? updatedAt,
     FolderSyncStatus? syncStatus,
-    bool? isBookmarked,
+    bool? isFavourite,
   }) {
     return Folder(
       id: id,
@@ -170,11 +175,11 @@ class Folder {
       folderName: folderName ?? this.folderName,
       icon: icon ?? this.icon,
       color: color ?? this.color,
-      deletedAt: deletedAt ?? this.deletedAt,
+      deletedAt: restoreFromTrash ? null : deletedAt ?? this.deletedAt,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       syncStatus: syncStatus ?? this.syncStatus,
-      isBookmarked: isBookmarked ?? this.isBookmarked,
+      isFavourite: isFavourite ?? this.isFavourite,
     );
   }
 }

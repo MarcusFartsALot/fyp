@@ -13,6 +13,7 @@ import '../local/local_database.dart';
 import '../services/connectivity_service.dart';
 import '../services/manual_sync_selection.dart';
 import '../services/sync_preference_service.dart';
+import '../services/library_file_cleanup.dart';
 
 /// Offline-first repository for page metadata and its text-based subtypes.
 ///
@@ -22,9 +23,11 @@ import '../services/sync_preference_service.dart';
 class TextDocRepository {
   static final TextDocRepository _instance = TextDocRepository._();
   factory TextDocRepository() => _instance;
-  TextDocRepository._();
+  TextDocRepository._() : _local = LocalDatabase.instance;
+  @visibleForTesting
+  TextDocRepository.forTesting({required LocalDatabase local}) : _local = local;
 
-  final LocalDatabase _local = LocalDatabase.instance;
+  final LocalDatabase _local;
   final Uuid _uuid = const Uuid();
   SupabaseClient get _remote => Supabase.instance.client;
 
@@ -35,6 +38,18 @@ class TextDocRepository {
 
   final Map<String, Future<void>> _contentPushQueues = {};
   Future<void>? _syncInFlight;
+  final Map<String, Future<void>> _metadataWrites = {};
+  Future<void> _writeMetadata(String id, Future<void> Function() action) {
+    final previous = _metadataWrites[id] ?? Future<void>.value();
+    final next = previous.then((_) => action(), onError: (_) => action());
+    _metadataWrites[id] = next;
+    void done() {
+      if (identical(_metadataWrites[id], next)) _metadataWrites.remove(id);
+    }
+
+    next.then((_) => done(), onError: (_) => done());
+    return next;
+  }
 
   Stream<List<NotePage>> watchPages() => _controller.stream;
   Stream<String> get syncErrors => _errorController.stream;
@@ -87,16 +102,17 @@ class TextDocRepository {
     NotePage page, {
     String? pageTitle,
     String? color,
-    bool? isBookmarked,
+    bool? isFavourite,
   }) async {
     final updated = page.copyWith(
       pageTitle: pageTitle,
       color: color,
-      isBookmarked: isBookmarked,
+      isFavourite: isFavourite,
       updatedAt: DateTime.now().toUtc(),
-      syncStatus: page.syncStatus == SyncStatus.pendingCreate
-          ? SyncStatus.pendingCreate
-          : SyncStatus.pendingUpdate,
+      syncStatus:
+          page.syncStatus == SyncStatus.pendingCreate
+              ? SyncStatus.pendingCreate
+              : SyncStatus.pendingUpdate,
     );
     await _local.upsertPage(updated);
     await _emit(page.userId);
@@ -134,7 +150,7 @@ class TextDocRepository {
     final current = await getOrCreateTextDocument(pageId);
     final unchanged =
         jsonEncode(current.contentDelta) == jsonEncode(contentDelta) &&
-            current.plainText == plainText;
+        current.plainText == plainText;
     if (unchanged) {
       if (current.syncStatus != SyncStatus.synced) {
         final page = await _local.getPageById(pageId);
@@ -148,9 +164,10 @@ class TextDocRepository {
       plainText: plainText,
       revision: current.revision + 1,
       updatedAt: DateTime.now().toUtc(),
-      syncStatus: current.syncStatus == SyncStatus.pendingCreate
-          ? SyncStatus.pendingCreate
-          : SyncStatus.pendingUpdate,
+      syncStatus:
+          current.syncStatus == SyncStatus.pendingCreate
+              ? SyncStatus.pendingCreate
+              : SyncStatus.pendingUpdate,
     );
     await _local.upsertTextDocument(updated);
     final page = await _local.getPageById(pageId);
@@ -168,7 +185,8 @@ class TextDocRepository {
     final current = await getOrCreateQuickNote(pageId);
     final nextBackground = backgroundColor ?? current.backgroundColor;
     final nextPinned = isPinned ?? current.isPinned;
-    final unchanged = current.contentText == contentText &&
+    final unchanged =
+        current.contentText == contentText &&
         current.backgroundColor == nextBackground &&
         current.isPinned == nextPinned;
     if (unchanged) {
@@ -185,9 +203,10 @@ class TextDocRepository {
       isPinned: nextPinned,
       revision: current.revision + 1,
       updatedAt: DateTime.now().toUtc(),
-      syncStatus: current.syncStatus == SyncStatus.pendingCreate
-          ? SyncStatus.pendingCreate
-          : SyncStatus.pendingUpdate,
+      syncStatus:
+          current.syncStatus == SyncStatus.pendingCreate
+              ? SyncStatus.pendingCreate
+              : SyncStatus.pendingUpdate,
     );
     await _local.upsertQuickNote(updated);
     final page = await _local.getPageById(pageId);
@@ -195,23 +214,54 @@ class TextDocRepository {
   }
 
   Future<void> deletePage(NotePage page) async {
-    if (page.syncStatus == SyncStatus.pendingCreate) {
-      await _local.deletePageContentRows(page.id);
-      await _local.deletePageRow(page.id);
-      await _emit(page.userId);
-      return;
-    }
-
     final now = DateTime.now().toUtc();
     final deleted = page.copyWith(
       deletedAt: now,
       updatedAt: now,
-      syncStatus: SyncStatus.pendingDelete,
+      syncStatus:
+          page.syncStatus == SyncStatus.pendingCreate
+              ? SyncStatus.pendingCreate
+              : SyncStatus.pendingUpdate,
     );
     await _local.upsertPage(deleted);
     await _emit(page.userId);
     unawaited(_pushPage(deleted));
   }
+
+  Future<void> restorePage(NotePage page) async {
+    final restored = page.copyWith(
+      restoreFromTrash: true,
+      updatedAt: DateTime.now().toUtc(),
+      syncStatus:
+          page.syncStatus == SyncStatus.pendingCreate
+              ? SyncStatus.pendingCreate
+              : SyncStatus.pendingUpdate,
+    );
+    await _local.upsertPage(restored);
+    await _emit(page.userId);
+    unawaited(_pushPage(restored));
+  }
+
+  Future<void> permanentlyDeletePage(NotePage page) =>
+      _writeMetadata(page.id, () async {
+        final current = await _local.getPageById(page.id);
+        if (current == null) return;
+        if (current.userId != page.userId || current.deletedAt == null) {
+          throw StateError('Move this document to Trash first.');
+        }
+        if (!await ConnectivityService.instance.checkNow()) {
+          throw StateError('Connect to the internet to delete permanently.');
+        }
+        await deleteDocumentUploads(_remote, current.userId, current.id);
+        await _remote
+            .from('pages')
+            .delete()
+            .eq('id', current.id)
+            .eq('user_id', current.userId);
+        await _local.deletePageContentRows(current.id);
+        await _local.deletePageRow(current.id);
+        await _emit(current.userId);
+      });
 
   Future<void> syncAll(
     String userId, {
@@ -221,11 +271,7 @@ class TextDocRepository {
     final inFlight = _syncInFlight;
     if (inFlight != null) return inFlight;
 
-    final sync = _syncAllInternal(
-      userId,
-      manual: manual,
-      selection: selection,
-    );
+    final sync = _syncAllInternal(userId, manual: manual, selection: selection);
     _syncInFlight = sync;
     sync.then(
       (_) {
@@ -246,31 +292,21 @@ class TextDocRepository {
     if (!SyncPreferenceService.instance.canSync(manual: manual)) return;
     if (!await ConnectivityService.instance.checkNow()) return;
 
-    for (final page in (await _local.getPendingPages(userId)).where(
-      (page) => selection == null || selection.includesPage(page),
-    )) {
+    for (final page in (await _local.getPendingPages(
+      userId,
+    )).where((page) => selection == null || selection.includesPage(page))) {
       await _pushPage(page, silent: true, manual: manual);
     }
     for (final document in await _local.getPendingTextDocuments(userId)) {
       final page = await _local.getPageById(document.pageId);
-      if (page != null &&
-          (selection == null || selection.includesPage(page))) {
-        await _queueLatestContentPush(
-          page,
-          silent: true,
-          manual: manual,
-        );
+      if (page != null && (selection == null || selection.includesPage(page))) {
+        await _queueLatestContentPush(page, silent: true, manual: manual);
       }
     }
     for (final quickNote in await _local.getPendingQuickNotes(userId)) {
       final page = await _local.getPageById(quickNote.pageId);
-      if (page != null &&
-          (selection == null || selection.includesPage(page))) {
-        await _queueLatestContentPush(
-          page,
-          silent: true,
-          manual: manual,
-        );
+      if (page != null && (selection == null || selection.includesPage(page))) {
+        await _queueLatestContentPush(page, silent: true, manual: manual);
       }
     }
 
@@ -283,6 +319,17 @@ class TextDocRepository {
   }
 
   Future<void> _pushPage(
+    NotePage page, {
+    bool silent = false,
+    bool manual = false,
+  }) => _writeMetadata(page.id, () async {
+    final current = await _local.getPageById(page.id);
+    if (current != null && current.userId == page.userId) {
+      await _pushPageNow(current, silent: silent, manual: manual);
+    }
+  });
+
+  Future<void> _pushPageNow(
     NotePage page, {
     bool silent = false,
     bool manual = false,
@@ -307,33 +354,29 @@ class TextDocRepository {
               .eq('id', page.id);
           break;
         case SyncStatus.pendingDelete:
-          await _remote.from('pages').update({
-            'deleted_at': page.deletedAt!.toIso8601String(),
-            'updated_at': page.updatedAt.toIso8601String(),
-          }).eq('id', page.id);
+          await _remote
+              .from('pages')
+              .update({
+                'deleted_at': page.deletedAt!.toIso8601String(),
+                'updated_at': page.updatedAt.toIso8601String(),
+              })
+              .eq('id', page.id);
           break;
         case SyncStatus.synced:
           return;
       }
 
       NotePage? syncedPage;
-      if (page.syncStatus == SyncStatus.pendingDelete) {
-        await _local.deletePageContentRows(page.id);
-        await _local.deletePageRow(page.id);
-      } else {
-        final latest = await _local.getPageById(page.id);
-        if (latest != null && !latest.updatedAt.isAfter(page.updatedAt)) {
-          syncedPage = page.copyWith(syncStatus: SyncStatus.synced);
-          await _local.upsertPage(syncedPage);
-        }
+      final latest = await _local.getPageById(page.id);
+      if (latest != null && !latest.updatedAt.isAfter(page.updatedAt)) {
+        syncedPage = page.copyWith(syncStatus: SyncStatus.synced);
+        await _local.upsertPage(syncedPage);
       }
       if (!silent) await _emit(page.userId);
       if (syncedPage != null) {
-        unawaited(_queueLatestContentPush(
-          syncedPage,
-          silent: silent,
-          manual: manual,
-        ));
+        unawaited(
+          _queueLatestContentPush(syncedPage, silent: silent, manual: manual),
+        );
       }
     } on PostgrestException catch (error) {
       _reportError(
@@ -352,30 +395,26 @@ class TextDocRepository {
   }) {
     final previous = _contentPushQueues[page.id] ?? Future<void>.value();
     final queued = previous.then<void>(
-      (_) => _pushLatestContent(
-        page.id,
-        silent: silent,
-        manual: manual,
-      ),
-      onError: (_, __) => _pushLatestContent(
-        page.id,
-        silent: silent,
-        manual: manual,
-      ),
+      (_) => _pushLatestContent(page.id, silent: silent, manual: manual),
+      onError:
+          (_, __) =>
+              _pushLatestContent(page.id, silent: silent, manual: manual),
     );
     _contentPushQueues[page.id] = queued;
-    unawaited(queued.then<void>(
-      (_) {
-        if (identical(_contentPushQueues[page.id], queued)) {
-          _contentPushQueues.remove(page.id);
-        }
-      },
-      onError: (_, __) {
-        if (identical(_contentPushQueues[page.id], queued)) {
-          _contentPushQueues.remove(page.id);
-        }
-      },
-    ));
+    unawaited(
+      queued.then<void>(
+        (_) {
+          if (identical(_contentPushQueues[page.id], queued)) {
+            _contentPushQueues.remove(page.id);
+          }
+        },
+        onError: (_, __) {
+          if (identical(_contentPushQueues[page.id], queued)) {
+            _contentPushQueues.remove(page.id);
+          }
+        },
+      ),
+    );
     return queued;
   }
 
@@ -408,10 +447,9 @@ class TextDocRepository {
 
   Future<void> _pushTextDocument(TextDocument document) async {
     try {
-      await _remote.from('text_documents').upsert(
-            document.toSupabaseUpsertMap(),
-            onConflict: 'page_id',
-          );
+      await _remote
+          .from('text_documents')
+          .upsert(document.toSupabaseUpsertMap(), onConflict: 'page_id');
       final latest = await _local.getTextDocument(document.pageId);
       if (latest != null &&
           latest.revision == document.revision &&
@@ -432,10 +470,9 @@ class TextDocRepository {
 
   Future<void> _pushQuickNote(QuickNote quickNote) async {
     try {
-      await _remote.from('quicknotes').upsert(
-            quickNote.toSupabaseUpsertMap(),
-            onConflict: 'page_id',
-          );
+      await _remote
+          .from('quicknotes')
+          .upsert(quickNote.toSupabaseUpsertMap(), onConflict: 'page_id');
       final latest = await _local.getQuickNote(quickNote.pageId);
       if (latest != null &&
           latest.revision == quickNote.revision &&
@@ -467,27 +504,26 @@ class TextDocRepository {
       remotePages.add(remote);
       final local = await _local.getPageById(remote.id);
       if (local == null) {
-        if (remote.deletedAt == null) await _local.upsertPage(remote);
+        await _local.upsertPage(remote);
         continue;
       }
       if (local.syncStatus != SyncStatus.synced) continue;
-      if (remote.deletedAt != null) {
-        await _local.deletePageContentRows(remote.id);
-        await _local.deletePageRow(remote.id);
-      } else if (remote.updatedAt.isAfter(local.updatedAt)) {
+      if (remote.updatedAt.isAfter(local.updatedAt)) {
         await _local.upsertPage(remote);
       }
     }
 
     final activePages = remotePages.where((page) => page.deletedAt == null);
-    final textDocIds = activePages
-        .where((page) => page.pageType == PageType.textdoc)
-        .map((page) => page.id)
-        .toList();
-    final quickNoteIds = activePages
-        .where((page) => page.pageType == PageType.quicknote)
-        .map((page) => page.id)
-        .toList();
+    final textDocIds =
+        activePages
+            .where((page) => page.pageType == PageType.textdoc)
+            .map((page) => page.id)
+            .toList();
+    final quickNoteIds =
+        activePages
+            .where((page) => page.pageType == PageType.quicknote)
+            .map((page) => page.id)
+            .toList();
 
     if (textDocIds.isNotEmpty) {
       final documentRows = await _remote

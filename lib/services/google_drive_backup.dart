@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:dio/dio.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -17,7 +18,14 @@ class DriveAuthorization {
   final String email;
 }
 
+class DriveDestination {
+  const DriveDestination(this.id, this.name, this.email);
+  final String id, name, email;
+}
+
 abstract interface class BackupDrive {
+  Future<DriveDestination?> pickFolder(String userId);
+  Future<void> openDrive({String? id, String? email, bool folder = true});
   Future<DriveAuthorization> authorize(
     String userId, {
     required bool interactive,
@@ -27,6 +35,12 @@ abstract interface class BackupDrive {
     DriveAuthorization authorization,
     File archive, {
     required bool automatic,
+    String? folderId,
+    String? documentId,
+    String? fileName,
+    String mimeType = 'application/zip',
+    String? libraryFolderId,
+    String? libraryFolderName,
     required CancelToken cancelToken,
     required void Function(double) progress,
   });
@@ -48,8 +62,11 @@ class GoogleDriveBackup implements BackupDrive {
                receiveTimeout: const Duration(minutes: 5),
              ),
            );
+  static String _queryValue(String value) =>
+      value.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
   final SupabaseClient client;
   final Dio dio;
+  static const channel = MethodChannel('jm_notes/google_drive');
   static const scopes = ['https://www.googleapis.com/auth/drive.file'];
   final GoogleSignInPlatform? _googlePlatform;
   final Future<void> Function() _initializeGoogle;
@@ -158,46 +175,177 @@ class GoogleDriveBackup implements BackupDrive {
   }
 
   @override
+  Future<void> openDrive({String? id, String? email, bool folder = true}) =>
+      channel.invokeMethod<void>('openDrive', {
+        'id': id,
+        'email': email,
+        'folder': folder,
+      });
+
+  @override
+  Future<DriveDestination?> pickFolder(String userId) async {
+    _checkOwner(userId);
+    final account = _linkedIdentity((await client.auth.getUser()).user, userId);
+    _checkOwner(userId);
+    final result = await channel.invokeMapMethod<String, dynamic>(
+      'pickFolder',
+      {'email': account.email},
+    );
+    _checkOwner(userId);
+    if (result == null) return null;
+    final id = result['ids'] as String?;
+    final token = result['token'] as String?;
+    if (id == null ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id) ||
+        token == null ||
+        token.isEmpty) {
+      throw const BackupException('Choose one Google Drive folder.');
+    }
+    final headers = {'Authorization': 'Bearer $token'};
+    final about = await dio.get<Map<String, dynamic>>(
+      'https://www.googleapis.com/drive/v3/about',
+      queryParameters: {'fields': 'user(emailAddress)'},
+      options: Options(headers: headers),
+    );
+    if ((about.data?['user']?['emailAddress'] as String?)?.toLowerCase() !=
+        account.email.toLowerCase()) {
+      throw const BackupException(
+        'Choose a folder in the Google account linked to this app.',
+      );
+    }
+    final latest = _linkedIdentity((await client.auth.getUser()).user, userId);
+    _checkOwner(userId);
+    if (latest != account) {
+      throw const BackupException('The linked account changed. Please retry.');
+    }
+    final folder = await _validateFolder(id, headers, CancelToken());
+    _checkOwner(userId);
+    return DriveDestination(id, folder['name'] as String, account.email);
+  }
+
+  Future<Map<String, dynamic>> _validateFolder(
+    String id,
+    Map<String, String> headers,
+    CancelToken cancel,
+  ) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) {
+      throw const BackupException('Choose a valid Google Drive folder.');
+    }
+    final response = await dio.get<Map<String, dynamic>>(
+      'https://www.googleapis.com/drive/v3/files/$id',
+      queryParameters: {
+        'fields': 'id,name,mimeType,trashed,capabilities(canAddChildren)',
+        'supportsAllDrives': true,
+      },
+      options: Options(headers: headers),
+      cancelToken: cancel,
+    );
+    final folder = response.data!;
+    if (folder['mimeType'] != 'application/vnd.google-apps.folder' ||
+        folder['trashed'] == true ||
+        folder['capabilities']?['canAddChildren'] != true) {
+      throw const BackupException(
+        'Choose a folder where you can upload files.',
+      );
+    }
+    return folder;
+  }
+
+  @override
   Future<String> upload(
     String userId,
     DriveAuthorization authorization,
     File archive, {
     required bool automatic,
+    String? folderId,
+    String? documentId,
+    String? fileName,
+    String mimeType = 'application/zip',
+    String? libraryFolderId,
+    String? libraryFolderName,
     required CancelToken cancelToken,
     required void Function(double) progress,
   }) async {
     _checkOwner(userId);
     final headers = {'Authorization': 'Bearer ${authorization.token}'};
     try {
-      final folders = await dio.get<Map<String, dynamic>>(
-        'https://www.googleapis.com/drive/v3/files',
-        queryParameters: {
-          'q':
-              "trashed = false and mimeType = 'application/vnd.google-apps.folder' and "
-              "appProperties has { key='jmNotesOwner' and value='$userId' }",
-          'fields': 'files(id)',
-          'pageSize': 1,
-        },
-        options: Options(headers: headers),
-        cancelToken: cancelToken,
-      );
-      final found = (folders.data?['files'] as List?) ?? [];
       String folder;
-      if (found.isNotEmpty) {
-        folder = found.first['id'] as String;
+      if (folderId != null) {
+        await _validateFolder(folderId, headers, cancelToken);
+        folder = folderId;
       } else {
-        final created = await dio.post<Map<String, dynamic>>(
+        final folders = await dio.get<Map<String, dynamic>>(
           'https://www.googleapis.com/drive/v3/files',
-          data: {
-            'name': 'J&M Notes Backups',
-            'mimeType': 'application/vnd.google-apps.folder',
-            'appProperties': {'jmNotesOwner': userId},
+          queryParameters: {
+            'q':
+                "trashed = false and mimeType = 'application/vnd.google-apps.folder' and "
+                "appProperties has { key='jmNotesOwner' and value='$userId' } and "
+                "name = 'J&M Notes Backups' and 'root' in parents",
+            'fields': 'files(id)',
+            'pageSize': 1,
+            'supportsAllDrives': true,
+            'includeItemsFromAllDrives': true,
           },
-          queryParameters: {'fields': 'id'},
           options: Options(headers: headers),
           cancelToken: cancelToken,
         );
-        folder = created.data!['id'] as String;
+        final found = (folders.data?['files'] as List?) ?? [];
+        if (found.isNotEmpty) {
+          folder = found.first['id'] as String;
+        } else {
+          final created = await dio.post<Map<String, dynamic>>(
+            'https://www.googleapis.com/drive/v3/files',
+            data: {
+              'name': 'J&M Notes Backups',
+              'mimeType': 'application/vnd.google-apps.folder',
+              'appProperties': {'jmNotesOwner': userId},
+            },
+            queryParameters: {'fields': 'id'},
+            options: Options(headers: headers),
+            cancelToken: cancelToken,
+          );
+          folder = created.data!['id'] as String;
+        }
+      }
+      _checkOwner(userId);
+      if (libraryFolderId != null) {
+        final existing = await dio.get<Map<String, dynamic>>(
+          'https://www.googleapis.com/drive/v3/files',
+          queryParameters: {
+            'q':
+                "trashed = false and mimeType = 'application/vnd.google-apps.folder' and '$folder' in parents and "
+                "appProperties has { key='jmNotesOwner' and value='${_queryValue(userId)}' } and "
+                "appProperties has { key='jmNotesFolder' and value='${_queryValue(libraryFolderId)}' }",
+            'fields': 'files(id)',
+            'pageSize': 1,
+            'supportsAllDrives': true,
+            'includeItemsFromAllDrives': true,
+          },
+          options: Options(headers: headers),
+          cancelToken: cancelToken,
+        );
+        _checkOwner(userId);
+        final found = existing.data?['files'] as List? ?? [];
+        if (found.isNotEmpty) {
+          folder = found.first['id'] as String;
+        } else {
+          final created = await dio.post<Map<String, dynamic>>(
+            'https://www.googleapis.com/drive/v3/files',
+            data: {
+              'name': libraryFolderName ?? 'Untitled folder',
+              'parents': [folder],
+              'mimeType': 'application/vnd.google-apps.folder',
+              'appProperties': {
+                'jmNotesOwner': userId,
+                'jmNotesFolder': libraryFolderId,
+              },
+            },
+            queryParameters: {'fields': 'id', 'supportsAllDrives': true},
+            options: Options(headers: headers),
+            cancelToken: cancelToken,
+          );
+          folder = created.data!['id'] as String;
+        }
       }
       _checkOwner(userId);
       final timestamp = DateTime.now().toUtc().toIso8601String().replaceAll(
@@ -210,11 +358,11 @@ class GoogleDriveBackup implements BackupDrive {
           'https://www.googleapis.com/drive/v3/files',
           queryParameters: {
             'q':
-                "trashed = false and '$folder' in parents and "
-                "appProperties has { key='jmNotesOwner' and value='$userId' } and "
-                "appProperties has { key='backupKind' and value='automatic' }",
+                "trashed = false and '$folder' in parents and appProperties has { key='jmNotesOwner' and value='$userId' } and appProperties has { key='backupKind' and value='automatic' } and ${documentId == null ? "mimeType = 'application/zip'" : "appProperties has { key='documentId' and value='${_queryValue(documentId)}' } and mimeType = 'application/pdf'"}",
             'fields': 'files(id)',
             'pageSize': 1,
+            'supportsAllDrives': true,
+            'includeItemsFromAllDrives': true,
           },
           options: Options(headers: headers),
           cancelToken: cancelToken,
@@ -226,14 +374,21 @@ class GoogleDriveBackup implements BackupDrive {
       final length = await archive.length();
       final session = await dio.request<dynamic>(
         'https://www.googleapis.com/upload/drive/v3/files${existingId == null ? '' : '/$existingId'}',
-        queryParameters: {'uploadType': 'resumable', 'fields': 'id'},
+        queryParameters: {
+          'uploadType': 'resumable',
+          'fields': 'id',
+          'supportsAllDrives': true,
+        },
         data: {
-          'name': 'J&M Notes ${automatic ? 'Auto' : 'Backup'} $timestamp.zip',
+          'name':
+              fileName ??
+              'J&M Notes ${automatic ? 'Auto' : 'Backup'} $timestamp.zip',
           if (existingId == null) 'parents': [folder],
-          'mimeType': 'application/zip',
+          'mimeType': mimeType,
           'appProperties': {
             'jmNotesOwner': userId,
-            'format': 'jm-notes-v1',
+            'format': mimeType == 'application/pdf' ? 'pdf' : 'jm-notes-v1',
+            if (documentId != null) 'documentId': documentId,
             'backupKind': automatic ? 'automatic' : 'manual',
           },
         },
@@ -241,7 +396,7 @@ class GoogleDriveBackup implements BackupDrive {
           method: existingId == null ? 'POST' : 'PATCH',
           headers: {
             ...headers,
-            'X-Upload-Content-Type': 'application/zip',
+            'X-Upload-Content-Type': mimeType,
             'X-Upload-Content-Length': length,
           },
         ),
@@ -263,7 +418,7 @@ class GoogleDriveBackup implements BackupDrive {
         options: Options(
           headers: {
             ...headers,
-            'Content-Type': 'application/zip',
+            'Content-Type': mimeType,
             'Content-Length': length,
           },
           sendTimeout: const Duration(minutes: 15),
@@ -285,6 +440,11 @@ class GoogleDriveBackup implements BackupDrive {
         );
         throw const BackupException(
           'Google Drive access expired. Reconnect and retry the backup.',
+        );
+      }
+      if (error.response?.statusCode == 404) {
+        throw const BackupException(
+          'The Drive folder is no longer available. Choose a destination again.',
         );
       }
       if (error.response?.statusCode == 403) {
