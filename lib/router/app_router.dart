@@ -12,6 +12,7 @@ import '../screens/auth/forgot_password_screen.dart';
 import '../screens/auth/update_password_screen.dart';
 import '../screens/auth/auth_callback_error_screen.dart';
 import '../screens/home/home_screen.dart';
+import '../screens/search/library_search_screen.dart';
 import '../screens/home/home_shell.dart';
 import '../screens/settings/settings_screen.dart';
 import '../screens/folders/folder_detail_loader.dart';
@@ -99,6 +100,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           );
         },
         routes: [
+          GoRoute(
+            path: '/search',
+            name: 'search',
+            builder:
+                (context, state) =>
+                    LibrarySearchScreen(userId: auth.auth.currentUser!.id),
+          ),
           // Folder detail — pushed on top of the shell (gets its own back
           // button) rather than living inside the bottom-nav shell, since it
           // isn't a primary tab. The Folder object is handed through via

@@ -10,6 +10,7 @@
 //   path_provider: ^2.1.0
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -33,7 +34,7 @@ class LocalDatabase {
   // v4: notebooks and notebook_pages.
   // v5: canonical paper template values (`dotted_paper`, `squared_paper`).
   // v6: folder favourites, matching the existing page bookmark flag.
-  // v7: is_favourite naming; preserves existing page/folder stars.
+  // v7: account-scoped, rebuildable search text and thumbnail cache.
   static const _dbVersion = 7;
 
   Database? _db;
@@ -86,6 +87,7 @@ class LocalDatabase {
         await _createFoldersTable(db);
         await _createPagesTables(db);
         await _createNotebookTables(db);
+        await _createSearchCache(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -123,6 +125,72 @@ class LocalDatabase {
         }
       }
     }
+  }
+
+  Future<void> _createSearchCache(Database db) => db.execute('''
+    CREATE TABLE search_cache (
+      user_id TEXT NOT NULL, unit_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
+      content TEXT NOT NULL, preview BLOB, complete INTEGER NOT NULL DEFAULT 1,
+      PRIMARY KEY(user_id, unit_id)
+    )
+  ''');
+
+  Future<Map<String, Object?>?> readSearchCache(
+    String userId,
+    String unitId,
+    String fingerprint, {
+    bool preview = false,
+  }) async {
+    final db = await _database;
+    final rows = await db.query(
+      'search_cache',
+      columns: [preview ? 'preview' : 'content'],
+      where:
+          'user_id = ? AND unit_id = ? AND fingerprint = ?${preview ? '' : ' AND complete = 1'}',
+      whereArgs: [userId, unitId, fingerprint],
+      limit: 1,
+    );
+    return rows.firstOrNull;
+  }
+
+  Future<void> writeSearchCache(
+    String userId,
+    String unitId,
+    String fingerprint,
+    String content,
+    Uint8List? preview, {
+    bool complete = true,
+  }) async {
+    final db = await _database;
+    await db.insert('search_cache', {
+      'user_id': userId,
+      'unit_id': unitId,
+      'fingerprint': fingerprint,
+      'content': content,
+      'preview': preview,
+      'complete': complete ? 1 : 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> pruneSearchCache(String userId, Set<String> liveUnits) async {
+    final db = await _database;
+    final rows = await db.query(
+      'search_cache',
+      columns: ['unit_id'],
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+    final batch = db.batch();
+    for (final row in rows) {
+      if (!liveUnits.contains(row['unit_id'])) {
+        batch.delete(
+          'search_cache',
+          where: 'user_id = ? AND unit_id = ?',
+          whereArgs: [userId, row['unit_id']],
+        );
+      }
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<void> _createFoldersTable(Database db) async {

@@ -18,6 +18,9 @@ import '../../../data/notebook_model.dart';
 import '../../../data/notebook_page_model.dart';
 import '../../../data/notebook_page_settings.dart';
 import '../../../services/notebook_export_service.dart';
+import '../../../search/search_controller.dart';
+import '../../../search/notebook_search.dart';
+import '../../../widgets/notebook/notebook_search_sheet.dart';
 import '../../../widgets/notebook/notebook_document_sheets.dart';
 import '../../../widgets/notebook/notebook_page_browser.dart';
 import '../../../widgets/notebook/notebook_presentation.dart';
@@ -81,6 +84,26 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       _pageRedo.putIfAbsent(_currentPageId ?? '', () => []);
   List<NotebookElement>? _interactionBefore;
   String? _currentPageId;
+  SearchDestination? _lastSearchDestination;
+
+  void _applySearchDestination(SearchDestination? destination) {
+    if (destination == null ||
+        identical(destination, _lastSearchDestination) ||
+        destination.documentId != widget.page.id ||
+        !_pages.any((p) => p.id == destination.sheetId)) {
+      return;
+    }
+    _lastSearchDestination = destination;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!identical(ref.read(searchDestinationProvider), destination)) return;
+      // Consume this request so reopening the document later doesn't jump back
+      // to an old search result. New searches get a fresh destination object.
+      ref.read(searchDestinationProvider.notifier).state = null;
+      unawaited(_switchPage(destination.sheetId));
+    });
+  }
+
   String? _selectedElementId;
   String? _snapshotSignature;
   NotebookTool _tool = NotebookTool.pen;
@@ -1640,13 +1663,25 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
             ),
           );
         case NotebookDocumentAction.search:
+          if (!await _flushSave() || !mounted) return;
+          _cacheCurrentPageElements();
+          final selected = await showNotebookSheet<String>(
+            context,
+            NotebookSearchSheet(
+              request: NotebookSearchRequest(
+                page: widget.page,
+                notebook: _notebook!,
+                pages: _pages,
+              ),
+            ),
+          );
+          if (selected != null && mounted) await _switchPage(selected);
         case NotebookDocumentAction.goToPage:
           await showNotebookSheet<void>(
             context,
             NotebookPageBrowser(
               notebook: _notebook!,
               pages: List.of(_pages),
-              search: action == NotebookDocumentAction.search,
               onSelected: (id) => unawaited(_switchPage(id)),
             ),
           );
@@ -2022,6 +2057,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
 
   @override
   Widget build(BuildContext context) {
+    _applySearchDestination(ref.watch(searchDestinationProvider));
     _scheduleSelectionLayout();
     final workspace = DocumentWorkspaceScope.maybeOf(context);
     workspace?.register(widget.page.id, _flushSave);

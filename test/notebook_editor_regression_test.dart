@@ -1,3 +1,7 @@
+import 'package:jm_notes/screens/pages/quicknote/quicknote_editor_screen.dart';
+import 'package:jm_notes/search/search_recognizer.dart';
+import 'package:jm_notes/widgets/notebook/notebook_search_sheet.dart';
+import 'search_test.dart' show MemorySearchSource, FakeSearchRecognizer;
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -18,6 +22,7 @@ import 'package:jm_notes/providers/providers.dart';
 import 'package:jm_notes/repositories/notebook_repository.dart';
 import 'package:jm_notes/screens/pages/notebooks/notebooks_editor_screen.dart';
 import 'package:jm_notes/theme/app_theme.dart';
+import 'package:jm_notes/search/search_controller.dart';
 import 'package:jm_notes/widgets/notebook/notebook_canvas.dart';
 import 'package:jm_notes/widgets/notebook/notebook_continuous_pages.dart';
 
@@ -205,12 +210,26 @@ void main() {
   Future<void> pumpEditor(
     WidgetTester tester, {
     bool sample = false,
+    bool quickNote = false,
+    SearchRecognizer? searchRecognizer,
     NotebookExportService? exportService,
     List<NotebookElement>? initialElements,
     bool readOnly = false,
+    SearchDestination? searchDestination,
     Size size = const Size(400, 850),
     double textScale = 1,
   }) async {
+    final editorPage =
+        quickNote
+            ? NotePage(
+              id: page.id,
+              userId: page.userId,
+              pageType: PageType.quicknote,
+              pageTitle: page.pageTitle,
+              createdAt: now,
+              updatedAt: now,
+            )
+            : page;
     if (Platform.environment['NOTEBOOK_PREVIEW'] == '1') {
       await tester.runAsync(() async {
         for (final family in ['Inter', 'Arial', 'Roboto']) {
@@ -300,10 +319,18 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (searchDestination != null)
+            searchDestinationProvider.overrideWith((ref) => searchDestination),
           notebookRepositoryProvider.overrideWithValue(repository),
           if (exportService != null)
             notebookExportServiceProvider.overrideWithValue(exportService),
-          notebookProvider(page).overrideWith((_) => repository.snapshots),
+          if (searchRecognizer != null) ...[
+            searchSourceProvider.overrideWithValue(MemorySearchSource()),
+            searchRecognizerProvider.overrideWith((_) => searchRecognizer),
+          ],
+          notebookProvider(
+            editorPage,
+          ).overrideWith((_) => repository.snapshots),
           notebookSyncErrorProvider.overrideWith((_) => const Stream.empty()),
         ],
         child: MaterialApp(
@@ -326,7 +353,14 @@ void main() {
                             builder:
                                 (_) => RepaintBoundary(
                                   key: previewKey,
-                                  child: NotebooksEditorScreen(page: page),
+                                  child:
+                                      quickNote
+                                          ? QuickNoteEditorScreen(
+                                            page: editorPage,
+                                          )
+                                          : NotebooksEditorScreen(
+                                            page: editorPage,
+                                          ),
                                 ),
                           ),
                         ),
@@ -389,6 +423,142 @@ void main() {
 
   Future<void> closeSheet(WidgetTester tester) =>
       tapControl(tester, find.byKey(const ValueKey('notebook_sheet_close')));
+
+  for (final quickNote in [false, true]) {
+    testWidgets('More search opens the matching page; Quick Note: $quickNote', (
+      tester,
+    ) async {
+      await pumpEditor(
+        tester,
+        quickNote: quickNote,
+        sample: true,
+        searchRecognizer: FakeSearchRecognizer(),
+      );
+      await tapControl(tester, find.byKey(const ValueKey('editor_more')));
+      await tapControl(tester, find.text('Search'));
+      expect(find.byType(NotebookSearchSheet), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('notebook_page_search')),
+        'Handwritten',
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(find.text('3 matching pages'), findsOneWidget);
+      await tapControl(
+        tester,
+        find.byKey(const ValueKey('notebook_search_result_page-1')),
+      );
+      expect(find.byType(NotebookSearchSheet), findsNothing);
+      expect(
+        tester
+            .widget<NotebookContinuousPages>(
+              find.byType(NotebookContinuousPages),
+            )
+            .activePageId,
+        'page-1',
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('search saves and includes the latest editor content', (
+    tester,
+  ) async {
+    await pumpEditor(
+      tester,
+      sample: true,
+      searchRecognizer: FakeSearchRecognizer(),
+    );
+    // Add ink without waiting for the save debounce, then immediately search.
+    await dot(tester);
+    await tapControl(tester, find.byKey(const ValueKey('editor_more')));
+    await tapControl(tester, find.text('Search'));
+    expect(repository.writes, contains('page-0'));
+    final sheet = tester.widget<NotebookSearchSheet>(
+      find.byType(NotebookSearchSheet),
+    );
+    expect(
+      sheet.request.pages.first.elements.whereType<StrokeElement>().length,
+      greaterThan(1),
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('notebook_page_search')),
+      'possibilities',
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(find.text('1 matching page'), findsOneWidget);
+    await tapControl(tester, find.text('Cancel'));
+    expect(
+      tester
+          .widget<NotebookContinuousPages>(find.byType(NotebookContinuousPages))
+          .activePageId,
+      'page-0',
+    );
+  });
+  testWidgets('search destination waits for a newly opened notebook to load', (
+    tester,
+  ) async {
+    await pumpEditor(
+      tester,
+      readOnly: true,
+      searchDestination: const SearchDestination('notebook', 'page-2'),
+    );
+    expect(
+      tester
+          .widget<NotebookContinuousPages>(find.byType(NotebookContinuousPages))
+          .activePageId,
+      'page-2',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'search destination selects the matching sheet in an already open editor',
+    (tester) async {
+      await pumpEditor(tester, readOnly: true);
+      final context = tester.element(find.byType(NotebooksEditorScreen));
+      final container = ProviderScope.containerOf(context);
+      container
+          .read(searchDestinationProvider.notifier)
+          .state = const SearchDestination('notebook', 'page-2');
+      await tester.pumpAndSettle();
+      expect(container.read(searchDestinationProvider), isNull);
+      expect(
+        tester
+            .widget<NotebookContinuousPages>(
+              find.byType(NotebookContinuousPages),
+            )
+            .activePageId,
+        'page-2',
+      );
+      container
+          .read(searchDestinationProvider.notifier)
+          .state = const SearchDestination('other-notebook', 'page-0');
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<NotebookContinuousPages>(
+              find.byType(NotebookContinuousPages),
+            )
+            .activePageId,
+        'page-2',
+      );
+      container
+          .read(searchDestinationProvider.notifier)
+          .state = const SearchDestination('notebook', 'page-0');
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<NotebookContinuousPages>(
+              find.byType(NotebookContinuousPages),
+            )
+            .activePageId,
+        'page-0',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'document buttons stay at the end of the main navigation and open reference sheets',

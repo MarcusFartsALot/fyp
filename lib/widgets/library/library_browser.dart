@@ -19,6 +19,7 @@ class LibraryBrowser extends StatefulWidget {
     required this.onRefresh,
     required this.onCloud,
     required this.onProfile,
+    this.onSearch,
     this.favouritesOnly = false,
     this.loading = false,
     this.error,
@@ -41,6 +42,7 @@ class LibraryBrowser extends StatefulWidget {
   final ValueChanged<LibraryItem> onOpen, onRename, onDelete;
   final Future<void> Function(LibraryItem, bool) onFavourite;
   final VoidCallback onCreate, onCloud, onProfile;
+  final VoidCallback? onSearch;
   final Future<void> Function() onRefresh;
 
   @override
@@ -536,18 +538,18 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                               tooltip: 'Search',
                               icon: const Icon(Icons.search_rounded),
                               onPressed:
-                                  () => setState(() {
-                                    _searching = !_searching;
-                                    if (!_searching) {
-                                      _query = '';
-                                      _search.clear();
-                                    }
-                                  }),
-                            ),
-                            IconButton(
-                              tooltip: 'Notifications',
-                              icon: const Icon(
-                                Icons.notifications_none_rounded,
+                                  widget.onSearch ??
+                              () => setState(() {
+                                _searching = !_searching;
+                                if (!_searching) {
+                                  _query = '';
+                                  _search.clear();
+                                }
+                              }),
+                        ),
+                        IconButton(
+                          tooltip: 'Notifications',
+                          icon: const Icon(Icons.notifications_none_rounded,
                               ),
                               onPressed: _showNotifications,
                             ),

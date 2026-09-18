@@ -306,6 +306,7 @@ class HomeScreen extends ConsumerWidget {
         profileName: profile?.fullName ?? '',
         avatarUrl: avatar,
         onCreate: () => _showCreateMenu(context, ref),
+        onSearch: () => context.push('/search'),
         onOpen:
             (item) =>
                 item.folder != null
