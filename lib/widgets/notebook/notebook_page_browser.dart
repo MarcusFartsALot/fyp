@@ -5,6 +5,7 @@ import '../../data/notebook_model.dart';
 import '../../data/notebook_page_model.dart';
 import '../../data/notebook_page_settings.dart';
 import '../../services/notebook_pdf_cache.dart';
+import '../../search/search_models.dart';
 import 'notebook_tool_sheets.dart';
 
 class NotebookPageBrowser extends StatefulWidget {
@@ -13,12 +14,10 @@ class NotebookPageBrowser extends StatefulWidget {
     required this.notebook,
     required this.pages,
     required this.onSelected,
-    this.search = false,
   });
   final Notebook notebook;
   final List<NotebookPage> pages;
   final ValueChanged<String> onSelected;
-  final bool search;
   @override
   State<NotebookPageBrowser> createState() => _NotebookPageBrowserState();
 }
@@ -96,12 +95,11 @@ class _NotebookPageBrowserState extends State<NotebookPageBrowser> {
           return query.isEmpty || _text[page.id]!.toLowerCase().contains(query);
         }).toList();
     return NotebookSettingsSheet(
-      title: widget.search ? 'Search' : 'Go to Page',
+      title: 'Go to Page',
       children: [
         TextField(
           key: const ValueKey('notebook_page_search'),
           controller: _query,
-          autofocus: widget.search,
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
             prefixIcon: Icon(Icons.search),
@@ -160,7 +158,7 @@ class _NotebookPageBrowserState extends State<NotebookPageBrowser> {
             ),
             title: Text('Page ${page.pageNumber}'),
             subtitle: Text(
-              _snippet(page.id, query),
+              searchSnippet(_text[page.id] ?? '', query),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -172,12 +170,5 @@ class _NotebookPageBrowserState extends State<NotebookPageBrowser> {
           ),
       ],
     );
-  }
-
-  String _snippet(String id, String query) {
-    final text = _text[id]!.trim();
-    final match = query.isEmpty ? 0 : text.toLowerCase().indexOf(query);
-    final start = match > 30 ? match - 30 : 0;
-    return text.substring(start).replaceAll('\n', ' ');
   }
 }

@@ -1,3 +1,4 @@
+import 'support/fake_auth_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -128,6 +129,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          currentUserProvider.overrideWith((_) => testUser('user-1')),
           googleAccountStatusProvider.overrideWith((_) async => null),
           profileProvider.overrideWith((_) async => profile),
         ],
@@ -142,7 +144,7 @@ void main() {
     expect(find.text('Theme'), findsOneWidget);
     expect(find.text('Text size'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Sync now'), 200);
-    expect(find.text('Sync'), findsOneWidget);
+    expect(find.text('Automatic sync'), findsOneWidget);
     expect(find.text('Sync now'), findsOneWidget);
     expect(find.text('Layout'), findsNothing);
     expect(find.text('High Contrast'), findsNothing);

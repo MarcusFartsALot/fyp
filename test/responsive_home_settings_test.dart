@@ -1,3 +1,4 @@
+import 'support/fake_auth_client.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,6 +38,7 @@ void main() {
 
         Widget app(Widget screen) => ProviderScope(
           overrides: [
+            currentUserProvider.overrideWith((_) => testUser('user-1')),
             libraryAvatarProvider.overrideWith((_) async => null),
             foldersProvider.overrideWith((_) => Stream.value([folder])),
             homePagesProvider.overrideWith((_) => Stream.value([])),
@@ -45,6 +47,7 @@ void main() {
             googleAccountStatusProvider.overrideWith(
               (_) async => const GoogleAccountStatus(
                 isLinked: true,
+                userId: 'user-1',
                 email: 'a.very.long.google.account.address@example.com',
               ),
             ),

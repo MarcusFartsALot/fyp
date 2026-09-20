@@ -82,12 +82,14 @@ class JMNotesApp extends ConsumerStatefulWidget {
   ConsumerState<JMNotesApp> createState() => _JMNotesAppState();
 }
 
-class _JMNotesAppState extends ConsumerState<JMNotesApp> {
+class _JMNotesAppState extends ConsumerState<JMNotesApp>
+    with WidgetsBindingObserver {
   StreamSubscription<AuthState>? _authSubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     _authSubscription = ref
         .read(authServiceProvider)
@@ -103,6 +105,15 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp> {
         );
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Refresh before Settings is opened; the card retains the same account's
+      // known status while this request is running or the device is offline.
+      ref.invalidate(googleAccountStatusProvider);
+    }
+  }
+
   Future<void> _applyLocalPreferencesFor(String? userId) async {
     await SyncPreferenceService.instance.initializeForUser(userId);
     if (!mounted) return;
@@ -114,6 +125,7 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _authSubscription?.cancel();
     widget.onDispose?.call();
     super.dispose();
@@ -124,6 +136,7 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp> {
     // Provision a missing profile after any authenticated entry point,
     // including email verification and browser OAuth callbacks.
     ref.watch(profileProvider);
+    ref.watch(googleAccountStatusProvider);
     ref.watch(
       backupControllerProvider.select((controller) => controller?.userId),
     );

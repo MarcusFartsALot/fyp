@@ -44,10 +44,12 @@ final notebookSearchProvider = ChangeNotifierProvider.autoDispose
 /// the smaller word rectangle for its highlight.
 String notebookSearchExcerpt(SearchPageMatch match, String query) {
   final needle = query.trim().toLowerCase();
-  final candidates =
-      match.unit.text
-          .where((text) => text.text.toLowerCase().contains(needle))
-          .toList()
-        ..sort((a, b) => b.text.length.compareTo(a.text.length));
-  return candidates.isEmpty ? '' : searchSnippet(candidates.first.text, query);
+  SearchText? context;
+  for (final text in match.unit.text) {
+    if (text.text.toLowerCase().contains(needle) &&
+        text.text.length > (context?.text.length ?? 0)) {
+      context = text;
+    }
+  }
+  return context == null ? '' : searchSnippet(context.text, query);
 }

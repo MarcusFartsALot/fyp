@@ -1,3 +1,4 @@
+import 'support/fake_auth_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +36,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          currentUserProvider.overrideWith((_) => testUser('user-1')),
           googleAccountStatusProvider.overrideWith((_) async => null),
           profileProvider.overrideWith((_) async => profile),
           syncEnabledProvider.overrideWith((_) => false),
@@ -57,6 +59,12 @@ void main() {
     expect(find.byKey(const ValueKey('manual_sync_quicknote')), findsOneWidget);
     expect(find.byKey(const ValueKey('manual_sync_textdoc')), findsOneWidget);
     expect(find.byKey(const ValueKey('manual_sync_notebook')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('manual_sync_home')),
+      140,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('manual_sync_home')), findsOneWidget);
     await tester.drag(find.byType(ListView).last, const Offset(0, -260));
     await tester.pumpAndSettle();

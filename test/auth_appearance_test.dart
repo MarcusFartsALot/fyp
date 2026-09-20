@@ -45,6 +45,9 @@ void main() {
       final auth = FakeAuthClient();
       final container = ProviderContainer(
         overrides: [
+          currentUserProvider.overrideWith(
+            (ref) => ref.watch(authServiceProvider).auth.currentUser,
+          ),
           authServiceProvider.overrideWith((_) => AuthService(auth)),
           backupControllerProvider.overrideWith((_) => null),
           libraryAvatarProvider.overrideWith((_) async => null),
@@ -80,26 +83,20 @@ void main() {
       final router = container.read(appRouterProvider);
       router.go('/settings');
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Theme'));
+      await tester.scrollUntilVisible(find.text('Theme'), 200);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Theme'));
       await tester.pumpAndSettle();
-      final darkChoice = find.byWidgetPredicate(
-        (widget) =>
-            widget is RadioListTile<AppThemeMode> &&
-            widget.value == AppThemeMode.dark,
-      );
+      final darkChoice = find.byKey(const ValueKey('theme_choice_dark'));
       await tester.ensureVisible(darkChoice);
       await tester.tap(darkChoice);
       await tester.pumpAndSettle();
       expect(preferences.themeMode, AppThemeMode.dark);
-      await tester.ensureVisible(find.text('Text size'));
+      await tester.scrollUntilVisible(find.text('Text size'), 200);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Text size'));
       await tester.pumpAndSettle();
-      final largeChoice = find.byWidgetPredicate(
-        (widget) =>
-            widget is RadioListTile<UiTextScale> &&
-            widget.value == UiTextScale.large,
-      );
+      final largeChoice = find.byKey(const ValueKey('text_size_choice_large'));
       await tester.ensureVisible(largeChoice);
       await tester.tap(largeChoice);
       await tester.pumpAndSettle();
@@ -151,6 +148,9 @@ void main() {
       final service = AuthService(auth);
       final container = ProviderContainer(
         overrides: [
+          currentUserProvider.overrideWith(
+            (ref) => ref.watch(authServiceProvider).auth.currentUser,
+          ),
           authServiceProvider.overrideWith((_) => service),
           backupControllerProvider.overrideWith((_) => null),
           profileProvider.overrideWith((_) async => null),

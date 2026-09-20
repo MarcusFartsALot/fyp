@@ -1,3 +1,4 @@
+import 'support/fake_auth_client.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,13 @@ class FakeGoogleAccountService implements GoogleAccountService {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
   GoogleAccountStatus status = const GoogleAccountStatus(isLinked: false);
+  @override
+  Future<GoogleAccountStatus> fetchStatus() async => GoogleAccountStatus(
+    isLinked: status.isLinked,
+    userId: status.userId ?? 'user-1',
+    email: status.email,
+    emailSignInEmail: status.emailSignInEmail,
+  );
   int calls = 0;
   final completion = Completer<GoogleLinkResult>();
   int unlinks = 0;
@@ -47,8 +55,11 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          currentUserProvider.overrideWith((_) => testUser('user-1')),
           googleAccountServiceProvider.overrideWithValue(service),
-          googleAccountStatusProvider.overrideWith((_) async => service.status),
+          googleAccountStatusProvider.overrideWith(
+            (_) => service.fetchStatus(),
+          ),
         ],
         child: MaterialApp(
           theme: AppTheme.lightTheme,
@@ -94,9 +105,10 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            currentUserProvider.overrideWith((_) => testUser('user-1')),
             googleAccountServiceProvider.overrideWithValue(service),
             googleAccountStatusProvider.overrideWith(
-              (_) async => service.status,
+              (_) => service.fetchStatus(),
             ),
           ],
           child: const MaterialApp(home: Scaffold(body: GoogleLinkageCard())),
@@ -128,6 +140,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          currentUserProvider.overrideWith((_) => testUser('user-1')),
           googleAccountStatusProvider.overrideWith(
             (_) async => throw Exception('offline'),
           ),
@@ -151,8 +164,11 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          currentUserProvider.overrideWith((_) => testUser('user-1')),
           googleAccountServiceProvider.overrideWithValue(service),
-          googleAccountStatusProvider.overrideWith((_) async => service.status),
+          googleAccountStatusProvider.overrideWith(
+            (_) => service.fetchStatus(),
+          ),
         ],
         child: MaterialApp(
           theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
@@ -253,10 +269,7 @@ void main() {
             email: 'me@gmail.com',
           );
     await showLinked(tester, service);
-    expect(
-      tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed,
-      isNull,
-    );
+    expect(find.text('Unlink Google'), findsNothing);
     expect(find.textContaining('only sign-in method'), findsOneWidget);
     expect(find.text('Refresh status'), findsNothing);
   });
@@ -312,13 +325,19 @@ void main() {
     expect(find.text('Linked with Google'), findsOneWidget);
   });
 
-  testWidgets('status refreshes when the app resumes', (tester) async {
+  testWidgets('background refresh updates status without hiding the card', (
+    tester,
+  ) async {
     final service = FakeGoogleAccountService();
     await showLinked(tester, service);
     expect(find.text('Not linked'), findsOneWidget);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+
     service.status = linked;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    ProviderScope.containerOf(
+      tester.element(find.byType(GoogleLinkageCard)),
+    ).invalidate(googleAccountStatusProvider);
+    await tester.pump();
+    expect(find.text('Checking status…'), findsNothing);
     await tester.pumpAndSettle();
     expect(find.text('Linked with Google'), findsOneWidget);
     expect(find.text('Refresh status'), findsNothing);

@@ -3,6 +3,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_config.dart';
 import 'auth_errors.dart';
+import 'account_presentation.dart';
 
 class GoogleCredentials {
   const GoogleCredentials({
@@ -61,6 +62,7 @@ class GoogleAccountStatus {
     this.email,
     this.userId,
     this.emailSignInEmail,
+    this.photoUrl,
   });
 
   factory GoogleAccountStatus.fromIdentities(
@@ -77,6 +79,7 @@ class GoogleAccountStatus {
       if (identity.provider == 'google') {
         return GoogleAccountStatus(
           isLinked: true,
+          photoUrl: googleIdentityPhoto(identity),
           email: identity.identityData?['email'] as String?,
           userId: userId,
           emailSignInEmail: emailSignInEmail,
@@ -94,6 +97,7 @@ class GoogleAccountStatus {
   final String? email;
   final String? userId;
   final String? emailSignInEmail;
+  final String? photoUrl;
   // An email identity can also use OTP. Unlink still requires a successful
   // password check; identity presence alone does not prove password access.
   bool get canUnlink => isLinked && emailSignInEmail?.isNotEmpty == true;

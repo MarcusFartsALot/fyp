@@ -14,8 +14,7 @@ class GoogleLinkageCard extends ConsumerStatefulWidget {
   ConsumerState<GoogleLinkageCard> createState() => _GoogleLinkageCardState();
 }
 
-class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard>
-    with WidgetsBindingObserver {
+class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard> {
   bool _busy = false;
   AccountFeedbackState? _feedback;
   String _feedbackTitle = '';
@@ -31,25 +30,6 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard>
       _feedbackTitle = title;
       _feedbackMessage = message;
     });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !_busy) {
-      ref.invalidate(googleAccountStatusProvider);
-    }
   }
 
   Future<void> _link() async {
@@ -129,10 +109,10 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard>
   @override
   Widget build(BuildContext context) {
     final statusAsync = ref.watch(googleAccountStatusProvider);
-    final status = statusAsync.asData?.value;
+    final status = ref.watch(googleAccountDisplayProvider);
     final linked = status?.isLinked == true;
-    final loading = statusAsync.isLoading;
-    final unavailable = statusAsync.hasError || (!loading && status == null);
+    final loading = status == null && statusAsync.isLoading;
+    final unavailable = !loading && status == null;
     final statusText =
         loading
             ? 'Checking status…'
@@ -143,7 +123,7 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard>
             : 'Not linked';
     final secondary = AppColors.secondaryTextOf(context);
     return JMSurfaceCard(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -205,7 +185,7 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard>
             ],
             Text(
               unavailable
-                  ? 'Check your connection and try again.'
+                  ? 'Account status is unavailable. Try again when you are connected.'
                   : linked
                   ? 'Sign in with Google to access your same notes and folders.'
                   : 'Add Google as another way to sign in. Keep all your existing notes.',
@@ -216,6 +196,9 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard>
             const SizedBox(height: 14),
             if (unavailable)
               OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  textStyle: Theme.of(context).textTheme.labelLarge,
+                ),
                 onPressed:
                     _busy
                         ? null
@@ -225,9 +208,12 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard>
               )
             else if (!linked)
               OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  textStyle: Theme.of(context).textTheme.labelLarge,
+                ),
                 onPressed: _busy ? null : _link,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Text(
                     _busy ? 'Linking…' : 'Link Google account',
                     textAlign: TextAlign.center,
@@ -235,20 +221,21 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard>
                 ),
               )
             else ...[
-              OutlinedButton(
-                onPressed:
-                    _busy || !status!.canUnlink || status.userId == null
-                        ? null
-                        : () => _unlink(status),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
-                  child: Text('Unlink Google', textAlign: TextAlign.center),
+              if (status!.canUnlink && status.userId != null)
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    textStyle: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  onPressed: _busy ? null : () => _unlink(status),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4),
+                    child: Text('Unlink Google', textAlign: TextAlign.center),
+                  ),
                 ),
-              ),
-              if (!status!.canUnlink) ...[
+              if (!status.canUnlink) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'Google is your only sign-in method. Keep it linked until another sign-in method is available.',
+                  'Google is your only sign-in method. Keep it linked to retain access.',
                   style: Theme.of(
                     context,
                   ).textTheme.bodySmall?.copyWith(color: secondary),

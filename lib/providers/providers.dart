@@ -8,6 +8,7 @@ import '../data/text_document_model.dart';
 import '../data/annotation_model.dart';
 import '../services/supabase_service.dart';
 import '../services/google_account_service.dart';
+import '../services/account_presentation.dart';
 import '../services/auth_service.dart';
 import '../services/connectivity_service.dart';
 import '../services/sync_coordinator.dart';
@@ -69,6 +70,19 @@ final googleAccountStatusProvider = FutureProvider<GoogleAccountStatus?>((
   return ref.watch(googleAccountServiceProvider).fetchStatus();
 });
 
+/// Keep the current account's last known identity status on screen while Auth
+/// refreshes. Session identities also provide an immediate first-frame value.
+/// A previous account's AsyncValue must never be shown after an account switch.
+final googleAccountDisplayProvider = Provider<GoogleAccountStatus?>((ref) {
+  final user = ref.watch(currentUserProvider);
+  final fetched = ref.watch(googleAccountStatusProvider).valueOrNull;
+  if (user == null) return null;
+  if (fetched?.userId == user.id) return fetched;
+  final identities = user.identities;
+  return identities == null
+      ? null
+      : GoogleAccountStatus.fromIdentities(identities, userId: user.id);
+});
 // ── Profile ───────────────────────────────────────────────────────────────
 
 final profileProvider = FutureProvider<UserProfile?>((ref) async {
@@ -247,17 +261,10 @@ final pagesForFolderProvider = StreamProvider.family<List<NotePage>, String>((
 /// Avatar from the current account's Google identity, with metadata fallback.
 final libraryAvatarProvider = FutureProvider<String?>((ref) async {
   final user = ref.watch(currentUserProvider);
-  final google =
-      user?.identities
-          ?.where((identity) => identity.provider == 'google')
-          .firstOrNull;
-  final value =
-      google?.identityData?['avatar_url'] ??
-      google?.identityData?['picture'] ??
-      user?.userMetadata?['avatar_url'] ??
-      user?.userMetadata?['picture'];
-  final uri = value is String ? Uri.tryParse(value) : null;
-  return uri != null && uri.scheme == 'https' ? uri.toString() : null;
+  final status = ref.watch(googleAccountDisplayProvider);
+  return status?.isLinked == true
+      ? status?.photoUrl ?? googleProfilePhoto(user)
+      : null;
 });
 
 /// All owned documents, including pages inside folders, for Favourites.

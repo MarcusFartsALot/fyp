@@ -12,10 +12,11 @@ import '../../services/manual_sync_selection.dart';
 import '../../services/sync_coordinator.dart';
 import '../../services/sync_preference_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/common/jm_app_bar.dart';
-import '../../widgets/common/jm_logo.dart';
 import '../../widgets/common/jm_surface_card.dart';
 import 'google_linkage_card.dart';
+import 'appearance_sheets.dart';
+import '../../widgets/common/account_avatar.dart';
+import '../../services/account_presentation.dart';
 import 'cloud_backup_sheet.dart';
 import '../../services/auth_errors.dart';
 
@@ -24,349 +25,235 @@ class SettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final profileAsync = ref.watch(profileProvider);
+    final user = ref.watch(currentUserProvider);
+    final cachedProfile = ref.watch(profileProvider).valueOrNull;
+    final profile = cachedProfile?.id == user?.id ? cachedProfile : null;
+    final google = ref.watch(googleAccountDisplayProvider);
+    final avatar =
+        google?.isLinked == true
+            ? google?.photoUrl ?? googleProfilePhoto(user)
+            : null;
     final themeMode = ref.watch(appThemeModeProvider);
     final uiTextScale = ref.watch(uiTextScaleProvider);
     final syncEnabled = ref.watch(syncEnabledProvider);
     final syncInProgress = ref.watch(manualSyncInProgressProvider);
-    final profile = profileAsync.asData?.value;
-    final userId = profile?.id ?? SyncPreferenceService.instance.activeUserId;
+    final userId = user?.id;
     final folders =
         !syncEnabled && userId != null
-            ? ref.watch(foldersProvider).asData?.value ?? const <Folder>[]
+            ? ref.watch(foldersProvider).valueOrNull ?? const <Folder>[]
             : const <Folder>[];
+    final colors = Theme.of(context).colorScheme;
+    final fullName =
+        profile?.fullName ??
+        (user?.userMetadata?['full_name'] as String?) ??
+        'Your account';
+    final email = profile?.email ?? user?.email ?? '';
 
     return Scaffold(
-      appBar: const JMAppBar(title: 'Settings'),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
-        children: [
-          if (profileAsync.isLoading)
-            const LinearProgressIndicator(minHeight: 2),
-          // Profile card
-          if (profile != null) ...[
-            JMSurfaceCard(
-              margin: const EdgeInsets.symmetric(vertical: 8),
-              padding: const EdgeInsets.all(18),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 30,
-                    backgroundColor: AppColors.primary.withValues(alpha: 0.15),
-                    child: Text(
-                      profile.fullName.isNotEmpty
-                          ? profile.fullName[0].toUpperCase()
-                          : '?',
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primary,
+      body: SafeArea(
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 112),
+              children: [
+                Text(
+                  'Settings',
+                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                if (user != null) ...[
+                  Row(
+                    children: [
+                      AccountAvatar(photoUrl: avatar, size: 64),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              fullName.isEmpty ? 'Your account' : fullName,
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              email,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: colors.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                ],
+                const _SectionHeader(title: 'Account & security'),
+                const GoogleLinkageCard(),
+                const _SectionHeader(title: 'Appearance'),
+                _SettingsTile(
+                  icon: Icons.contrast_rounded,
+                  title: 'Theme',
+                  subtitle: themeMode.label,
+                  onTap: () => _showThemePicker(context, ref, themeMode),
+                ),
+                const _RowDivider(),
+                _SettingsTile(
+                  icon: Icons.text_fields_rounded,
+                  title: 'Text size',
+                  subtitle: uiTextScale.label,
+                  onTap:
+                      () => _showUiTextScalePicker(context, ref, uiTextScale),
+                ),
+                if (userId != null) ...[
+                  const _SectionHeader(title: 'Sync & backup'),
+                  _SettingsTile(
+                    icon: Icons.cloud_outlined,
+                    title: 'Cloud & backup',
+                    subtitle: 'Manage your Google Drive backup',
+                    onTap: () => showCloudBackupStatus(context),
+                  ),
+                  const _RowDivider(),
+                  _SettingsTile(
+                    icon:
+                        syncEnabled
+                            ? Icons.sync_rounded
+                            : Icons.sync_disabled_rounded,
+                    title: 'Automatic sync',
+                    subtitle:
+                        syncEnabled
+                            ? 'On · Keep your notes up to date'
+                            : 'Off · Notes save on this device',
+                    onTap:
+                        syncInProgress
+                            ? null
+                            : () => _setSyncEnabled(
+                              context,
+                              ref,
+                              userId,
+                              !syncEnabled,
+                            ),
+                    trailing: Switch(
+                      key: const ValueKey('settings_auto_sync'),
+                      value: syncEnabled,
+                      thumbIcon: WidgetStateProperty.resolveWith(
+                        (states) => Icon(
+                          states.contains(WidgetState.selected)
+                              ? Icons.check_rounded
+                              : Icons.close_rounded,
+                          size: 16,
+                        ),
+                      ),
+                      onChanged:
+                          syncInProgress
+                              ? null
+                              : (value) =>
+                                  _setSyncEnabled(context, ref, userId, value),
                     ),
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          profile.fullName,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          profile.email,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.bodySmall?.copyWith(
-                            color: AppColors.secondaryTextOf(context),
-                          ),
-                        ),
-                      ],
-                    ),
+                  const _RowDivider(),
+                  _SettingsTile(
+                    icon: Icons.cloud_sync_outlined,
+                    title: syncInProgress ? 'Synchronizing…' : 'Sync now',
+                    subtitle:
+                        syncEnabled
+                            ? 'Sync your latest changes'
+                            : 'Choose which notes and folders to sync',
+                    trailing:
+                        syncInProgress
+                            ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                            : null,
+                    onTap:
+                        syncInProgress
+                            ? null
+                            : () =>
+                                syncEnabled
+                                    ? _synchronizeNow(context, ref, userId)
+                                    : _chooseManualSyncScope(
+                                      context,
+                                      ref,
+                                      userId,
+                                      folders,
+                                    ),
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
-
-          const _SectionHeader(title: 'Account & security'),
-          const GoogleLinkageCard(),
-
-          // Appearance section
-          const _SectionHeader(title: 'Appearance'),
-          _SettingsTile(
-            icon: Icons.palette_outlined,
-            title: 'Theme',
-            subtitle: themeMode.label,
-            onTap: () => _showThemePicker(context, ref, themeMode),
-          ),
-          _SettingsTile(
-            icon: Icons.text_fields_outlined,
-            title: 'Text size',
-            subtitle: uiTextScale.label,
-            onTap: () => _showUiTextScalePicker(context, ref, uiTextScale),
-          ),
-
-          // Data synchronization section
-          if (userId != null) ...[
-            const SizedBox(height: 8),
-            _SettingsTile(
-              icon: Icons.cloud_outlined,
-              title: 'Data synchronization',
-              subtitle: 'Cloud & Backup Status',
-              onTap: () => showCloudBackupStatus(context),
-            ),
-            const _SectionHeader(title: 'App synchronization'),
-            _SettingsSwitchTile(
-              icon:
-                  syncEnabled
-                      ? Icons.cloud_done_outlined
-                      : Icons.cloud_off_outlined,
-              title: 'Sync',
-              subtitle:
-                  syncEnabled
-                      ? 'Automatic cloud synchronization is on'
-                      : 'Automatic sync is off; local notes still work',
-              value: syncEnabled,
-              onChanged:
-                  syncInProgress
-                      ? null
-                      : (value) => _setSyncEnabled(context, ref, userId, value),
-            ),
-            _SettingsTile(
-              icon: Icons.cloud_sync_outlined,
-              title: syncInProgress ? 'Synchronizing…' : 'Sync now',
-              subtitle:
-                  syncEnabled
-                      ? 'Run an immediate synchronization check'
-                      : 'Choose page types and folders to synchronize',
-              trailing:
-                  syncInProgress
-                      ? const SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                      : null,
-              onTap:
-                  syncInProgress
-                      ? null
-                      : () =>
-                          syncEnabled
-                              ? _synchronizeNow(context, ref, userId)
-                              : _chooseManualSyncScope(
-                                context,
-                                ref,
-                                userId,
-                                folders,
-                              ),
-            ),
-          ],
-
-          // About section
-          const SizedBox(height: 8),
-          const _SectionHeader(title: 'About'),
-          _SettingsTile(
-            icon: Icons.info_outline,
-            title: 'Version',
-            subtitle: '1.0.0',
-            onTap: () {},
-          ),
-          _SettingsTile(
-            icon: Icons.description_outlined,
-            title: 'Licenses',
-            onTap: () => showLicensePage(context: context),
-          ),
-
-          // Sign out
-          const SizedBox(height: 16),
-          JMSurfaceCard(
-            color: AppColors.error.withValues(
-              alpha: AppColors.isDark(context) ? 0.14 : 0.06,
-            ),
-            borderColor: AppColors.error.withValues(alpha: 0.22),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            onTap: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              try {
-                messenger.clearSnackBars();
-                await ref.read(authServiceProvider).signOut();
-                if (context.mounted) context.go('/auth/login');
-              } catch (error) {
-                if (messenger.mounted) {
-                  messenger.showSnackBar(
-                    SnackBar(content: Text(authErrorMessage(error))),
-                  );
-                }
-              }
-            },
-            child: const Row(
-              children: [
-                JMIconBadge(
-                  icon: Icons.logout,
-                  color: AppColors.error,
-                  size: 44,
-                  iconSize: 21,
+                const _SectionHeader(title: 'About'),
+                const _SettingsTile(
+                  icon: Icons.info_outline_rounded,
+                  title: 'Version',
+                  trailing: Text('1.0.0'),
                 ),
-                SizedBox(width: 14),
-                Expanded(
-                  child: Text(
-                    'Sign Out',
-                    style: TextStyle(
-                      color: AppColors.error,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                const _RowDivider(),
+                _SettingsTile(
+                  icon: Icons.description_outlined,
+                  title: 'Licenses',
+                  onTap: () => showLicensePage(context: context),
                 ),
-                Icon(Icons.chevron_right, color: AppColors.error),
+                const SizedBox(height: 24),
+                _SettingsTile(
+                  icon: Icons.logout_rounded,
+                  title: 'Sign Out',
+                  color: colors.error,
+                  onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
+                      messenger.clearSnackBars();
+                      await ref.read(authServiceProvider).signOut();
+                      if (context.mounted) context.go('/auth/login');
+                    } catch (error) {
+                      if (messenger.mounted) {
+                        messenger.showSnackBar(
+                          SnackBar(content: Text(authErrorMessage(error))),
+                        );
+                      }
+                    }
+                  },
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
-
-          // Logo watermark
-          const Center(child: JMLogoWidget(compact: true)),
-          const SizedBox(height: 8),
-          Center(
-            child: Text(
-              'J&M Notes — AI-Powered Smart Notes',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  void _showThemePicker(
+  Future<void> _showThemePicker(
     BuildContext context,
     WidgetRef ref,
     AppThemeMode current,
-  ) {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadii.sheet),
-        ),
-      ),
-      builder:
-          (_) => SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Theme',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                RadioGroup<AppThemeMode>(
-                  groupValue: current,
-                  onChanged: (value) async {
-                    if (value == null || value == current) return;
-                    await SyncPreferenceService.instance.setThemeModeByUser(
-                      value,
-                    );
-                    ref.read(appThemeModeProvider.notifier).state = value;
-                    unawaited(_pushPendingProfilePreferences(ref));
-                    if (context.mounted) Navigator.pop(context);
-                  },
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: AppThemeMode.values
-                        .map(
-                          (mode) => RadioListTile<AppThemeMode>(
-                            title: Text(mode.label),
-                            subtitle:
-                                mode == AppThemeMode.system
-                                    ? const Text(
-                                      'Follows your device’s appearance',
-                                    )
-                                    : null,
-                            value: mode,
-                          ),
-                        )
-                        .toList(growable: false),
-                  ),
-                ),
-              ],
-            ),
-          ),
+  ) async {
+    final choice = await showAppearanceSheet<AppThemeMode>(
+      context,
+      ThemePickerSheet(current: current),
     );
+    if (choice == null || choice == current || !context.mounted) return;
+    await SyncPreferenceService.instance.setThemeModeByUser(choice);
+    if (!context.mounted) return;
+    ref.read(appThemeModeProvider.notifier).state = choice;
+    unawaited(_pushPendingProfilePreferences(ref));
   }
 
-  void _showUiTextScalePicker(
+  Future<void> _showUiTextScalePicker(
     BuildContext context,
     WidgetRef ref,
     UiTextScale current,
-  ) {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadii.sheet),
-        ),
-      ),
-      builder:
-          (_) => SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Text size',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                RadioGroup<UiTextScale>(
-                  groupValue: current,
-                  onChanged: (value) async {
-                    if (value == null || value == current) return;
-                    await SyncPreferenceService.instance.setUiTextScaleByUser(
-                      value,
-                    );
-                    ref.read(uiTextScaleProvider.notifier).state = value;
-                    unawaited(_pushPendingProfilePreferences(ref));
-                    if (context.mounted) Navigator.pop(context);
-                  },
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                          UiTextScale.medium,
-                          UiTextScale.small,
-                          UiTextScale.large,
-                        ]
-                        .map(
-                          (scale) => RadioListTile<UiTextScale>(
-                            title: Text(scale.label),
-                            subtitle:
-                                scale == UiTextScale.medium
-                                    ? const Text(
-                                      'Follows your device’s font size',
-                                    )
-                                    : Text(
-                                      scale == UiTextScale.small
-                                          ? 'Slightly smaller than your device setting'
-                                          : 'Slightly larger than your device setting',
-                                    ),
-                            value: scale,
-                          ),
-                        )
-                        .toList(growable: false),
-                  ),
-                ),
-              ],
-            ),
-          ),
+  ) async {
+    final choice = await showAppearanceSheet<UiTextScale>(
+      context,
+      TextSizePickerSheet(current: current),
     );
+    if (choice == null || choice == current || !context.mounted) return;
+    await SyncPreferenceService.instance.setUiTextScaleByUser(choice);
+    if (!context.mounted) return;
+    ref.read(uiTextScaleProvider.notifier).state = choice;
+    unawaited(_pushPendingProfilePreferences(ref));
   }
 
   Future<void> _setSyncEnabled(
@@ -703,132 +590,100 @@ class _ManualSyncSheetState extends State<_ManualSyncSheet> {
 // ── Settings Widgets ───────────────────────────────────────────────────────
 
 class _SectionHeader extends StatelessWidget {
-  final String title;
   const _SectionHeader({required this.title});
+  final String title;
 
   @override
-  Widget build(BuildContext context) => JMSectionLabel(title: title);
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 28, bottom: 10),
+    child: Text(
+      title,
+      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+}
+
+class _RowDivider extends StatelessWidget {
+  const _RowDivider();
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 40),
+    child: Divider(
+      height: 1,
+      color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .5),
+    ),
+  );
 }
 
 class _SettingsTile extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final VoidCallback? onTap;
-  final Widget? trailing;
-
   const _SettingsTile({
     required this.icon,
     required this.title,
     this.subtitle,
     this.onTap,
     this.trailing,
+    this.color,
   });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: JMSurfaceCard(
-        onTap: onTap,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          children: [
-            JMIconBadge(icon: icon, size: 44, iconSize: 21),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle!,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.secondaryTextOf(context),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            trailing ??
-                Icon(
-                  Icons.chevron_right,
-                  color: AppColors.disabledTextOf(context),
-                ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsSwitchTile extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? subtitle;
-  final bool value;
-  final ValueChanged<bool>? onChanged;
-
-  const _SettingsSwitchTile({
-    required this.icon,
-    required this.title,
-    this.subtitle,
-    required this.value,
-    this.onChanged,
-  });
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: JMSurfaceCard(
-        onTap: onChanged == null ? null : () => onChanged!(!value),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          children: [
-            JMIconBadge(icon: icon, size: 44, iconSize: 21),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 3),
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
+          child: Row(
+            children: [
+              Icon(icon, size: 23, color: color ?? colors.onSurfaceVariant),
+              const SizedBox(width: 15),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      subtitle!,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.secondaryTextOf(context),
+                      title,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: color,
                       ),
                     ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Switch(value: value, onChanged: onChanged),
-          ],
+              if (trailing != null || onTap != null) ...[
+                const SizedBox(width: 12),
+                trailing ??
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 21,
+                      color: colors.onSurfaceVariant,
+                    ),
+              ],
+            ],
+          ),
         ),
       ),
     );
   }
-}
-
-extension StringCapitalize on String {
-  String capitalize() =>
-      isEmpty ? this : '${this[0].toUpperCase()}${substring(1)}';
 }

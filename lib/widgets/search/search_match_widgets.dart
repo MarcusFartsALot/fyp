@@ -38,30 +38,27 @@ class SearchMatchPreview extends ConsumerWidget {
         child: const Center(child: Icon(Icons.article_outlined, size: 48)),
       );
     }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Image coordinates stay correct with letterboxing and rotated pages.
-        return Image.memory(
-          preview,
-          fit: BoxFit.contain,
-          frameBuilder:
-              (context, child, frame, sync) => Stack(
-                fit: StackFit.expand,
-                children: [
-                  child,
-                  CustomPaint(
-                    painter: _MatchPainter(
-                      unit,
-                      match.matches
-                          .map((m) => m.bounds)
-                          .whereType<Rect>()
-                          .toList(),
-                    ),
+    // Image coordinates stay correct with letterboxing and rotated pages.
+    return Image.memory(
+      preview,
+      fit: BoxFit.contain,
+      frameBuilder:
+          (context, child, frame, sync) => Stack(
+            fit: StackFit.expand,
+            children: [
+              child,
+              if (frame != null)
+                CustomPaint(
+                  painter: _MatchPainter(
+                    unit,
+                    match.matches
+                        .map((m) => m.bounds)
+                        .whereType<Rect>()
+                        .toList(),
                   ),
-                ],
-              ),
-        );
-      },
+                ),
+            ],
+          ),
     );
   }
 }
