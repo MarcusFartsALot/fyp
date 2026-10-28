@@ -1,3 +1,4 @@
+import '../../widgets/common/library_action.dart';
 // lib/screens/folders/folder_screen.dart
 //
 // The "inside the folder" view. Quick notes, text documents, and notebooks
@@ -304,13 +305,21 @@ class FolderScreen extends ConsumerWidget {
         notification: ref.watch(textDocSyncErrorProvider).valueOrNull,
         onOpen: (item) => _openPage(context, item.page!),
         onRename: (item) => _renamePage(context, ref, item.page!),
-        onDelete: (item) => _confirmDeletePage(context, ref, item.page!),
+        onDelete:
+            (item) => runLibraryAction(
+              context,
+              () => _confirmDeletePage(context, ref, item.page!),
+            ),
         onFavourite: (item, value) async {
           await ref
               .read(textDocRepositoryProvider)
               .editPage(item.page!, isFavourite: value);
         },
-        onCreate: () => _showCreatePageMenu(context, ref, user.id),
+        onCreate:
+            () => runLibraryAction(
+              context,
+              () => _showCreatePageMenu(context, ref, user.id),
+            ),
         onRefresh: () async {
           await ref.read(textDocRepositoryProvider).syncAll(user.id);
           await ref.read(notebookRepositoryProvider).syncAll(user.id);

@@ -35,7 +35,8 @@ class LocalDatabase {
   // v5: canonical paper template values (`dotted_paper`, `squared_paper`).
   // v6: folder favourites, matching the existing page bookmark flag.
   // v7: account-scoped, rebuildable search text and thumbnail cache.
-  static const _dbVersion = 7;
+  // v8: repair missing favourite columns in databases already marked v7.
+  static const _dbVersion = 8;
 
   Database? _db;
 
@@ -101,8 +102,9 @@ class LocalDatabase {
         if (oldVersion >= 4 && oldVersion < 5) {
           await _migrateV4ToV5(db);
         }
-        if (oldVersion < 7) {
+        if (oldVersion < 8) {
           await _migrateFavourites(db);
+          await _createSearchCache(db);
         }
       },
     );
@@ -128,7 +130,7 @@ class LocalDatabase {
   }
 
   Future<void> _createSearchCache(Database db) => db.execute('''
-    CREATE TABLE search_cache (
+    CREATE TABLE IF NOT EXISTS search_cache (
       user_id TEXT NOT NULL, unit_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
       content TEXT NOT NULL, preview BLOB, complete INTEGER NOT NULL DEFAULT 1,
       PRIMARY KEY(user_id, unit_id)

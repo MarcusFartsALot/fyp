@@ -47,6 +47,19 @@ class _EditorState extends State<_Editor> {
             onHome: () {},
           ),
           Text('Editor ${widget.page.id}'),
+          TextButton(
+            onPressed:
+                () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder:
+                        (_) => Scaffold(
+                          appBar: AppBar(title: const Text('Crop preview')),
+                          body: const Text('Adjust region'),
+                        ),
+                  ),
+                ),
+            child: const Text('Open crop preview'),
+          ),
           TextField(
             key: ValueKey('input_${widget.page.id}'),
             controller: controller,
@@ -237,6 +250,34 @@ void main() {
       );
       expect(state.pages.length, 1);
       expect(find.text('Quick thought'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'system Back dismisses a pushed crop without leaving or saving the editor',
+    (tester) async {
+      await mount(tester);
+      await open(tester, 'TextDoc');
+      await tester.enterText(
+        find.byKey(const ValueKey('input_TextDoc')),
+        'Keep editing',
+      );
+      await tester.tap(find.text('Open crop preview'));
+      await tester.pumpAndSettle();
+      expect(find.text('Crop preview'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Crop preview'), findsNothing);
+      expect(find.text('Editor TextDoc'), findsOneWidget);
+      expect(saved, isEmpty);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('input_TextDoc')))
+            .controller!
+            .text,
+        'Keep editing',
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 

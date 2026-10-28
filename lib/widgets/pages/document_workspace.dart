@@ -209,14 +209,16 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
 
   @override
   Widget build(BuildContext context) {
+    final route = ModalRoute.of(context);
     final duration =
         MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : documentTransition;
     return BackButtonListener(
       onBackButtonPressed: () async {
-        if (widget.pageId == null ||
-            ModalRoute.of(context)?.isCurrent == false) {
+        // Back callbacks can run during a route transition. Reuse the route
+        // resolved during build rather than adding an inherited dependency then.
+        if (!mounted || widget.pageId == null || route?.isCurrent == false) {
           return false;
         }
         await goHome();

@@ -1,3 +1,4 @@
+import 'package:jm_notes/theme/app_theme.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -56,6 +57,7 @@ void main() {
     WidgetTester tester,
     MemoryTextDocRepo repo, {
     double width = 390,
+    ThemeData? theme,
   }) async {
     tester.view.physicalSize = Size(width, 844);
     tester.view.devicePixelRatio = 1;
@@ -75,11 +77,13 @@ void main() {
           key: boundary,
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
-            theme: ThemeData.dark().copyWith(
-              textTheme: ThemeData.dark().textTheme.apply(
-                fontFamily: preview ? 'NotebookModern' : null,
-              ),
-            ),
+            theme:
+                theme ??
+                ThemeData.dark().copyWith(
+                  textTheme: ThemeData.dark().textTheme.apply(
+                    fontFamily: preview ? 'NotebookModern' : null,
+                  ),
+                ),
             localizationsDelegates:
                 quill.FlutterQuillLocalizations.localizationsDelegates,
             supportedLocales: quill.FlutterQuillLocalizations.supportedLocales,
@@ -100,6 +104,40 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final dark in [false, true]) {
+    testWidgets(
+      'editor shares app colours and repairs saved OCR list gaps: $dark',
+      (tester) async {
+        final repo = MemoryTextDocRepo();
+        repo.document = repo.document.copyWith(
+          contentDelta: [
+            {'insert': 'First'},
+            {
+              'insert': '\n',
+              'attributes': {'list': 'ordered'},
+            },
+            {'insert': '\n'},
+            {'insert': 'Second'},
+            {
+              'insert': '\n',
+              'attributes': {'list': 'ordered'},
+            },
+          ],
+        );
+        final theme = dark ? AppTheme.darkTheme : AppTheme.lightTheme;
+        await mount(tester, repo, theme: theme);
+        expect(
+          tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+          theme.scaffoldBackgroundColor,
+        );
+        final editor = tester.widget<quill.QuillEditor>(
+          find.byKey(const ValueKey('textdoc_body')),
+        );
+        expect(editor.controller.document.toPlainText(), 'First\nSecond\n');
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   Future<void> capture(WidgetTester tester, String name) async {
     if (!preview) return;
     await tester.runAsync(() async {

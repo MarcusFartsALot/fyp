@@ -17,24 +17,24 @@ class JMAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => Size.fromHeight(
-      bottom != null ? kToolbarHeight + 48 : kToolbarHeight);
+  Size get preferredSize =>
+      Size.fromHeight(bottom != null ? kToolbarHeight + 48 : kToolbarHeight);
 
   @override
   Widget build(BuildContext context) {
     return AppBar(
-      title: showLogo
-          ? Row(
-        children: [
-          const JMLogoWidget(compact: true),
-        ],
-      )
-          : Text(title),
+      title:
+          showLogo
+              ? const Row(children: [JMLogoWidget(compact: true)])
+              : Text(title),
       actions: actions,
-      bottom: bottom != null ? PreferredSize(
-        preferredSize: const Size.fromHeight(48),
-        child: bottom!,
-      ) : null,
+      bottom:
+          bottom != null
+              ? PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: bottom!,
+              )
+              : null,
     );
   }
 }

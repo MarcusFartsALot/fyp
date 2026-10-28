@@ -17,7 +17,8 @@ import '../../../data/page_model.dart';
 
 import '../../../data/table_embed_model.dart';
 import '../../../data/textdoc_attachment_embed.dart';
-import '../../../data/textdoc_ocr_insert.dart';
+import '../../../data/structured_ocr.dart';
+import '../../../widgets/pages/ocr_review_screen.dart';
 import '../../../data/text_document_model.dart';
 import '../../../providers/providers.dart';
 import '../../../repositories/textdoc_repository.dart';
@@ -27,8 +28,12 @@ import '../../../widgets/pages/textdoc_grid_editor.dart';
 import '../../../widgets/notebook/notebook_audio_sheet.dart';
 import '../../../widgets/notebook/notebook_tool_sheets.dart';
 import '../../../services/ocr_text_service.dart';
+import '../../../widgets/pages/ocr_region_editor.dart';
 import '../../../services/textdoc_attachment_storage.dart';
 import '../../../theme/app_theme.dart';
+import '../../../theme/textdoc_theme.dart';
+import '../../../data/textdoc_content.dart';
+import '../../../providers/library_preview_provider.dart';
 import '../../../widgets/common/jm_surface_card.dart';
 
 import '../../../widgets/pages/textdoc_attachment_menu.dart';
@@ -171,16 +176,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   }
 
   quill.Document _documentFromInitialContent(_InitialTextDocContent content) {
-    final delta = content.delta;
-    if (delta != null) {
-      try {
-        return quill.Document.fromJson(normalizeJMTableDelta(delta));
-      } catch (_) {
-        return quill.Document()..insert(0, content.plainText);
-      }
-    }
-    if (content.plainText.isEmpty) return quill.Document();
-    return quill.Document()..insert(0, content.plainText);
+    return decodeTextDocContent(content.delta, content.plainText);
   }
 
   _TextDocSnapshot get _currentSnapshot {
@@ -273,6 +269,17 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
       userId: widget.page.userId,
       contentDelta: snapshot.delta,
       plainText: snapshot.plainText,
+    );
+    // Home can stay mounted behind the workspace; its autoDispose cache may
+    // otherwise survive content-only edits with unchanged page metadata.
+    if (!mounted) return;
+    ref.invalidate(
+      libraryPreviewProvider((
+        userId: widget.page.userId,
+        pageId: widget.page.id,
+        type: widget.page.pageType,
+        updatedAt: _currentPage.updatedAt,
+      )),
     );
   }
 
@@ -506,33 +513,58 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
         if (source == ImageSource.camera && !await _requestCameraPermission()) {
           return;
         }
-        final image = await _imagePicker.pickImage(source: source);
+        final image = await _imagePicker.pickImage(
+          source: source,
+          maxWidth: 2400,
+          maxHeight: 2400,
+          imageQuality: 92,
+        );
         if (image == null) return;
 
-        final text = await _ocrTextService.recognizeImage(image.path);
+        if (!mounted) return;
+        final crop = await selectOcrRegion(context, image.path);
+        if (crop == null) return;
+        final String text;
+        try {
+          text = await _ocrTextService.recognizeImage(crop.path);
+        } finally {
+          await crop.parent.delete(recursive: true);
+        }
         if (text.trim().isEmpty) {
           _showEditorMessage(
-            'No readable text detected in the selected image regions.',
+            'No readable text found. Try a sharper photo, better lighting, or a different text area.',
           );
           return;
         }
         if (!mounted) return;
-        final editedText = await showDialog<String>(
-          context: context,
-          builder:
-              (dialogContext) => _OcrPreviewDialog(
-                title: documentMode ? 'Scanned Document' : 'Scanned Text',
-                imagePath: image.path,
-                recognizedText: text,
-              ),
+        final reviewed = await Navigator.of(context).push<List<dynamic>>(
+          MaterialPageRoute(builder: (_) => OcrReviewScreen(text: text)),
         );
-        if (editedText == null || editedText.trim().isEmpty) return;
-        insertRecognizedText(_controller, editedText);
-        _editorFocusNode.requestFocus();
-        _showEditorMessage('Text successfully extracted from image.');
+        if (!mounted || reviewed == null) return;
+        final added = appendRecognizedDocument(
+          _controller,
+          quill.Document.fromJson(reviewed),
+        );
+        if (!added) {
+          _showEditorMessage(
+            'No text was added because the reviewed text is empty.',
+          );
+          return;
+        }
+        _editorFocusNode.unfocus();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _editorScrollController.hasClients) {
+            _editorScrollController.animateTo(
+              _editorScrollController.position.maxScrollExtent,
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOut,
+            );
+          }
+        });
+        _showEditorMessage('Extracted text added below your existing content.');
       },
       failureMessage:
-          'Text recognition engine failed to load. Please try again.',
+          'Could not read this image. Try a clearer photo or another image.',
       includeErrorDetails: false,
     );
   }
@@ -919,7 +951,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
       backgroundColor: Colors.transparent,
       builder:
           (context) => Theme(
-            data: ThemeData.dark(useMaterial3: true),
+            data: Theme.of(context),
             child: NotebookAudioSheet(
               notebookId: 'textdoc_${widget.page.id}',
               isTextDocument: true,
@@ -1063,14 +1095,15 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return PopScope(
-      canPop: DocumentWorkspaceScope.maybeOf(context) != null || _allowPop,
+      canPop: workspace != null || _allowPop,
       onPopInvokedWithResult: (didPop, _) async {
-        if (!didPop && DocumentWorkspaceScope.maybeOf(context) == null) {
+        // Resolve inherited state during build, never while Back deactivates it.
+        if (mounted && !didPop && workspace == null) {
           await _exitEditor();
         }
       },
       child: Scaffold(
-        backgroundColor: dark ? const Color(0xFF090909) : Colors.white,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: Column(
           children: [
             TextDocNavigation(
@@ -1082,6 +1115,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
               onFormat: _showFormat,
               onTable: _insertTable,
               onAudio: _recordAudio,
+              onImageToText: () => _scanText(documentMode: true),
               onShare: _showShare,
               enabled: _loaded && !_isExiting,
             ),
@@ -1143,11 +1177,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
                                 controller: _titleController,
                                 focusNode: _titleFocus,
                                 maxLines: null,
-                                style: TextStyle(
-                                  fontSize: 38,
-                                  fontWeight: FontWeight.bold,
-                                  color: dark ? Colors.white : Colors.black87,
-                                ),
+                                style: textDocTitleStyle(context),
                                 decoration: const InputDecoration(
                                   hintText: 'Untitled',
                                   filled: false,
@@ -1225,7 +1255,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
               ),
             ),
             Material(
-              color: dark ? const Color(0xFF171819) : const Color(0xFFF6F7FA),
+              color: Theme.of(context).colorScheme.surface,
               child: SafeArea(
                 top: false,
                 child: SizedBox(
@@ -1346,88 +1376,6 @@ class _CompactChoiceSheet<T> extends StatelessWidget {
         ),
       ),
     ),
-  );
-}
-
-class _OcrPreviewDialog extends StatefulWidget {
-  const _OcrPreviewDialog({
-    required this.title,
-    required this.imagePath,
-    required this.recognizedText,
-  });
-
-  final String title;
-  final String imagePath;
-  final String recognizedText;
-
-  @override
-  State<_OcrPreviewDialog> createState() => _OcrPreviewDialogState();
-}
-
-class _OcrPreviewDialogState extends State<_OcrPreviewDialog> {
-  late final TextEditingController _textController = TextEditingController(
-    text: widget.recognizedText,
-  );
-
-  @override
-  void dispose() {
-    _textController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 520),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            JMSurfaceCard(
-              padding: EdgeInsets.zero,
-              child: SizedBox(
-                height: 150,
-                width: double.infinity,
-                child: Image.file(
-                  File(widget.imagePath),
-                  fit: BoxFit.cover,
-                  errorBuilder:
-                      (_, __, ___) => const Center(
-                        child: Icon(Icons.image_not_supported_outlined),
-                      ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'Review the extracted text',
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _textController,
-              minLines: 5,
-              maxLines: 10,
-              autofocus: true,
-              decoration: const InputDecoration(hintText: 'Recognized text'),
-            ),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton.icon(
-        onPressed: () => Navigator.pop(context, _textController.text),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Insert Text'),
-      ),
-    ],
   );
 }
 

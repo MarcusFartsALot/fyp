@@ -18,6 +18,7 @@ class TextDocNavigation extends StatelessWidget {
     required this.onTable,
     required this.onAudio,
     required this.onShare,
+    this.onImageToText,
     this.enabled = true,
   });
   final String title;
@@ -30,6 +31,7 @@ class TextDocNavigation extends StatelessWidget {
       onAudio,
       onShare;
   final bool enabled;
+  final VoidCallback? onImageToText;
 
   Widget button(String tip, IconData icon, VoidCallback action) => IconButton(
     key: ValueKey('textdoc_${tip.toLowerCase().replaceAll(' ', '_')}'),
@@ -88,6 +90,12 @@ class TextDocNavigation extends StatelessWidget {
                 ),
                 button('Insert table', Icons.table_chart_outlined, onTable),
                 button('Record audio', Icons.mic_none_rounded, onAudio),
+                if (onImageToText != null)
+                  button(
+                    'Image to text',
+                    Icons.document_scanner_outlined,
+                    onImageToText!,
+                  ),
                 const Spacer(),
                 button('Share and export', Icons.ios_share, onShare),
                 const IconButton(

@@ -1,3 +1,4 @@
+import '../../widgets/common/library_action.dart';
 // lib/screens/home/home_screen.dart
 //
 // Home now doubles as the folder list: it shows every folder the user has
@@ -305,7 +306,9 @@ class HomeScreen extends ConsumerWidget {
         notification: notification,
         profileName: profile?.fullName ?? '',
         avatarUrl: avatar,
-        onCreate: () => _showCreateMenu(context, ref),
+        onCreate:
+            () =>
+                runLibraryAction(context, () => _showCreateMenu(context, ref)),
         onSearch: () => context.push('/search'),
         onOpen:
             (item) =>
@@ -320,8 +323,14 @@ class HomeScreen extends ConsumerWidget {
         onDelete:
             (item) =>
                 item.folder != null
-                    ? _confirmDeleteFolder(context, ref, item.folder!)
-                    : _confirmDeletePage(context, ref, item.page!),
+                    ? runLibraryAction(
+                      context,
+                      () => _confirmDeleteFolder(context, ref, item.folder!),
+                    )
+                    : runLibraryAction(
+                      context,
+                      () => _confirmDeletePage(context, ref, item.page!),
+                    ),
         onFavourite: (item, value) async {
           if (item.folder != null) {
             await ref

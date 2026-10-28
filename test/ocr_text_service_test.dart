@@ -1,35 +1,79 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/services/ocr_text_service.dart';
 
 void main() {
-  group('orderRecognizedText', () {
-    test('orders blocks top-to-bottom and same-row blocks left-to-right', () {
-      const blocks = <JMOcrTextBlock>[
-        JMOcrTextBlock(text: 'bottom', top: 80, left: 0),
-        JMOcrTextBlock(text: 'right', top: 12, left: 120),
-        JMOcrTextBlock(text: 'left', top: 10, left: 10),
-      ];
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('google_mlkit_text_recognizer');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  const service = GoogleMlKitOcrTextService();
+  final calls = <MethodCall>[];
 
-      expect(orderRecognizedText(blocks), 'left\nright\nbottom');
-    });
+  Map<String, Object> block(String text) => {
+    'text': text,
+    'rect': <String, double>{},
+    'recognizedLanguages': <String>[],
+    'points': <Object>[],
+    'lines': <Object>[],
+  };
 
-    test('omits blank regions and trims recognized block text', () {
-      const blocks = <JMOcrTextBlock>[
-        JMOcrTextBlock(text: '  First  ', top: 0, left: 0),
-        JMOcrTextBlock(text: '   ', top: 20, left: 0),
-        JMOcrTextBlock(text: 'Second', top: 40, left: 0),
-      ];
+  setUp(calls.clear);
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-      expect(orderRecognizedText(blocks), 'First\nSecond');
-    });
-
-    test('returns an empty string when no readable text is present', () {
+  test(
+    'uses local Latin OCR, retains block paragraphs and closes the engine',
+    () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'vision#closeTextRecognizer') return null;
+        return {
+          'text': 'First line\nSecond line\nNext paragraph',
+          'blocks': [
+            block(' First line\nSecond line '),
+            block(' '),
+            block('Next paragraph'),
+          ],
+        };
+      });
       expect(
-        orderRecognizedText(
-          const [JMOcrTextBlock(text: '  ', top: 0, left: 0)],
-        ),
-        isEmpty,
+        await service.recognizeImage('/local/image.png'),
+        'First line\nSecond line\n\nNext paragraph',
       );
+      expect(calls.map((call) => call.method), [
+        'vision#startTextRecognizer',
+        'vision#closeTextRecognizer',
+      ]);
+      final arguments = calls.first.arguments as Map;
+      expect(arguments['script'], 0);
+      expect((arguments['imageData'] as Map)['path'], '/local/image.png');
+      expect((calls.last.arguments as Map)['id'], arguments['id']);
+    },
+  );
+
+  test('empty detection returns empty text and releases the engine', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'vision#startTextRecognizer'
+          ? {'text': '', 'blocks': <Object>[]}
+          : null;
     });
+    expect(await service.recognizeImage('/local/blank.png'), isEmpty);
+    expect(calls.last.method, 'vision#closeTextRecognizer');
+  });
+
+  test('native OCR failure still releases its engine', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      if (call.method == 'vision#startTextRecognizer') {
+        throw PlatformException(code: 'invalid_image');
+      }
+      return null;
+    });
+    await expectLater(
+      service.recognizeImage('/local/broken.png'),
+      throwsA(isA<PlatformException>()),
+    );
+    expect(calls.last.method, 'vision#closeTextRecognizer');
   });
 }

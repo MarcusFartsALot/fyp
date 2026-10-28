@@ -60,16 +60,16 @@ class _LocalDbDebugScreenState extends State<LocalDbDebugScreen> {
               final f = folders[i];
               return ListTile(
                 leading: CircleAvatar(
-                  backgroundColor: f.displayColor.withOpacity(0.15),
+                  backgroundColor: f.displayColor.withValues(alpha: 0.15),
                   child: Icon(f.displayIcon, color: f.displayColor, size: 18),
                 ),
                 title: Text(f.folderName),
                 subtitle: Text(
                   'id: ${f.id}\n'
-                      'user_id: ${f.userId}\n'
-                      'sync_status: ${f.syncStatus.value}\n'
-                      'deleted_at: ${f.deletedAt ?? "-"}\n'
-                      'updated_at: ${f.updatedAt}',
+                  'user_id: ${f.userId}\n'
+                  'sync_status: ${f.syncStatus.value}\n'
+                  'deleted_at: ${f.deletedAt ?? "-"}\n'
+                  'updated_at: ${f.updatedAt}',
                   style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
                 ),
                 isThreeLine: true,
