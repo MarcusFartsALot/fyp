@@ -1,4 +1,3 @@
-import 'package:jm_notes/widgets/search/search_match_widgets.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -9,7 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:jm_notes/widgets/search/search_match_widgets.dart';
 import 'package:jm_notes/data/notebook_element.dart';
+import 'package:jm_notes/data/library_item.dart';
+import 'package:jm_notes/data/page_model.dart';
+import 'package:jm_notes/search/search_models.dart';
 import 'package:jm_notes/data/text_document_model.dart';
 import 'package:jm_notes/search/search_controller.dart';
 import 'package:jm_notes/search/search_recognizer.dart';
@@ -38,6 +41,7 @@ void main() {
     double scale = 1,
     Size size = const Size(390, 844),
     bool startHome = false,
+    SearchLibrary Function()? library,
     FakeSearchRecognizer? recognizer,
   }) async {
     SharedPreferences.setMockInitialValues({});
@@ -45,7 +49,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    source = MemorySearchSource();
+    source = MemorySearchSource(build: library ?? sampleSearchLibrary);
     if (Platform.environment['SEARCH_PREVIEW'] == '1') {
       await tester.runAsync(() async {
         for (final family in ['Inter', 'Arial', 'Roboto', 'NotebookModern']) {
@@ -204,15 +208,31 @@ void main() {
     });
   }
 
-  testWidgets('home search opens a dedicated screen and close returns home', (
+  testWidgets('search has separate back and clear actions and returns home', (
     tester,
   ) async {
     await mount(tester, startHome: true);
     await tester.tap(find.byTooltip('Search'));
     await tester.pumpAndSettle();
     expect(find.byType(LibrarySearchScreen), findsOneWidget);
-    expect(find.text('Search documents and folders'), findsNothing);
-    await tester.tap(find.byTooltip('Close search'));
+    expect(find.text('Search documents and folders'), findsOneWidget);
+    expect(find.byTooltip('Close search'), findsNothing);
+    await query(tester);
+    expect(
+      tester.getCenter(find.byTooltip('Back')).dx,
+      lessThan(
+        tester.getCenter(find.byKey(const ValueKey('library-search-input'))).dx,
+      ),
+    );
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pump();
+    expect(find.byType(LibrarySearchScreen), findsOneWidget);
+    expect(find.text('Find anything in your notes'), findsOneWidget);
+    expect(find.byTooltip('Clear search'), findsNothing);
+    // Clearing cancels any delayed query so old results cannot reappear.
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(find.text('Find anything in your notes'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(find.text('Documents'), findsOneWidget);
   });
@@ -263,10 +283,66 @@ void main() {
           await tester.tap(find.text('p. 1'));
           await tester.pumpAndSettle();
           expect(find.text('Opened book'), findsOneWidget);
+          // Search opens the existing workspace instead of pushing a second
+          // copy of the shell Navigator onto the stack.
+          expect(router.canPop(), isFalse);
           expect(container.read(searchDestinationProvider)?.sheetId, 'sheet-0');
         },
       );
     }
+  }
+
+  for (final scale in [1.0, 1.5, 2.0]) {
+    testWidgets(
+      'mixed-script TextDoc excerpts fit small screens at scale $scale',
+      (tester) async {
+        final item = LibraryItem.page(
+          NotePage(
+            id: 'mixed',
+            userId: 'owner',
+            pageType: PageType.textdoc,
+            pageTitle: 'Test 🌼 中文研究 notes',
+            createdAt: searchDate,
+            updatedAt: searchDate,
+          ),
+        );
+        await mount(
+          tester,
+          dark: true,
+          scale: scale,
+          size: const Size(320, 700),
+          library:
+              () => SearchLibrary(
+                [item],
+                [
+                  SearchUnit(
+                    item: item,
+                    id: 'mixed-text',
+                    number: 1,
+                    fingerprint: 'mixed-v1',
+                    text: const [
+                      SearchText(
+                        '有没有玩过 Roblox/CSGO/元气骑士 英文研究资料 🌼\n'
+                        'Roblox Java Practical Exercise: Software Corrective Maintenance',
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+        );
+        for (final term in ['roblox', 'Test']) {
+          await tester.enterText(
+            find.byKey(const ValueKey('library-search-input')),
+            term,
+          );
+          await tester.pump(const Duration(milliseconds: 220));
+          await tester.testTextInput.receiveAction(TextInputAction.search);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+        await capture(tester, 'search-mixed-$scale');
+      },
+    );
   }
 
   testWidgets('type filter narrows the results on a larger screen', (

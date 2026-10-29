@@ -1,11 +1,10 @@
 // lib/main.dart
-import 'dart:async'; // ── 1. Added for StreamSubscription ──
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pdfrx/pdfrx.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config/app_config.dart';
 import 'data/models.dart';
@@ -19,17 +18,41 @@ import 'services/secure_auth_storage.dart';
 import 'services/auth_link_handler.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await pdfrxFlutterInitialize();
+  try {
+    // Keep Android's native launch surface until the actual application is
+    // ready. There is no intermediate Flutter logo page or loading spinner.
+    runApp(await _initializeApp());
+  } catch (error, stack) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: 'app startup',
+      ),
+    );
+    runApp(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        home: const Scaffold(
+          body: Center(
+            child: Padding(
+              padding: EdgeInsets.all(32),
+              child: Text(
+                'Could not start J&M Notes. Close the app and try again.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-    DeviceOrientation.landscapeLeft,
-    DeviceOrientation.landscapeRight,
-  ]);
-
+Future<Widget> _initializeApp() async {
   final sessionStorage =
       kIsWeb
           ? null
@@ -42,18 +65,27 @@ void main() async {
           : SecurePkceStorage(
             projectRef: Uri.parse(AppConfig.supabaseUrl).host.split('.').first,
           );
-  await pkceStorage?.initialize();
-  await Supabase.initialize(
-    url: AppConfig.supabaseUrl,
-    publishableKey: AppConfig.supabaseAnonKey,
-    authOptions: FlutterAuthClientOptions(
-      authFlowType: AuthFlowType.pkce,
-      autoRefreshToken: true,
-      detectSessionInUri: false,
-      localStorage: sessionStorage,
-      pkceAsyncStorage: pkceStorage,
+  // PKCE migration is performed on demand by SecurePkceStorage.getItem.
+  // Ordinary launches do not need to open verification-code storage.
+  await Future.wait([
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]),
+    Supabase.initialize(
+      url: AppConfig.supabaseUrl,
+      publishableKey: AppConfig.supabaseAnonKey,
+      authOptions: FlutterAuthClientOptions(
+        authFlowType: AuthFlowType.pkce,
+        autoRefreshToken: true,
+        detectSessionInUri: false,
+        localStorage: sessionStorage,
+        pkceAsyncStorage: pkceStorage,
+      ),
     ),
-  );
+  ]);
 
   final container = ProviderContainer(
     overrides: [authLocalStorageProvider.overrideWithValue(sessionStorage)],
@@ -65,13 +97,12 @@ void main() async {
     Supabase.instance.client.auth.currentUser?.id,
   );
 
-  runApp(
-    UncontrolledProviderScope(
-      container: container,
-      child: JMNotesApp(onDispose: links.dispose),
-    ),
+  final app = UncontrolledProviderScope(
+    container: container,
+    child: JMNotesApp(onDispose: links.dispose),
   );
   unawaited(links.start());
+  return app;
 }
 
 class JMNotesApp extends ConsumerStatefulWidget {

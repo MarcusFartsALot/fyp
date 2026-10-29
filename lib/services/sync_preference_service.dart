@@ -146,7 +146,12 @@ class SyncPreferenceService {
   Future<void> _persistDeviceAppearance() async {
     final theme = _themeMode.value;
     final textScale = _uiTextScale.value;
-    await _preferences!.setString(_deviceThemeKey, theme);
-    await _preferences!.setString(_deviceTextScaleKey, textScale);
+    final preferences = _preferences!;
+    await Future.wait([
+      if (preferences.getString(_deviceThemeKey) != theme)
+        preferences.setString(_deviceThemeKey, theme),
+      if (preferences.getString(_deviceTextScaleKey) != textScale)
+        preferences.setString(_deviceTextScaleKey, textScale),
+    ]);
   }
 }

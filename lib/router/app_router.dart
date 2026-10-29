@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'library_fade_page.dart';
 import '../data/folder_model.dart';
 import '../data/page_model.dart';
 import '../providers/providers.dart';
@@ -22,13 +23,14 @@ import '../screens/pages/textdoc/textdoc_editor_loader.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final auth = ref.read(authServiceProvider);
-  Page<void> documentsPage() {
+  Page<void> documentsPage(BuildContext context) {
     final userId = auth.auth.currentUser!.id;
     // Home and editor URLs share one live library below the retained editors.
     // A stable page key preserves its scroll position and loaded thumbnails.
-    return NoTransitionPage<void>(
+    return LibraryFadePage(
       key: ValueKey('documents_library_$userId'),
       child: HomeScreen(userId: userId),
+      reduceMotion: MediaQuery.disableAnimationsOf(context),
     );
   }
 
@@ -127,28 +129,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) {
               final folderId = state.pathParameters['folderId']!;
               final extraFolder = state.extra as Folder?;
-              final reduceMotion = MediaQuery.disableAnimationsOf(context);
-              return CustomTransitionPage<void>(
+              return LibraryFadePage(
                 key: state.pageKey,
-                transitionDuration:
-                    reduceMotion ? Duration.zero : documentTransition,
-                reverseTransitionDuration:
-                    reduceMotion ? Duration.zero : documentTransition,
+                reduceMotion: MediaQuery.disableAnimationsOf(context),
                 child: FolderDetailLoader(
                   folderId: folderId,
                   initialFolder: extraFolder,
                 ),
-                transitionsBuilder: (
-                  context,
-                  animation,
-                  secondaryAnimation,
-                  child,
-                ) {
-                  final eased = animation.drive(
-                    CurveTween(curve: documentFadeCurve),
-                  );
-                  return FadeTransition(opacity: eased, child: child);
-                },
               );
             },
           ),
@@ -166,33 +153,42 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/home',
                 name: 'home',
-                pageBuilder: (context, state) => documentsPage(),
+                pageBuilder: (context, state) => documentsPage(context),
               ),
               // Editors are painted by DocumentWorkspace above this library.
               // Keep the real library visible under both ends of their fades.
               GoRoute(
                 path: '/pages/:pageType/:pageId',
                 name: 'home-page-detail',
-                pageBuilder: (context, state) => documentsPage(),
+                pageBuilder: (context, state) => documentsPage(context),
               ),
               GoRoute(
                 path: '/folders/:folderId/pages/:pageType/:pageId',
                 name: 'page-detail',
-                pageBuilder: (context, state) => documentsPage(),
+                pageBuilder: (context, state) => documentsPage(context),
               ),
               GoRoute(
                 path: '/favourites',
                 name: 'favourites',
-                builder:
-                    (context, state) => HomeScreen(
-                      userId: auth.auth.currentUser!.id,
-                      favouritesOnly: true,
+                pageBuilder:
+                    (context, state) => LibraryFadePage(
+                      key: state.pageKey,
+                      reduceMotion: MediaQuery.disableAnimationsOf(context),
+                      child: HomeScreen(
+                        userId: auth.auth.currentUser!.id,
+                        favouritesOnly: true,
+                      ),
                     ),
               ),
               GoRoute(
                 path: '/settings',
                 name: 'settings',
-                builder: (context, state) => const SettingsScreen(),
+                pageBuilder:
+                    (context, state) => LibraryFadePage(
+                      key: state.pageKey,
+                      reduceMotion: MediaQuery.disableAnimationsOf(context),
+                      child: const SettingsScreen(),
+                    ),
               ),
             ],
           ),

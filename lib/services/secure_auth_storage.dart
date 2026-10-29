@@ -45,11 +45,6 @@ class SecurePkceStorage extends GotrueAsyncStorage {
     : storage = storage ?? const FlutterSecureStorage();
   final String projectRef;
   final FlutterSecureStorage storage;
-  // Migrate a pending link from the SDK's previous default store at startup.
-  Future<void> initialize() async {
-    await getItem(key: 'supabase.auth.token-code-verifier');
-  }
-
   String _key(String key) => '$projectRef:$key';
   @override
   Future<String?> getItem({required String key}) async {

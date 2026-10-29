@@ -34,7 +34,21 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     _debounce = Timer(const Duration(milliseconds: 180), () {
       if (mounted) setState(() => _query = value.trim());
     });
-    setState(() {});
+  }
+
+  void _clearSearch() {
+    _debounce?.cancel();
+    _input.clear();
+    setState(() => _query = '');
+  }
+
+  void _goBack() {
+    FocusScope.of(context).unfocus();
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/home');
+    }
   }
 
   Future<void> _open(LibraryItem item, [SearchUnit? unit]) async {
@@ -45,11 +59,13 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
         unit!.sheet!.id,
       );
     }
-    await context.push(
-      item.folder != null
-          ? '/folders/${item.id}'
-          : '/pages/${item.type}/${item.id}',
-    );
+    if (item.folder == null) {
+      // Editors belong to the existing workspace. Pushing this URL from
+      // search can mount the same library Navigator twice.
+      context.go('/pages/${item.type}/${item.id}');
+      return;
+    }
+    await context.push('/folders/${item.id}');
     if (mounted) {
       ref.invalidate(searchPreviewProvider);
       unawaited(ref.read(librarySearchProvider(widget.userId)).refresh());
@@ -59,64 +75,63 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(librarySearchProvider(widget.userId));
-    final results = searchLibrary(state.library, _query, type: _type);
     final all = searchLibrary(state.library, _query);
+    final results =
+        _type == null ? all : searchLibrary(state.library, _query, type: _type);
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
               child: Row(
                 children: [
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('library-search-input'),
-                      controller: _input,
-                      autofocus: true,
-                      textInputAction: TextInputAction.search,
-                      onChanged: _changed,
-                      onSubmitted: (v) {
-                        _debounce?.cancel();
-                        setState(() => _query = v.trim());
-                        FocusScope.of(context).unfocus();
-                      },
-                      decoration: InputDecoration(
-                        hintText: 'Search all notes',
-                        prefixIcon: const Icon(Icons.search),
-                        filled: true,
-                        fillColor: colors.surfaceContainerHighest,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(32),
-                          borderSide: BorderSide.none,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(32),
-                          borderSide: BorderSide.none,
-                        ),
-                        suffixIcon:
-                            _input.text.isEmpty
-                                ? null
-                                : IconButton(
-                                  tooltip: 'Clear search',
-                                  icon: const Icon(Icons.cancel),
-                                  onPressed: () {
-                                    _input.clear();
-                                    _changed('');
-                                  },
-                                ),
-                      ),
-                    ),
-                  ),
                   IconButton(
-                    tooltip: 'Close search',
-                    onPressed:
-                        () =>
-                            context.canPop()
-                                ? context.pop()
-                                : context.go('/home'),
-                    icon: const Icon(Icons.close, size: 28),
+                    tooltip: 'Back',
+                    onPressed: _goBack,
+                    icon: const Icon(Icons.arrow_back_rounded),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _input,
+                      builder:
+                          (context, value, _) => TextField(
+                            key: const ValueKey('library-search-input'),
+                            controller: _input,
+                            autofocus: true,
+                            textInputAction: TextInputAction.search,
+                            onChanged: _changed,
+                            onSubmitted: (v) {
+                              _debounce?.cancel();
+                              setState(() => _query = v.trim());
+                              FocusScope.of(context).unfocus();
+                            },
+                            decoration: InputDecoration(
+                              hintText: 'Search documents and folders',
+                              prefixIcon: const Icon(Icons.search),
+                              filled: true,
+                              fillColor: colors.surfaceContainerHighest,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(32),
+                                borderSide: BorderSide.none,
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(32),
+                                borderSide: BorderSide.none,
+                              ),
+                              suffixIcon:
+                                  value.text.isEmpty
+                                      ? null
+                                      : IconButton(
+                                        tooltip: 'Clear search',
+                                        icon: const Icon(Icons.cancel),
+                                        onPressed: _clearSearch,
+                                      ),
+                            ),
+                          ),
+                    ),
                   ),
                 ],
               ),
@@ -415,7 +430,20 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   );
 
   Widget _horizontalTitles(List<LibraryItem> items) => SizedBox(
-    height: 191 + 3 * _searchLineHeight(context),
+    height: items
+        .map(
+          (item) =>
+              191 +
+              _searchTextHeight(
+                context,
+                item.name,
+                width: 148,
+                maxLines: 2,
+                bold: true,
+              ) +
+              _searchTextHeight(context, _typeLabel(item.type), width: 148),
+        )
+        .fold<double>(0, (a, b) => a > b ? a : b),
     child: ListView.separated(
       scrollDirection: Axis.horizontal,
       itemCount: items.length,
@@ -494,7 +522,25 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
         ),
         const SizedBox(height: 8),
         SizedBox(
-          height: 188 + 3 * _searchLineHeight(context),
+          height: doc.pages
+              .map(
+                (match) =>
+                    188 +
+                    _searchTextHeight(
+                      context,
+                      match.unit.sheet == null
+                          ? 'Document text'
+                          : 'p. ${match.unit.number}',
+                      width: 210,
+                    ) +
+                    _searchTextHeight(
+                      context,
+                      searchSnippet(match.matches.first.text, _query),
+                      width: 210,
+                      maxLines: 2,
+                    ),
+              )
+              .fold<double>(0, (a, b) => a > b ? a : b),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: doc.pages.length,
@@ -550,14 +596,28 @@ String _typeLabel(String type) => switch (type) {
   _ => 'Folder',
 };
 
-// Match the actual font metrics and the user's scaler rather than assuming a
-// fixed card height. This also supports nonlinear system text scaling.
-double _searchLineHeight(BuildContext context) {
+// Measure the actual excerpt, including CJK/emoji fallback fonts, rather than
+// multiplying Latin sample-line metrics. Fallback glyphs can make lines taller.
+double _searchTextHeight(
+  BuildContext context,
+  String text, {
+  required double width,
+  int maxLines = 1,
+  bool bold = false,
+}) {
   final painter = TextPainter(
-    text: TextSpan(text: 'Ay', style: Theme.of(context).textTheme.bodyMedium),
+    text: TextSpan(
+      text: text,
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        fontWeight: bold ? FontWeight.w600 : FontWeight.normal,
+      ),
+    ),
+    maxLines: maxLines,
+    ellipsis: '…',
+    locale: Localizations.maybeLocaleOf(context),
     textDirection: Directionality.of(context),
     textScaler: MediaQuery.textScalerOf(context),
-  )..layout();
+  )..layout(maxWidth: width);
   final height = painter.height.ceilToDouble();
   painter.dispose();
   return height;

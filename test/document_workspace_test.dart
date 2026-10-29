@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jm_notes/data/page_model.dart';
+import 'package:jm_notes/router/library_fade_page.dart';
 import 'package:jm_notes/widgets/pages/document_workspace.dart';
 
 NotePage document(String id, String type) => NotePage(
@@ -93,8 +94,9 @@ void main() {
     };
     saved = {};
     fail = false;
-    Page<void> libraryPage() => NoTransitionPage<void>(
+    Page<void> libraryPage() => LibraryFadePage(
       key: const ValueKey('library'),
+      reduceMotion: reducedMotion,
       child: Scaffold(
         body: Column(
           children: [
@@ -131,6 +133,21 @@ void main() {
                 child: child,
               ),
           routes: [
+            GoRoute(
+              path: '/folder',
+              pageBuilder:
+                  (_, state) => CustomTransitionPage<void>(
+                    key: state.pageKey,
+                    child: const Scaffold(body: Text('Folder')),
+                    transitionsBuilder:
+                        (_, animation, _, child) =>
+                            FadeTransition(opacity: animation, child: child),
+                  ),
+            ),
+            GoRoute(
+              path: '/search',
+              builder: (_, _) => const Scaffold(body: Text('Search')),
+            ),
             ShellRoute(
               pageBuilder:
                   (_, state, child) => NoTransitionPage<void>(
@@ -422,6 +439,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Open Notebook').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'pushed folder and search can open editors and return Home repeatedly',
+    (tester) async {
+      await mount(tester);
+      for (final route in ['/folder', '/search', '/folder']) {
+        unawaited(router.push<void>(route));
+        await tester.pumpAndSettle();
+        router.go('/doc/TextDoc');
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await home(tester);
+        expect(tester.takeException(), isNull);
+      }
     },
   );
 

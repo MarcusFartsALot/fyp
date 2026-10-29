@@ -433,6 +433,8 @@ class NotebookRepository {
       throw StateError('This notebook already has an imported PDF.');
     }
 
+    // Initialize PDF support only when importing or rendering a PDF.
+    await pdfrxFlutterInitialize();
     final document = await PdfDocument.openFile(sourcePath);
     try {
       final pageCount = document.pages.length;
