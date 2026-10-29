@@ -68,6 +68,7 @@ void main() {
     String userId = 'owner',
     double scale = 1,
     bool dark = false,
+    String? folderName,
     Size size = const Size(390, 844),
     ValueChanged<LibraryItem>? open,
     Future<void> Function(LibraryItem, bool)? star,
@@ -122,7 +123,17 @@ void main() {
               body: LibraryBrowser(
                 key: ValueKey(userId),
                 userId: userId,
-                items: initial,
+                items: folderName == null ? initial : [],
+                folderName: folderName,
+                onBack: folderName == null ? null : () {},
+                folderActions:
+                    folderName == null
+                        ? null
+                        : IconButton(
+                          tooltip: 'Folder actions',
+                          onPressed: () {},
+                          icon: const Icon(Icons.more_horiz_rounded),
+                        ),
                 favouritesOnly: favourites,
                 profileName: 'Marcus',
                 onOpen: open ?? (_) {},
@@ -145,6 +156,92 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('empty folder header and hint fit at scale $scale', (
+      tester,
+    ) async {
+      await mount(
+        tester,
+        folderName: 'University lecture notes',
+        scale: scale,
+        size: const Size(360, 800),
+      );
+      expect(find.text('This folder is empty'), findsOneWidget);
+      expect(find.text('Create a new document with New'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byTooltip('Folder actions')).dy,
+        greaterThan(tester.getBottomLeft(find.byTooltip('Back')).dy),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'folders and books share a bottom baseline with stars inside their artwork',
+    (tester) async {
+      await mount(tester);
+      final ids = ['folder:f', 'page:n', 'page:q'];
+      final frames = [
+        for (final id in ids)
+          tester.getRect(find.byKey(ValueKey('library_artwork_$id'))),
+      ];
+      expect(
+        frames.every((rect) => (rect.bottom - frames.first.bottom).abs() < .1),
+        isTrue,
+      );
+      expect(frames.first.top, greaterThan(frames[1].top));
+      final folderStar = tester.getRect(
+        find.byTooltip('Add University to Favourites'),
+      );
+      expect(folderStar.top, greaterThanOrEqualTo(frames.first.top));
+      expect(folderStar.bottom, lessThanOrEqualTo(frames.first.bottom));
+      final folderIcon = tester.getRect(
+        find.descendant(
+          of: find.byTooltip('Add University to Favourites'),
+          matching: find.byIcon(Icons.star_border_rounded),
+        ),
+      );
+      final documentIcon = tester.getRect(
+        find.descendant(
+          of: find.byTooltip('Add Lecture notes to Favourites'),
+          matching: find.byIcon(Icons.star_border_rounded),
+        ),
+      );
+      expect(
+        frames.first.right - folderIcon.right,
+        closeTo(frames[2].right - documentIcon.right, .1),
+      );
+      // The star sits below the folder tab, on its front panel.
+      expect(
+        folderIcon.top,
+        greaterThan(frames.first.top + frames.first.height * .23),
+      );
+    },
+  );
+
+  testWidgets(
+    'document thumbnails share a top edge despite different title lengths',
+    (tester) async {
+      await mount(tester);
+      await tester.tap(find.byTooltip('Filter documents and folders'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Documents').last);
+      await tester.pumpAndSettle();
+      final thumbnails =
+          tester
+              .widgetList<LibraryPreview>(find.byType(LibraryPreview))
+              .where((w) => w.item.page != null)
+              .toList();
+      final tops = [
+        for (final preview in thumbnails)
+          tester.getTopLeft(find.byWidget(preview)).dy,
+      ];
+      expect(tops, hasLength(3));
+      // At this screen width all three documents occupy the same grid row.
+      expect(tops.every((top) => (top - tops.first).abs() < .1), isTrue);
+    },
+  );
 
   testWidgets(
     'filter, list view, search, stars and selection preserve document actions',
@@ -283,6 +380,9 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       await mount(tester);
       await capture('home-light');
+      await tester.pumpWidget(const SizedBox());
+      await mount(tester, dark: true, folderName: 'University lecture notes');
+      await capture('folder-empty');
     });
   }
 }

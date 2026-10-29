@@ -11,6 +11,17 @@ import 'textdoc_preview.dart';
 export '../../data/library_preview_data.dart';
 export '../../providers/library_preview_provider.dart';
 
+const documentPreviewAspectRatio = .72;
+const documentCoverRadius = BorderRadius.only(
+  topLeft: Radius.circular(2),
+  bottomLeft: Radius.circular(2),
+  topRight: Radius.circular(12),
+  bottomRight: Radius.circular(12),
+);
+
+double libraryArtworkAspectRatio(LibraryItem item) =>
+    item.folder != null ? folderArtworkAspectRatio : documentPreviewAspectRatio;
+
 class LibraryPreview extends ConsumerWidget {
   const LibraryPreview({super.key, required this.item});
   final LibraryItem item;
@@ -39,34 +50,19 @@ class LibraryPreview extends ConsumerWidget {
               )),
             )
             .valueOrNull;
-    final isBook = page.pageType == PageType.notebook;
     final isText = page.pageType == PageType.textdoc;
     final colors = Theme.of(context).colorScheme;
     return Semantics(
       label: '${labelForPageType(page.pageType)} preview: ${item.name}',
       child: AspectRatio(
-        aspectRatio: .72,
+        aspectRatio: documentPreviewAspectRatio,
         child: Container(
-          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color:
                 isText
                     ? Theme.of(context).scaffoldBackgroundColor
-                    : isBook
-                    ? const Color(0xff48c9e5)
-                    : const Color(0xfffaf9ed),
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(3),
-              topRight: Radius.circular(isBook ? 10 : 7),
-              bottomRight: const Radius.circular(5),
-              bottomLeft: const Radius.circular(3),
-            ),
-            border: Border.all(
-              color:
-                  isText
-                      ? colors.outlineVariant
-                      : Colors.black.withValues(alpha: .13),
-            ),
+                    : colors.surfaceContainerLow,
+            borderRadius: documentCoverRadius,
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: .13),
@@ -75,20 +71,43 @@ class LibraryPreview extends ConsumerWidget {
               ),
             ],
           ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (isText)
-                TextDocPreview(title: item.name, document: data?.document)
-              else if (data?.image != null)
-                Image.memory(
-                  data!.image!,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                )
-              else if (!isBook)
-                const CustomPaint(painter: _RuledPreviewPainter()),
-              if (isText)
+          foregroundDecoration: BoxDecoration(
+            borderRadius: documentCoverRadius,
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: ClipRRect(
+            borderRadius: documentCoverRadius,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (isText)
+                  TextDocPreview(title: item.name, document: data?.document)
+                else if (data?.image != null)
+                  Image.memory(
+                    data!.image!,
+                    fit: BoxFit.contain,
+                    alignment: Alignment.topCenter,
+                    gaplessPlayback: true,
+                  )
+                else
+                  Center(
+                    child: Icon(
+                      iconForPageType(page.pageType),
+                      color: colors.onSurfaceVariant,
+                      size: 30,
+                    ),
+                  ),
+                Positioned(
+                  left: 1,
+                  top: 1,
+                  bottom: 1,
+                  width: 2,
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: colors.onSurface.withValues(alpha: .08),
+                    ),
+                  ),
+                ),
                 Positioned(
                   left: 5,
                   bottom: 5,
@@ -110,37 +129,11 @@ class LibraryPreview extends ConsumerWidget {
                     ),
                   ),
                 ),
-              if (isBook)
-                Positioned(
-                  top: 0,
-                  bottom: 0,
-                  right: 6,
-                  width: 5,
-                  child: ColoredBox(
-                    color: const Color(0xff145e79).withValues(alpha: .25),
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
-}
-
-class _RuledPreviewPainter extends CustomPainter {
-  const _RuledPreviewPainter();
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint =
-        Paint()
-          ..color = const Color(0xffd9ddce)
-          ..strokeWidth = .5;
-    for (double y = 20; y < size.height; y += 6) {
-      canvas.drawLine(Offset(7, y), Offset(size.width - 7, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

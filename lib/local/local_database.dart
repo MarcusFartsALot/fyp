@@ -602,6 +602,34 @@ class LocalDatabase {
     );
   }
 
+  /// Update only modification metadata, atomically. Local saves never wait for
+  /// a network sync queue or overwrite a newer title/favourite/parent folder.
+  Future<bool> touchPageContent({
+    required String pageId,
+    required String userId,
+    required DateTime modifiedAt,
+  }) async {
+    final db = await _database;
+    final stamp = modifiedAt.toUtc().toIso8601String();
+    final count = await db.rawUpdate(
+      '''
+      UPDATE pages SET updated_at = ?,
+        sync_status = CASE WHEN sync_status = ? THEN ? ELSE ? END
+      WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND updated_at < ?
+    ''',
+      [
+        stamp,
+        SyncStatus.pendingCreate.value,
+        SyncStatus.pendingCreate.value,
+        SyncStatus.pendingUpdate.value,
+        pageId,
+        userId,
+        stamp,
+      ],
+    );
+    return count > 0;
+  }
+
   Future<void> deletePageRow(String id) async {
     final db = await _database;
     await db.delete('pages', where: 'id = ?', whereArgs: [id]);

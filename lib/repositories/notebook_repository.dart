@@ -34,12 +34,20 @@ class NotebookSnapshot {
 class NotebookRepository {
   static final NotebookRepository _instance = NotebookRepository._();
   factory NotebookRepository() => _instance;
-  NotebookRepository._();
+  NotebookRepository._()
+    : _local = LocalDatabase.instance,
+      _pages = TextDocRepository();
+  @visibleForTesting
+  NotebookRepository.forTesting({
+    required LocalDatabase local,
+    required TextDocRepository pages,
+  }) : _local = local,
+       _pages = pages;
 
   static const _storageBucket = 'notebook-files';
 
-  final LocalDatabase _local = LocalDatabase.instance;
-  final TextDocRepository _pages = TextDocRepository();
+  final LocalDatabase _local;
+  final TextDocRepository _pages;
   final Uuid _uuid = const Uuid();
   late final _assetUploader = NotebookAssetUploader(
     upload: (storagePath, file) async {
@@ -216,7 +224,7 @@ class NotebookRepository {
               : SyncStatus.pendingUpdate,
     );
     await _local.upsertNotebook(updated);
-    await _emit(page.id);
+    await _emit(page.id, contentChanged: true);
     unawaited(syncNotebook(pageId: page.id, userId: page.userId));
   }
 
@@ -234,7 +242,7 @@ class NotebookRepository {
       now: now,
     );
     await _local.upsertNotebookPage(notebookPage);
-    await _emit(page.id);
+    await _emit(page.id, contentChanged: true);
     unawaited(_queueLatestPagePush(notebookPage.id, page.userId));
     return notebookPage;
   }
@@ -293,7 +301,7 @@ class NotebookRepository {
               : SyncStatus.pendingUpdate,
     );
     await _local.upsertNotebookPage(updated);
-    await _emit(page.id);
+    await _emit(page.id, contentChanged: true);
     unawaited(_queueLatestPagePush(updated.id, page.userId));
   }
 
@@ -327,7 +335,7 @@ class NotebookRepository {
               : SyncStatus.pendingUpdate,
     );
     await _local.upsertNotebookPage(updated);
-    await _emit(page.id);
+    await _emit(page.id, contentChanged: true);
     unawaited(_queueLatestPagePush(updated.id, page.userId));
   }
 
@@ -380,7 +388,7 @@ class NotebookRepository {
             .toList();
     await _local.replaceNotebookPageOrder(remaining);
     await _markOrderSyncPending(page.id);
-    await _emit(page.id);
+    await _emit(page.id, contentChanged: true);
     unawaited(syncNotebook(pageId: page.id, userId: page.userId));
   }
 
@@ -412,7 +420,7 @@ class NotebookRepository {
     }
     await _local.replaceNotebookPageOrder(reordered);
     await _markOrderSyncPending(page.id);
-    await _emit(page.id);
+    await _emit(page.id, contentChanged: true);
     unawaited(syncNotebook(pageId: page.id, userId: page.userId));
   }
 
@@ -461,7 +469,7 @@ class NotebookRepository {
           ),
         );
       }
-      await _emit(page.id);
+      await _emit(page.id, contentChanged: true);
       unawaited(syncNotebook(pageId: page.id, userId: page.userId));
     } finally {
       await document.dispose();
@@ -857,10 +865,20 @@ class NotebookRepository {
     );
   }
 
-  Future<void> _emit(String pageId) async {
+  Future<void> _emit(String pageId, {bool contentChanged = false}) async {
     final notebook = await _local.getNotebook(pageId);
     if (notebook == null) return;
     final pages = await _local.getNotebookPages(pageId);
+    if (contentChanged) {
+      final owner = await _local.getPageById(pageId);
+      if (owner != null && owner.deletedAt == null) {
+        await _pages.recordContentEdit(
+          pageId: pageId,
+          userId: owner.userId,
+          modifiedAt: DateTime.now().toUtc(),
+        );
+      }
+    }
     _controllers[pageId]?.add(
       NotebookSnapshot(notebook: notebook, pages: pages),
     );

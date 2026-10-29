@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+const folderArtworkAspectRatio = 1.12;
+
 /// Layered folder silhouette. The default has no badge; custom icons are
 /// printed directly on the folder front.
 class FolderArtwork extends StatelessWidget {
@@ -8,7 +10,7 @@ class FolderArtwork extends StatelessWidget {
   final IconData? icon;
   @override
   Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 1.12,
+    aspectRatio: folderArtworkAspectRatio,
     child: CustomPaint(
       painter: _FolderPainter(color),
       child: LayoutBuilder(

@@ -36,6 +36,25 @@ full document view. The preview cache is keyed by owner, page, type and revision
 timestamp; saving TextDoc explicitly invalidates its preview because Home may
 remain mounted behind the editor workspace.
 
+All document thumbnails use a clipped book silhouette: nearly square left
+corners, rounded right corners and a subtle binding edge. A fixed title area
+and bottom-aligned artwork keep books and shorter folder icons on the same
+baseline. Favourites/selection indicators are anchored to the artwork itself.
+Notebook/Quick Note artwork is the real
+first-page render using the same paper/ink rendering as the editor; artificial
+cover stripes and fallback ruled paper are not overlaid. PDF/paper colors are
+preserved rather than recoloring the user's page to match app chrome.
+
+Actual TextDoc and canvas changes advance the parent page's modification time
+and publish a library update. Unchanged saves and simple reads do not. The
+local timestamp update is atomic, owner-scoped and monotonic, preserves other
+metadata and pending-create status, and queues existing background sync without
+blocking local edits. Last Modified defaults to newest first; explicit alternate
+sort preferences remain respected. No database schema migration is required.
+Favourite-only changes preserve that modification time for documents and folders,
+so stars do not reorder the library. Sync acknowledgements compare metadata as
+well as timestamps before marking a row synced, preserving newer star changes.
+
 ## Maintenance rules
 
 - Add focused provider files instead of extending the central provider file

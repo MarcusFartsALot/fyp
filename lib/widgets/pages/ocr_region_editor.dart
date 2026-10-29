@@ -1,27 +1,54 @@
-import 'dart:math' as math;
-import 'package:flutter/gestures.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as file_path;
+import '../../config/ocr_config.dart';
+import 'ocr_crop_frame.dart';
+import 'ocr_language_sheet.dart';
 
-/// Returns a temporary PNG crop. The caller owns cleanup after recognition.
-Future<File?> selectOcrRegion(BuildContext context, String path) async {
+/// Returns a separately owned temporary image. Full images keep their encoding;
+/// adjusted regions become PNGs. The caller owns cleanup after recognition.
+Future<File?> selectOcrRegion(
+  BuildContext context,
+  String path, {
+  OcrLanguage language = OcrLanguage.english,
+  ValueChanged<OcrLanguage>? onLanguageChanged,
+}) async {
   final bytes = await File(path).readAsBytes();
   final codec = await ui.instantiateImageCodec(bytes);
-  final frame = await codec.getNextFrame();
-  codec.dispose();
+  final ui.FrameInfo frame;
+  try {
+    frame = await codec.getNextFrame();
+  } finally {
+    codec.dispose();
+  }
   final image = frame.image;
   try {
     if (!context.mounted) return null;
     final route = MaterialPageRoute<Rect>(
-      builder: (_) => OcrRegionEditor(image: image),
+      builder:
+          (_) => OcrRegionEditor(
+            image: image,
+            language: language,
+            onLanguageChanged: onLanguageChanged,
+          ),
     );
     final region = await Navigator.of(context).push<Rect>(route);
     // push() completes at pop, before the outgoing route stops painting.
     // Keep its image alive through Android back and the reverse transition.
     await route.completed;
-    if (region == null) return null;
+    if (region == null || !context.mounted) return null;
+    final extension = file_path.extension(path).toLowerCase();
+    if (region == const Rect.fromLTWH(0, 0, 1, 1) &&
+        const ['.png', '.jpg', '.jpeg'].contains(extension)) {
+      // The crop UI still decodes the preview, but an unchanged image needs
+      // neither a second GPU render nor PNG encoding. Keep a separately owned
+      // temporary copy: caller cleanup must never delete the source directory.
+      return await _writeOcrFile((output) async {
+        await File(path).copy(output.path);
+      }, extension: extension);
+    }
     final source = Rect.fromLTRB(
       region.left * image.width,
       region.top * image.height,
@@ -37,18 +64,25 @@ Future<File?> selectOcrRegion(BuildContext context, String path) async {
       Paint(),
     );
     final picture = recorder.endRecording();
-    final cropped = await picture.toImage(
-      source.width.ceil().clamp(1, image.width),
-      source.height.ceil().clamp(1, image.height),
-    );
-    picture.dispose();
+    final ui.Image cropped;
+    try {
+      cropped = await picture.toImage(
+        source.width.ceil().clamp(1, image.width),
+        source.height.ceil().clamp(1, image.height),
+      );
+    } finally {
+      picture.dispose();
+    }
     try {
       final png = await cropped.toByteData(format: ui.ImageByteFormat.png);
-      final directory = await (await getTemporaryDirectory()).createTemp(
-        'jm-ocr-',
-      );
-      return File('${directory.path}/region.png')
-        ..writeAsBytesSync(png!.buffer.asUint8List());
+      if (png == null) {
+        throw StateError('Could not encode the selected image area.');
+      }
+      return await _writeOcrFile((output) async {
+        await output.writeAsBytes(
+          png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+        );
+      });
     } finally {
       cropped.dispose();
     }
@@ -57,220 +91,207 @@ Future<File?> selectOcrRegion(BuildContext context, String path) async {
   }
 }
 
+Future<File> _writeOcrFile(
+  Future<void> Function(File) write, {
+  String extension = '.png',
+}) async {
+  final directory = await (await getTemporaryDirectory()).createTemp('jm-ocr-');
+  try {
+    final output = File('${directory.path}/region$extension');
+    await write(output);
+    return output;
+  } catch (_) {
+    await directory.delete(recursive: true);
+    rethrow;
+  }
+}
+
 class OcrRegionEditor extends StatefulWidget {
-  const OcrRegionEditor({super.key, required this.image});
+  const OcrRegionEditor({
+    super.key,
+    required this.image,
+    this.language = OcrLanguage.english,
+    this.onLanguageChanged,
+  });
   final ui.Image image;
+  final OcrLanguage language;
+  final ValueChanged<OcrLanguage>? onLanguageChanged;
   @override
   State<OcrRegionEditor> createState() => OcrRegionEditorState();
 }
 
 class OcrRegionEditorState extends State<OcrRegionEditor> {
-  // Keep edge text unless the user deliberately narrows the selection.
   Rect region = const Rect.fromLTWH(0, 0, 1, 1);
-  Offset? start;
+  late OcrLanguage language = widget.language;
+  bool choosingLanguage = false;
+
+  Future<void> chooseLanguage() async {
+    if (choosingLanguage) return;
+    setState(() => choosingLanguage = true);
+    final selected = await showOcrLanguageSheet(context, language);
+    if (!mounted) return;
+    setState(() {
+      choosingLanguage = false;
+      if (selected != null) language = selected;
+    });
+    if (selected != null) widget.onLanguageChanged?.call(selected);
+  }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Select text region'),
-      actions: [
-        IconButton(
-          tooltip: 'Use full image',
-          icon: const Icon(Icons.restart_alt),
-          onPressed:
-              () => setState(() => region = const Rect.fromLTWH(0, 0, 1, 1)),
-        ),
-      ],
-    ),
-    body: SafeArea(
-      child: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(
-              'Move the four corner dots to frame your text, then tap Recognize selected region.',
-            ),
-          ),
-          Expanded(
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: widget.image.width / widget.image.height,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    Offset normalized(Offset p) => Offset(
-                      (p.dx / constraints.maxWidth).clamp(0, 1),
-                      (p.dy / constraints.maxHeight).clamp(0, 1),
-                    );
-                    return GestureDetector(
-                      onPanStart:
-                          (details) =>
-                              start = normalized(details.localPosition),
-                      onPanUpdate: (details) {
-                        if (start == null) return;
-                        final end = normalized(details.localPosition);
-                        setState(() => region = Rect.fromPoints(start!, end));
-                      },
-                      onPanEnd: (_) {
-                        if (region.width * constraints.maxWidth < 48 ||
-                            region.height * constraints.maxHeight < 48) {
-                          setState(
-                            () => region = const Rect.fromLTWH(0, 0, 1, 1),
-                          );
-                        }
-                      },
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          RawImage(image: widget.image, fit: BoxFit.fill),
-                          Positioned.fromRect(
-                            rect: Rect.fromLTWH(
-                              region.left * constraints.maxWidth,
-                              region.top * constraints.maxHeight,
-                              region.width * constraints.maxWidth,
-                              region.height * constraints.maxHeight,
-                            ),
-                            child: IgnorePointer(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: Colors.blue.withValues(alpha: .16),
-                                  border: Border.all(
-                                    color: Colors.blue,
-                                    width: 2,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          for (var corner = 0; corner < 4; corner++)
-                            Positioned(
-                              left: ((corner == 0 || corner == 3
-                                              ? region.left
-                                              : region.right) *
-                                          constraints.maxWidth -
-                                      22)
-                                  .clamp(
-                                    0.0,
-                                    math.max(0.0, constraints.maxWidth - 44),
-                                  ),
-                              top: ((corner < 2 ? region.top : region.bottom) *
-                                          constraints.maxHeight -
-                                      22)
-                                  .clamp(
-                                    0.0,
-                                    math.max(0.0, constraints.maxHeight - 44),
-                                  ),
-                              child: Semantics(
-                                label:
-                                    [
-                                      'Top left corner',
-                                      'Top right corner',
-                                      'Bottom right corner',
-                                      'Bottom left corner',
-                                    ][corner],
-                                child: GestureDetector(
-                                  key: ValueKey('ocr_corner_$corner'),
-                                  dragStartBehavior: DragStartBehavior.down,
-                                  behavior: HitTestBehavior.opaque,
-                                  onPanUpdate: (details) {
-                                    final dx =
-                                        details.delta.dx / constraints.maxWidth;
-                                    final dy =
-                                        details.delta.dy /
-                                        constraints.maxHeight;
-                                    final minWidth = math.min(
-                                      48 / constraints.maxWidth,
-                                      region.width,
-                                    );
-                                    final minHeight = math.min(
-                                      48 / constraints.maxHeight,
-                                      region.height,
-                                    );
-                                    var left = region.left,
-                                        right = region.right;
-                                    var top = region.top,
-                                        bottom = region.bottom;
-                                    if (corner == 0 || corner == 3) {
-                                      left = (left + dx).clamp(
-                                        0.0,
-                                        right - minWidth,
-                                      );
-                                    } else {
-                                      right = (right + dx).clamp(
-                                        left + minWidth,
-                                        1.0,
-                                      );
-                                    }
-                                    if (corner < 2) {
-                                      top = (top + dy).clamp(
-                                        0.0,
-                                        bottom - minHeight,
-                                      );
-                                    } else {
-                                      bottom = (bottom + dy).clamp(
-                                        top + minHeight,
-                                        1.0,
-                                      );
-                                    }
-                                    setState(
-                                      () =>
-                                          region = Rect.fromLTRB(
-                                            left,
-                                            top,
-                                            right,
-                                            bottom,
-                                          ),
-                                    );
-                                  },
-                                  child: SizedBox.square(
-                                    dimension: 44,
-                                    child: Center(
-                                      child: Container(
-                                        width: 20,
-                                        height: 20,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color:
-                                              Theme.of(
-                                                context,
-                                              ).colorScheme.primary,
-                                          border: Border.all(
-                                            color: Colors.white,
-                                            width: 3,
-                                          ),
-                                          boxShadow: const [
-                                            BoxShadow(
-                                              color: Colors.black38,
-                                              blurRadius: 4,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: FilledButton.icon(
-              onPressed:
-                  region.width >= .01 && region.height >= .01
-                      ? () => Navigator.pop(context, region)
-                      : null,
-              icon: const Icon(Icons.document_scanner_outlined),
-              label: const Text('Recognize selected region'),
-            ),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final motion =
+        MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 180);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Select text region'),
+        actions: [
+          IconButton(
+            tooltip: 'Use full image',
+            icon: const Icon(Icons.restart_alt_rounded),
+            onPressed:
+                () => setState(() => region = const Rect.fromLTWH(0, 0, 1, 1)),
           ),
         ],
       ),
-    ),
-  );
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Drag corners to resize. Drag inside to move.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  if (widget.onLanguageChanged != null) ...[
+                    const SizedBox(height: 16),
+                    Material(
+                      color: colors.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(16),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const ValueKey('ocr_language_picker'),
+                        onTap: chooseLanguage,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 13,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.translate_rounded,
+                                color: colors.primary,
+                                size: 22,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Text language',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.labelMedium?.copyWith(
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    AnimatedSwitcher(
+                                      duration: motion,
+                                      child: Align(
+                                        key: ValueKey(language),
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          language.label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.bodyLarge?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              AnimatedRotation(
+                                turns: choosingLanguage ? .5 : 0,
+                                duration: motion,
+                                child: const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: widget.image.width / widget.image.height,
+                    child: OcrCropFrame(
+                      image: widget.image,
+                      region: region,
+                      onChanged: (value) => setState(() => region = value),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Edit before adding to your note.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 16,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    onPressed:
+                        region.width >= .01 && region.height >= .01
+                            ? () => Navigator.pop(context, region)
+                            : null,
+                    icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+                    label: const Text('Extract text'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

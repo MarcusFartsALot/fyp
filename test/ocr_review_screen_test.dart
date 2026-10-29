@@ -25,6 +25,7 @@ void main() {
               textScaler: TextScaler.linear(1.8),
             ),
             child: OcrReviewScreen(
+              sourceImagePath: '/missing-original.png',
               text:
                   'Method 1: Delete a Page\n1. First instruction\n2. Next step',
             ),
@@ -36,6 +37,24 @@ void main() {
       final editor = tester.widget<quill.QuillEditor>(
         find.byType(quill.QuillEditor),
       );
+      final before = editor.controller.document.toDelta().toJson();
+      await tester.runAsync(() async {
+        await tester.tap(find.byTooltip('View original'));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Back to text'), findsOneWidget);
+      final dialog = tester.widget<Dialog>(
+        find.byKey(const ValueKey('ocr_original_image_dialog')),
+      );
+      expect(dialog.clipBehavior, Clip.antiAlias);
+      expect(
+        (dialog.shape as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(24),
+      );
+      await tester.tap(find.text('Back to text'));
+      await tester.pumpAndSettle();
+      expect(editor.controller.document.toDelta().toJson(), before);
       editor.controller.updateSelection(
         const TextSelection(baseOffset: 0, extentOffset: 6),
         quill.ChangeSource.local,
@@ -44,6 +63,11 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.text('Add below existing content'), findsOneWidget);
+      expect(find.textContaining('OCR can misread'), findsNothing);
+      expect(
+        find.text('Edit the text and formatting, then add it to your note.'),
+        findsOneWidget,
+      );
     });
   }
 }

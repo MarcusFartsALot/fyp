@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -79,7 +80,11 @@ void main() {
   late Map<String, NotePage> records;
   late Map<String, String> saved;
   bool fail = false;
-  Future<void> mount(WidgetTester tester, {bool reducedMotion = false}) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    bool reducedMotion = false,
+    Completer<NotePage?>? pendingPage,
+  }) async {
     records = {
       'Notebook': document('Notebook', PageType.notebook),
       'QuickNote': document('QuickNote', PageType.quicknote),
@@ -88,6 +93,21 @@ void main() {
     };
     saved = {};
     fail = false;
+    Page<void> libraryPage() => NoTransitionPage<void>(
+      key: const ValueKey('library'),
+      child: Scaffold(
+        body: Column(
+          children: [
+            const Text('Library'),
+            for (final id in records.keys)
+              TextButton(
+                onPressed: () => router.go('/doc/$id'),
+                child: Text('Open $id'),
+              ),
+          ],
+        ),
+      ),
+    );
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -100,32 +120,39 @@ void main() {
               (context, state, child) => DocumentWorkspace(
                 userId: 'user',
                 pageId: state.pathParameters['id'],
-                resolvePage: (id) async => records[id],
+                resolvePage:
+                    (id) async =>
+                        pendingPage != null && id == 'Notebook'
+                            ? await pendingPage.future
+                            : records[id],
                 editorBuilder: (page) => _Editor(page, saved, () => fail),
                 onHome: () => context.go('/home'),
                 onOpen: (page) => context.go('/doc/${page.id}'),
                 child: child,
               ),
           routes: [
-            GoRoute(
-              path: '/home',
-              builder:
-                  (_, _) => Scaffold(
-                    body: Column(
-                      children: [
-                        const Text('Library'),
-                        for (final id in records.keys)
-                          TextButton(
-                            onPressed: () => router.go('/doc/$id'),
-                            child: Text('Open $id'),
-                          ),
-                      ],
+            ShellRoute(
+              pageBuilder:
+                  (_, state, child) => NoTransitionPage<void>(
+                    key: state.pageKey,
+                    child: Scaffold(
+                      body: child,
+                      bottomNavigationBar: const SizedBox(
+                        height: 48,
+                        child: Text('Documents navigation'),
+                      ),
                     ),
                   ),
-            ),
-            GoRoute(
-              path: '/doc/:id',
-              builder: (_, _) => const SizedBox.shrink(),
+              routes: [
+                GoRoute(
+                  path: '/home',
+                  pageBuilder: (_, state) => libraryPage(),
+                ),
+                GoRoute(
+                  path: '/doc/:id',
+                  pageBuilder: (_, state) => libraryPage(),
+                ),
+              ],
             ),
           ],
         ),
@@ -156,6 +183,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('editor_back')));
     await tester.pumpAndSettle();
     expect(find.text('Library'), findsOneWidget);
+    // A route may exist in the tree while its Navigator transition is stuck
+    // transparent. Hit testing verifies that the actual library is visible.
+    expect(
+      find.text('Open ${records.keys.first}').hitTestable(),
+      findsOneWidget,
+    );
   }
 
   testWidgets(
@@ -322,9 +355,73 @@ void main() {
       await tester.pump(const Duration(milliseconds: 80));
       expect(fade.opacity.value, greaterThan(start));
       expect(fade.opacity.value, lessThan(1));
+      final notebookPane = find.byKey(const ValueKey('document_pane_Notebook'));
+      final stack = tester.widget<Stack>(
+        find.ancestor(of: notebookPane, matching: find.byType(Stack)).first,
+      );
+      expect(
+        stack.children.where((child) => child.key != null).last.key,
+        const ValueKey('document_pane_Notebook'),
+      );
       await tester.pumpAndSettle();
       expect(fade.opacity.value, 1);
       expect(find.text('Editor Notebook'), findsOneWidget);
+    },
+  );
+
+  testWidgets('all document types fade in and out without moving the editor', (
+    tester,
+  ) async {
+    await mount(tester);
+    for (final id in ['Notebook', 'QuickNote', 'TextDoc']) {
+      await tester.tap(find.text('Open $id'));
+      await tester.pump();
+      await tester.pump();
+      final fadeFinder = find.byKey(ValueKey('document_fade_$id'));
+      final fade = tester.widget<FadeTransition>(fadeFinder);
+      final origin = tester.getTopLeft(find.text('Editor $id'));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(fade.opacity.value, inExclusiveRange(0, 1));
+      expect(tester.getTopLeft(find.text('Editor $id')), origin);
+      expect(fade.child, isA<RepaintBoundary>());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('editor_back')));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(fade.opacity.value, inExclusiveRange(0, 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Open $id').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets(
+    'library remains painted during a slow open and both ends of the fade',
+    (tester) async {
+      final pending = Completer<NotePage?>();
+      await mount(tester, pendingPage: pending);
+      await tester.tap(find.text('Open Notebook'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Library'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Open Notebook').hitTestable(), findsNothing);
+      pending.complete(records['Notebook']);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(find.text('Library'), findsOneWidget);
+      expect(find.text('Editor Notebook'), findsOneWidget);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('editor_back')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(find.text('Library'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('Open Notebook').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 

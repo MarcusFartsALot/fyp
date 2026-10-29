@@ -22,6 +22,16 @@ import '../screens/pages/textdoc/textdoc_editor_loader.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final auth = ref.read(authServiceProvider);
+  Page<void> documentsPage() {
+    final userId = auth.auth.currentUser!.id;
+    // Home and editor URLs share one live library below the retained editors.
+    // A stable page key preserves its scroll position and loaded thumbnails.
+    return NoTransitionPage<void>(
+      key: ValueKey('documents_library_$userId'),
+      child: HomeScreen(userId: userId),
+    );
+  }
+
   final router = GoRouter(
     initialLocation: '/home',
     redirect: (context, state) {
@@ -114,46 +124,61 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/folders/:folderId',
             name: 'folder-detail',
-            builder: (context, state) {
+            pageBuilder: (context, state) {
               final folderId = state.pathParameters['folderId']!;
               final extraFolder = state.extra as Folder?;
-              return FolderDetailLoader(
-                folderId: folderId,
-                initialFolder: extraFolder,
+              final reduceMotion = MediaQuery.disableAnimationsOf(context);
+              return CustomTransitionPage<void>(
+                key: state.pageKey,
+                transitionDuration:
+                    reduceMotion ? Duration.zero : documentTransition,
+                reverseTransitionDuration:
+                    reduceMotion ? Duration.zero : documentTransition,
+                child: FolderDetailLoader(
+                  folderId: folderId,
+                  initialFolder: extraFolder,
+                ),
+                transitionsBuilder: (
+                  context,
+                  animation,
+                  secondaryAnimation,
+                  child,
+                ) {
+                  final eased = animation.drive(
+                    CurveTween(curve: documentFadeCurve),
+                  );
+                  return FadeTransition(opacity: eased, child: child);
+                },
               );
-            },
-          ),
-
-          // Type-specific page editor route inside a folder. Including pageType
-          // in the URL lets deep links select the relevant loader directly.
-          GoRoute(
-            path: '/folders/:folderId/pages/:pageType/:pageId',
-            name: 'page-detail',
-            builder: (context, state) {
-              return const SizedBox.shrink();
-            },
-          ),
-
-          GoRoute(
-            path: '/pages/:pageType/:pageId',
-            name: 'home-page-detail',
-            builder: (context, state) {
-              return const SizedBox.shrink();
             },
           ),
 
           // Main shell with bottom nav
           ShellRoute(
-            builder: (context, state, child) => HomeShell(child: child),
+            // The workspace owns editor fades. A default Material route here
+            // would add a second slide/zoom when returning to Documents.
+            pageBuilder:
+                (context, state, child) => NoTransitionPage<void>(
+                  key: state.pageKey,
+                  child: HomeShell(child: child),
+                ),
             routes: [
               GoRoute(
                 path: '/home',
                 name: 'home',
-                builder: (context, state) {
-                  final user = auth.auth.currentUser!;
-
-                  return HomeScreen(userId: user.id);
-                },
+                pageBuilder: (context, state) => documentsPage(),
+              ),
+              // Editors are painted by DocumentWorkspace above this library.
+              // Keep the real library visible under both ends of their fades.
+              GoRoute(
+                path: '/pages/:pageType/:pageId',
+                name: 'home-page-detail',
+                pageBuilder: (context, state) => documentsPage(),
+              ),
+              GoRoute(
+                path: '/folders/:folderId/pages/:pageType/:pageId',
+                name: 'page-detail',
+                pageBuilder: (context, state) => documentsPage(),
               ),
               GoRoute(
                 path: '/favourites',

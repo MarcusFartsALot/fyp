@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'dart:io';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import '../../data/structured_ocr.dart';
 
 class OcrReviewScreen extends StatefulWidget {
-  const OcrReviewScreen({super.key, required this.text});
+  const OcrReviewScreen({super.key, required this.text, this.sourceImagePath});
   final String text;
+  final String? sourceImagePath;
   @override
   State<OcrReviewScreen> createState() => _OcrReviewScreenState();
 }
@@ -34,16 +36,62 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Review extracted text')),
+    appBar: AppBar(
+      title: const Text('Review extracted text'),
+      actions: [
+        if (widget.sourceImagePath != null)
+          IconButton(
+            tooltip: 'View original',
+            icon: const Icon(Icons.image_outlined),
+            onPressed:
+                () => showDialog<void>(
+                  context: context,
+                  builder:
+                      (dialogContext) => Dialog(
+                        key: const ValueKey('ocr_original_image_dialog'),
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: InteractiveViewer(
+                                maxScale: 5,
+                                child: Image.file(
+                                  File(widget.sourceImagePath!),
+                                  fit: BoxFit.contain,
+                                  errorBuilder:
+                                      (_, __, ___) => const Padding(
+                                        padding: EdgeInsets.all(24),
+                                        child: Text(
+                                          'The original image is no longer available.',
+                                        ),
+                                      ),
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialogContext),
+                              child: const Text('Back to text'),
+                            ),
+                          ],
+                        ),
+                      ),
+                ),
+          ),
+      ],
+    ),
     body: SafeArea(
       child: Column(
         children: [
           if (MediaQuery.viewInsetsOf(context).bottom == 0)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: Text(
-                'Check the text and formatting. '
-                'Changes stay editable after adding.',
+                'Edit the text and formatting, then add it to your note.',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
           SingleChildScrollView(

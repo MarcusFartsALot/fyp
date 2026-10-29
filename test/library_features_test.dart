@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jm_notes/data/folder_model.dart';
+import 'package:jm_notes/data/library_item.dart';
 import 'package:jm_notes/data/page_model.dart';
 import 'package:jm_notes/data/sync_status.dart';
 import 'package:jm_notes/data/notebook_model.dart';
@@ -51,6 +52,104 @@ void main() {
     await SyncPreferenceService.instance.initializeForUser('owner');
     await SyncPreferenceService.instance.setByUser(false);
   });
+  for (final type in [
+    PageType.quicknote,
+    PageType.notebook,
+    PageType.textdoc,
+  ]) {
+    for (final status in [SyncStatus.synced, SyncStatus.pendingCreate]) {
+      test('favourite keeps $type in place and syncable: $status', () async {
+        final local = MemoryLibrary();
+        final repo = TextDocRepository.forTesting(local: local);
+        final old = DateTime.utc(2026, 1, 1);
+        final original = NotePage(
+          id: 'older',
+          userId: 'owner',
+          pageType: type,
+          createdAt: old,
+          updatedAt: old,
+          syncStatus: status,
+        );
+        local.pages['older'] = original;
+        local.pages['newer'] = NotePage(
+          id: 'newer',
+          userId: 'owner',
+          pageType: type,
+          createdAt: old,
+          updatedAt: old.add(const Duration(days: 1)),
+        );
+        for (final favourite in [true, false]) {
+          // Reuse the original card to also exercise stale UI snapshots.
+          await repo.editPage(original, isFavourite: favourite);
+          final updated = local.pages['older']!;
+          expect(updated.isFavourite, favourite);
+          expect(updated.updatedAt, old);
+          expect(
+            updated.syncStatus,
+            status == SyncStatus.pendingCreate
+                ? SyncStatus.pendingCreate
+                : SyncStatus.pendingUpdate,
+          );
+          expect(
+            visibleLibraryItems(
+              userId: 'owner',
+              items: local.pages.values.map(LibraryItem.page).toList(),
+            ).map((item) => item.id),
+            ['newer', 'older'],
+          );
+        }
+        final edited = await repo.editPage(original, pageTitle: 'New title');
+        await repo.editPage(original, isFavourite: true);
+        expect(local.pages['older']!.pageTitle, 'New title');
+        expect(local.pages['older']!.updatedAt, edited.updatedAt);
+        expect(edited.updatedAt.isAfter(old), isTrue);
+      });
+    }
+  }
+  test(
+    'folder favourites keep mixed library order and latest metadata',
+    () async {
+      final local = MemoryLibrary();
+      final repo = FolderRepository.forTesting(local: local);
+      final old = DateTime.utc(2026);
+      final original = Folder(
+        id: 'folder',
+        userId: 'owner',
+        folderName: 'Study',
+        createdAt: old,
+        updatedAt: old,
+        syncStatus: FolderSyncStatus.synced,
+      );
+      local.folders['folder'] = original;
+      final newer = NotePage(
+        id: 'doc',
+        userId: 'owner',
+        pageType: PageType.textdoc,
+        createdAt: old,
+        updatedAt: old.add(const Duration(days: 1)),
+      );
+      for (final favourite in [true, false]) {
+        await repo.editFolder(original, isFavourite: favourite);
+        final updated = local.folders['folder']!;
+        expect(updated.isFavourite, favourite);
+        expect(updated.updatedAt, old);
+        expect(updated.syncStatus, FolderSyncStatus.pendingUpdate);
+        expect(
+          visibleLibraryItems(
+            userId: 'owner',
+            items: [LibraryItem.folder(updated), LibraryItem.page(newer)],
+          ).map((item) => item.id),
+          ['doc', 'folder'],
+        );
+      }
+      await repo.editFolder(original, folderName: 'Renamed');
+      final edited = local.folders['folder']!;
+      await repo.editFolder(original, isFavourite: true);
+      expect(local.folders['folder']!.folderName, 'Renamed');
+      expect(local.folders['folder']!.updatedAt, edited.updatedAt);
+      expect(edited.updatedAt.isAfter(old), isTrue);
+    },
+  );
   test('saved templates round trip and remain account scoped', () async {
     const template = NotebookTemplate(
       id: 'study',

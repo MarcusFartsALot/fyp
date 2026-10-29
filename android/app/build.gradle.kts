@@ -56,6 +56,8 @@ android {
 }
 
 dependencies {
+    // Bundled model: available offline immediately, including first use.
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("com.google.android.gms:play-services-auth:21.6.0")
 }
 

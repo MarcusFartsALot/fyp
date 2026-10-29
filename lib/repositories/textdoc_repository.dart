@@ -104,13 +104,20 @@ class TextDocRepository {
     String? color,
     bool? isFavourite,
   }) async {
-    final updated = page.copyWith(
+    final current = await _requireOwnedPage(
+      pageId: page.id,
+      userId: page.userId,
+    );
+    final favouriteOnly =
+        isFavourite != null && pageTitle == null && color == null;
+    if (favouriteOnly && current.isFavourite == isFavourite) return current;
+    final updated = current.copyWith(
       pageTitle: pageTitle,
       color: color,
       isFavourite: isFavourite,
-      updatedAt: DateTime.now().toUtc(),
+      updatedAt: favouriteOnly ? current.updatedAt : DateTime.now().toUtc(),
       syncStatus:
-          page.syncStatus == SyncStatus.pendingCreate
+          current.syncStatus == SyncStatus.pendingCreate
               ? SyncStatus.pendingCreate
               : SyncStatus.pendingUpdate,
     );
@@ -170,6 +177,11 @@ class TextDocRepository {
               : SyncStatus.pendingUpdate,
     );
     await _local.upsertTextDocument(updated);
+    await recordContentEdit(
+      pageId: pageId,
+      userId: userId,
+      modifiedAt: updated.updatedAt,
+    );
     final page = await _local.getPageById(pageId);
     if (page != null) unawaited(_queueLatestContentPush(page));
   }
@@ -209,8 +221,33 @@ class TextDocRepository {
               : SyncStatus.pendingUpdate,
     );
     await _local.upsertQuickNote(updated);
+    await recordContentEdit(
+      pageId: pageId,
+      userId: userId,
+      modifiedAt: updated.updatedAt,
+    );
     final page = await _local.getPageById(pageId);
     if (page != null) unawaited(_queueLatestContentPush(page));
+  }
+
+  /// Advance parent metadata after an actual content write so every library
+  /// view and device sees the same newest-first order. Older queued writes
+  /// cannot move its timestamp backwards or overwrite newer titles/favourites.
+  Future<void> recordContentEdit({
+    required String pageId,
+    required String userId,
+    required DateTime modifiedAt,
+  }) async {
+    await _requireOwnedPage(pageId: pageId, userId: userId);
+    if (await _local.touchPageContent(
+      pageId: pageId,
+      userId: userId,
+      modifiedAt: modifiedAt,
+    )) {
+      await _emit(userId);
+      final latest = await _local.getPageById(pageId);
+      if (latest != null) unawaited(_pushPage(latest));
+    }
   }
 
   Future<void> deletePage(NotePage page) async {
@@ -368,8 +405,11 @@ class TextDocRepository {
 
       NotePage? syncedPage;
       final latest = await _local.getPageById(page.id);
-      if (latest != null && !latest.updatedAt.isAfter(page.updatedAt)) {
-        syncedPage = page.copyWith(syncStatus: SyncStatus.synced);
+      if (latest != null &&
+          latest.userId == page.userId &&
+          !latest.updatedAt.isAfter(page.updatedAt) &&
+          mapEquals(latest.toSupabaseUpdateMap(), page.toSupabaseUpdateMap())) {
+        syncedPage = latest.copyWith(syncStatus: SyncStatus.synced);
         await _local.upsertPage(syncedPage);
       }
       if (!silent) await _emit(page.userId);

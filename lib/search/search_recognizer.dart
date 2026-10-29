@@ -13,6 +13,7 @@ import '../data/notebook_page_settings.dart';
 import '../services/notebook_export_service.dart';
 import 'search_models.dart';
 import 'search_issue.dart';
+import '../config/ocr_config.dart';
 
 class RecognitionResult {
   const RecognitionResult(
@@ -37,7 +38,7 @@ abstract interface class SearchRecognizer {
 
 class MlKitSearchRecognizer implements SearchRecognizer {
   @override
-  String get version => 'mlkit-latin-ink-en-v2';
+  String get version => 'mlkit-${appOcrScript.name}-ink-en-v3';
   Future<bool>? _modelReady;
   Future<bool> _prepareInk() =>
       _modelReady ??=
@@ -182,9 +183,7 @@ class MlKitSearchRecognizer implements SearchRecognizer {
     final width = image.width.toDouble(), height = image.height.toDouble();
     image.dispose();
     codec.dispose();
-    final recognizer = ocr.TextRecognizer(
-      script: ocr.TextRecognitionScript.latin,
-    );
+    final recognizer = ocr.TextRecognizer(script: appOcrScript);
     try {
       final result = await recognizer.processImage(
         ocr.InputImage.fromFilePath(path),

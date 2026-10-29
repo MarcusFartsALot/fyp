@@ -277,6 +277,11 @@ class FolderScreen extends ConsumerWidget {
         },
         folderActions: PopupMenuButton<String>(
           tooltip: 'Folder actions',
+          icon: const Icon(Icons.more_horiz_rounded),
+          position: PopupMenuPosition.under,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
           onSelected: (value) {
             if (value == 'edit') {
               _editFolder(context, ref);
@@ -285,11 +290,25 @@ class FolderScreen extends ConsumerWidget {
             }
           },
           itemBuilder:
-              (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Edit Folder')),
+              (_) => [
+                const PopupMenuItem(
+                  value: 'edit',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.edit_outlined),
+                    title: Text('Edit folder'),
+                  ),
+                ),
                 PopupMenuItem(
                   value: 'delete',
-                  child: Text('Move Folder to Trash'),
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.delete_outline_rounded,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                    title: const Text('Move to Trash'),
+                  ),
                 ),
               ],
         ),

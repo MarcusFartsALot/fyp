@@ -106,16 +106,28 @@ class FolderRepository {
     String? color,
     bool? isFavourite,
   }) async {
-    final updated = folder.copyWith(
+    final current = await _local.getFolderById(folder.id);
+    if (current == null ||
+        current.userId != folder.userId ||
+        current.deletedAt != null) {
+      throw StateError('The folder is unavailable for the current user.');
+    }
+    final favouriteOnly =
+        isFavourite != null &&
+        folderName == null &&
+        icon == null &&
+        color == null;
+    if (favouriteOnly && current.isFavourite == isFavourite) return;
+    final updated = current.copyWith(
       folderName: folderName,
       isFavourite: isFavourite,
       icon: icon,
       color: color,
-      updatedAt: DateTime.now().toUtc(),
+      updatedAt: favouriteOnly ? current.updatedAt : DateTime.now().toUtc(),
       // A folder that hasn't reached the server yet stays "pendingCreate" —
       // it only ever needs a single insert, never an insert then an update.
       syncStatus:
-          folder.syncStatus == FolderSyncStatus.pendingCreate
+          current.syncStatus == FolderSyncStatus.pendingCreate
               ? FolderSyncStatus.pendingCreate
               : FolderSyncStatus.pendingUpdate,
     );
@@ -297,9 +309,15 @@ class FolderRepository {
       }
 
       final latest = await _local.getFolderById(folder.id);
-      if (latest != null && !latest.updatedAt.isAfter(folder.updatedAt)) {
+      if (latest != null &&
+          latest.userId == folder.userId &&
+          !latest.updatedAt.isAfter(folder.updatedAt) &&
+          mapEquals(
+            latest.toSupabaseUpdateMap(),
+            folder.toSupabaseUpdateMap(),
+          )) {
         await _local.upsertFolder(
-          folder.copyWith(syncStatus: FolderSyncStatus.synced),
+          latest.copyWith(syncStatus: FolderSyncStatus.synced),
         );
       }
       if (!silent) await _emit(userId);

@@ -34,6 +34,7 @@ import '../../../theme/app_theme.dart';
 import '../../../theme/textdoc_theme.dart';
 import '../../../data/textdoc_content.dart';
 import '../../../providers/library_preview_provider.dart';
+import '../../../config/ocr_config.dart';
 import '../../../widgets/common/jm_surface_card.dart';
 
 import '../../../widgets/pages/textdoc_attachment_menu.dart';
@@ -87,7 +88,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   Offset? _gridPointerDown;
   final TextDocAttachmentStorage _attachmentStorage =
       TextDocAttachmentStorage();
-  final JMOcrTextService _ocrTextService = const GoogleMlKitOcrTextService();
+  OcrLanguage _ocrLanguage = OcrLanguage.english;
   Timer? _debounce;
   Timer? _recentTableExitTimer;
   final Map<String, Timer> _tableFocusExitTimers = {};
@@ -522,11 +523,22 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
         if (image == null) return;
 
         if (!mounted) return;
-        final crop = await selectOcrRegion(context, image.path);
+        final crop = await selectOcrRegion(
+          context,
+          image.path,
+          language: _ocrLanguage,
+          onLanguageChanged: (value) => _ocrLanguage = value,
+        );
         if (crop == null) return;
+        if (!mounted) {
+          await crop.parent.delete(recursive: true);
+          return;
+        }
         final String text;
         try {
-          text = await _ocrTextService.recognizeImage(crop.path);
+          text = await GoogleMlKitOcrTextService(
+            language: _ocrLanguage,
+          ).recognizeImage(crop.path);
         } finally {
           await crop.parent.delete(recursive: true);
         }
@@ -538,7 +550,10 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
         }
         if (!mounted) return;
         final reviewed = await Navigator.of(context).push<List<dynamic>>(
-          MaterialPageRoute(builder: (_) => OcrReviewScreen(text: text)),
+          MaterialPageRoute(
+            builder:
+                (_) => OcrReviewScreen(text: text, sourceImagePath: image.path),
+          ),
         );
         if (!mounted || reviewed == null) return;
         final added = appendRecognizedDocument(

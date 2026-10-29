@@ -1,22 +1,21 @@
-import 'dart:io';
-
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import '../config/ocr_config.dart';
 
 abstract interface class JMOcrTextService {
   Future<String> recognizeImage(String imagePath);
 }
 
 class GoogleMlKitOcrTextService implements JMOcrTextService {
-  const GoogleMlKitOcrTextService();
+  const GoogleMlKitOcrTextService({this.language = OcrLanguage.english});
+  final OcrLanguage language;
 
   @override
   Future<String> recognizeImage(String imagePath) async {
-    final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
+    final recognizer = TextRecognizer(script: language.script);
     try {
-      // ML Kit performs both text detection and recognition on the phone.
-      // Keep its block order and paragraph gaps for the editable formatter.
-      final inputImage = InputImage.fromFile(File(imagePath));
-      final result = await recognizer.processImage(inputImage);
+      final result = await recognizer.processImage(
+        InputImage.fromFilePath(imagePath),
+      );
       return result.blocks
           .map((block) => block.text.trim())
           .where((text) => text.isNotEmpty)

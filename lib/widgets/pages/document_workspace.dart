@@ -6,7 +6,8 @@ import '../../data/page_model.dart';
 
 const documentNavy = Color(0xFF203260);
 const documentTabBlue = Color(0xFF284C7C);
-const documentTransition = Duration(milliseconds: 220);
+const documentTransition = Duration(milliseconds: 260);
+const documentFadeCurve = Curves.easeOutCubic;
 typedef DocumentSaveGuard = Future<bool> Function();
 
 /// One authenticated session's open documents. Editors stay mounted while
@@ -235,8 +236,22 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Offstage(offstage: widget.pageId != null, child: widget.child),
-              for (final document in _documents)
+              // Keep the live library painted under the editor: fading over an
+              // offstage/empty route exposes the window's black background.
+              // Do not animate or pause the nested Navigator itself.
+              IgnorePointer(
+                ignoring: widget.pageId != null,
+                child: ExcludeSemantics(
+                  excluding: widget.pageId != null,
+                  child: widget.child,
+                ),
+              ),
+              // Paint the incoming editor last, regardless of tab creation order.
+              // Stable pane keys keep every editor's undo and scroll state alive.
+              for (final document in [
+                ..._documents.where((d) => d.page.id != _activeId),
+                ..._documents.where((d) => d.page.id == _activeId),
+              ])
                 _DocumentPane(
                   key: ValueKey('document_pane_${document.page.id}'),
                   id: document.page.id,
@@ -245,8 +260,14 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
                   duration: duration,
                   child: document.editor,
                 ),
-              if (widget.pageId != null &&
-                  (_activeId == null || _error != null))
+              if (widget.pageId != null && _activeId == null && _error == null)
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(child: LinearProgressIndicator()),
+                ),
+              if (widget.pageId != null && _error != null)
                 Scaffold(
                   appBar: AppBar(
                     backgroundColor: documentNavy,
@@ -258,19 +279,16 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
                     ),
                   ),
                   body: Center(
-                    child:
-                        _error == null
-                            ? const CircularProgressIndicator()
-                            : Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(_error!),
-                                TextButton(
-                                  onPressed: _resolveRoute,
-                                  child: const Text('Retry'),
-                                ),
-                              ],
-                            ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_error!),
+                        TextButton(
+                          onPressed: _resolveRoute,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
             ],
@@ -308,7 +326,7 @@ class _DocumentPaneState extends State<_DocumentPane>
       ..addStatusListener((_) {
         if (mounted) setState(() {});
       });
-    _curve = CurvedAnimation(parent: _animation, curve: Curves.easeOutCubic);
+    _curve = CurvedAnimation(parent: _animation, curve: documentFadeCurve);
     if (widget.active) _animation.forward();
   }
 
@@ -318,7 +336,8 @@ class _DocumentPaneState extends State<_DocumentPane>
     _animation.duration = widget.duration;
     if (widget.active != oldWidget.active) {
       if (widget.active) {
-        _animation.forward(from: 0);
+        // Resume an interrupted fade rather than flashing back to transparent.
+        _animation.forward();
       } else {
         _animation.reverse();
       }

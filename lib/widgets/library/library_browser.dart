@@ -332,6 +332,9 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
   );
 
   Widget _star(LibraryItem item) => IconButton(
+    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+    padding: const EdgeInsets.all(5),
+    alignment: Alignment.topRight,
     tooltip:
         item.favourite
             ? 'Remove ${item.name} from Favourites'
@@ -340,12 +343,14 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
     icon: Icon(
       item.favourite ? Icons.star_rounded : Icons.star_border_rounded,
       color: item.favourite ? const Color(0xffe4ad35) : null,
-      size: 29,
+      size: 23,
     ),
   );
 
   Widget _tile(LibraryItem item) {
-    final created = item.createdAt.toLocal();
+    final created =
+        (_sort == LibrarySort.modified ? item.updatedAt : item.createdAt)
+            .toLocal();
     final now = DateTime.now();
     final date =
         DateUtils.isSameDay(created, now)
@@ -362,7 +367,7 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
       ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
     );
     final dateText = Semantics(
-      label: 'Created $date',
+      label: '${_sort == LibrarySort.modified ? 'Modified' : 'Created'} $date',
       child: Text(
         date,
         style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -400,34 +405,76 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                   ? Column(
                     children: [
                       Expanded(
-                        child: Stack(
-                          alignment: Alignment.topRight,
-                          children: [
-                            Center(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                ),
-                                child: LibraryPreview(item: item),
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: AspectRatio(
+                              key: ValueKey('library_artwork_${item.key}'),
+                              aspectRatio: libraryArtworkAspectRatio(item),
+                              child: LayoutBuilder(
+                                builder:
+                                    (context, artwork) => Stack(
+                                      fit: StackFit.expand,
+                                      alignment: Alignment.topRight,
+                                      children: [
+                                        LibraryPreview(item: item),
+                                        if (_selecting)
+                                          Align(
+                                            alignment: Alignment.topRight,
+                                            child: Icon(
+                                              selected
+                                                  ? Icons.check_circle
+                                                  : Icons
+                                                      .radio_button_unchecked,
+                                              color:
+                                                  Theme.of(
+                                                    context,
+                                                  ).colorScheme.primary,
+                                            ),
+                                          )
+                                        else
+                                          Positioned(
+                                            // Folders have a raised tab above the
+                                            // front cover; place the star on the cover.
+                                            top:
+                                                item.folder == null
+                                                    ? 0
+                                                    : artwork.maxHeight * .23,
+                                            right: 0,
+                                            child: _star(item),
+                                          ),
+                                      ],
+                                    ),
                               ),
                             ),
-                            if (_selecting)
-                              Icon(
-                                selected
-                                    ? Icons.check_circle
-                                    : Icons.radio_button_unchecked,
-                                color: Theme.of(context).colorScheme.primary,
-                              )
-                            else
-                              _star(item),
-                          ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 10),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(child: title),
+                          Expanded(
+                            child: SizedBox(
+                              height:
+                                  MediaQuery.textScalerOf(context).scale(
+                                    Theme.of(
+                                          context,
+                                        ).textTheme.titleSmall?.fontSize ??
+                                        14,
+                                  ) *
+                                  (Theme.of(
+                                        context,
+                                      ).textTheme.titleSmall?.height ??
+                                      1.3) *
+                                  2,
+                              child: Align(
+                                alignment: Alignment.topCenter,
+                                child: title,
+                              ),
+                            ),
+                          ),
                           if (!_selecting)
                             SizedBox(
                               width: 24,
@@ -499,29 +546,12 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                 Row(
                   children: [
                     if (widget.onBack != null)
-                      IconButton.filledTonal(
+                      IconButton(
                         tooltip: 'Back',
                         onPressed: widget.onBack,
-                        icon: const Icon(Icons.chevron_left_rounded),
+                        icon: const Icon(Icons.arrow_back_rounded),
                       ),
-                    if (widget.folderName != null)
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                widget.folderName!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (widget.folderActions != null)
-                              SizedBox(width: 32, child: widget.folderActions!),
-                          ],
-                        ),
-                      )
-                    else
-                      const Spacer(),
+                    const Spacer(),
                     Align(
                       alignment: Alignment.centerRight,
                       child: Container(
@@ -539,17 +569,18 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                               icon: const Icon(Icons.search_rounded),
                               onPressed:
                                   widget.onSearch ??
-                              () => setState(() {
-                                _searching = !_searching;
-                                if (!_searching) {
-                                  _query = '';
-                                  _search.clear();
-                                }
-                              }),
-                        ),
-                        IconButton(
-                          tooltip: 'Notifications',
-                          icon: const Icon(Icons.notifications_none_rounded,
+                                  () => setState(() {
+                                    _searching = !_searching;
+                                    if (!_searching) {
+                                      _query = '';
+                                      _search.clear();
+                                    }
+                                  }),
+                            ),
+                            IconButton(
+                              tooltip: 'Notifications',
+                              icon: const Icon(
+                                Icons.notifications_none_rounded,
                               ),
                               onPressed: _showNotifications,
                             ),
@@ -592,15 +623,24 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                     ),
                   ],
                 ),
-                if (widget.folderName == null) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    widget.favouritesOnly ? 'Favourites' : 'Documents',
-                    style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.folderName ??
+                            (widget.favouritesOnly
+                                ? 'Favourites'
+                                : 'Documents'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.headlineLarge
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
                     ),
-                  ),
-                ],
+                    if (widget.folderActions != null) widget.folderActions!,
+                  ],
+                ),
                 if (_searching)
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
@@ -787,7 +827,13 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 if (widget.folderName != null && _query.isEmpty)
-                                  const EmptyFolderArtwork()
+                                  const SizedBox(
+                                    width: 112,
+                                    height: 102,
+                                    child: FittedBox(
+                                      child: EmptyFolderArtwork(),
+                                    ),
+                                  )
                                 else
                                   Icon(
                                     widget.favouritesOnly
@@ -803,7 +849,7 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                                       : widget.favouritesOnly
                                       ? 'Your favourites live here'
                                       : widget.folderName != null
-                                      ? 'This Folder is Empty'
+                                      ? 'This folder is empty'
                                       : 'No items here yet',
                                   textAlign: TextAlign.center,
                                   style:
@@ -814,7 +860,7 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                                   widget.favouritesOnly
                                       ? 'Tap a star on a document or folder to save it here.'
                                       : widget.folderName != null
-                                      ? 'Create a new document with New.'
+                                      ? 'Create a new document with New'
                                       : 'Create a document or folder with New.',
                                   textAlign: TextAlign.center,
                                 ),
