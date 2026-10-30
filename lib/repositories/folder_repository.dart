@@ -78,6 +78,7 @@ class FolderRepository {
     required String folderName,
     String? icon,
     String color = '#4F8EF7',
+    bool isFavourite = false,
   }) async {
     final now = DateTime.now().toUtc();
     final folder = Folder(
@@ -86,6 +87,7 @@ class FolderRepository {
       folderName: folderName.trim(),
       icon: icon,
       color: color,
+      isFavourite: isFavourite,
       createdAt: now,
       updatedAt: now,
       syncStatus: FolderSyncStatus.pendingCreate,

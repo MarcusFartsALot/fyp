@@ -1,5 +1,4 @@
 import 'dart:async';
-import '../../../widgets/pages/document_workspace.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -18,7 +17,7 @@ import '../../../data/page_model.dart';
 import '../../../data/table_embed_model.dart';
 import '../../../data/textdoc_attachment_embed.dart';
 import '../../../data/structured_ocr.dart';
-import '../../../widgets/pages/ocr_review_screen.dart';
+import '../../../providers/ocr_provider.dart';
 import '../../../data/text_document_model.dart';
 import '../../../providers/providers.dart';
 import '../../../repositories/textdoc_repository.dart';
@@ -27,17 +26,15 @@ import '../../../widgets/pages/textdoc_chrome.dart';
 import '../../../widgets/pages/textdoc_grid_editor.dart';
 import '../../../widgets/notebook/notebook_audio_sheet.dart';
 import '../../../widgets/notebook/notebook_tool_sheets.dart';
-import '../../../services/ocr_text_service.dart';
-import '../../../widgets/pages/ocr_region_editor.dart';
 import '../../../services/textdoc_attachment_storage.dart';
 import '../../../theme/app_theme.dart';
 import '../../../theme/textdoc_theme.dart';
 import '../../../data/textdoc_content.dart';
 import '../../../providers/library_preview_provider.dart';
-import '../../../config/ocr_config.dart';
 import '../../../widgets/common/jm_surface_card.dart';
 
 import '../../../widgets/pages/textdoc_attachment_menu.dart';
+import '../../../widgets/pages/document_workspace.dart';
 
 class _InitialTextDocContent {
   _InitialTextDocContent(TextDocument document)
@@ -88,7 +85,6 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   Offset? _gridPointerDown;
   final TextDocAttachmentStorage _attachmentStorage =
       TextDocAttachmentStorage();
-  OcrLanguage _ocrLanguage = OcrLanguage.english;
   Timer? _debounce;
   Timer? _recentTableExitTimer;
   final Map<String, Timer> _tableFocusExitTimers = {};
@@ -481,80 +477,12 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
     }, failureMessage: 'Could not attach the selected media');
   }
 
-  Future<ImageSource?> _chooseOcrImageSource() {
-    return showModalBottomSheet<ImageSource>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder:
-          (sheetContext) => const _CompactChoiceSheet<ImageSource>(
-            title: 'Scan Document Using OCR',
-            choices: [
-              _SheetChoice(
-                value: ImageSource.camera,
-                icon: Icons.document_scanner_outlined,
-                label: 'Scan with Camera',
-              ),
-              _SheetChoice(
-                value: ImageSource.gallery,
-                icon: Icons.photo_library_outlined,
-                label: 'Choose Existing Image',
-              ),
-            ],
-          ),
-    );
-  }
-
   Future<void> _scanText({required bool documentMode}) async {
-    final source =
-        documentMode ? await _chooseOcrImageSource() : ImageSource.camera;
-    if (source == null || !mounted) return;
-
     await _runAttachmentTask(
       () async {
-        if (source == ImageSource.camera && !await _requestCameraPermission()) {
-          return;
-        }
-        final image = await _imagePicker.pickImage(
-          source: source,
-          maxWidth: 2400,
-          maxHeight: 2400,
-          imageQuality: 92,
-        );
-        if (image == null) return;
-
-        if (!mounted) return;
-        final crop = await selectOcrRegion(
-          context,
-          image.path,
-          language: _ocrLanguage,
-          onLanguageChanged: (value) => _ocrLanguage = value,
-        );
-        if (crop == null) return;
-        if (!mounted) {
-          await crop.parent.delete(recursive: true);
-          return;
-        }
-        final String text;
-        try {
-          text = await GoogleMlKitOcrTextService(
-            language: _ocrLanguage,
-          ).recognizeImage(crop.path);
-        } finally {
-          await crop.parent.delete(recursive: true);
-        }
-        if (text.trim().isEmpty) {
-          _showEditorMessage(
-            'No readable text found. Try a sharper photo, better lighting, or a different text area.',
-          );
-          return;
-        }
-        if (!mounted) return;
-        final reviewed = await Navigator.of(context).push<List<dynamic>>(
-          MaterialPageRoute(
-            builder:
-                (_) => OcrReviewScreen(text: text, sourceImagePath: image.path),
-          ),
-        );
+        final reviewed = await ref
+            .read(imageToTextFlowProvider)
+            .run(context, source: documentMode ? null : ImageSource.camera);
         if (!mounted || reviewed == null) return;
         final added = appendRecognizedDocument(
           _controller,

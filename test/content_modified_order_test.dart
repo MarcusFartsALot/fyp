@@ -10,6 +10,7 @@ import 'package:jm_notes/data/notebook_element.dart';
 import 'package:jm_notes/data/sync_status.dart';
 import 'package:jm_notes/repositories/textdoc_repository.dart';
 import 'package:jm_notes/repositories/notebook_repository.dart';
+import 'package:jm_notes/repositories/folder_repository.dart';
 import 'package:jm_notes/services/sync_preference_service.dart';
 import 'library_features_test.dart' show MemoryLibrary;
 
@@ -58,6 +59,24 @@ class _EditLocal extends MemoryLibrary {
   @override
   Future<Notebook?> getNotebook(String id) async => notebooks[id];
   @override
+  Future<void> upsertNotebook(Notebook notebook) async {
+    notebooks[notebook.pageId] = notebook;
+  }
+
+  @override
+  Future<void> initializeNotebookCanvas(
+    Notebook notebook,
+    List<NotebookPage> pages,
+  ) async {
+    notebooks.putIfAbsent(notebook.pageId, () => notebook);
+    if (!sheets.values.any((page) => page.notebookId == notebook.pageId)) {
+      for (final page in pages) {
+        sheets[page.id] = page;
+      }
+    }
+  }
+
+  @override
   Future<NotebookPage?> getNotebookPage(String id) async => sheets[id];
   @override
   Future<List<NotebookPage>> getNotebookPages(
@@ -90,6 +109,93 @@ void main() {
     updatedAt: old,
     syncStatus: SyncStatus.pendingCreate,
   );
+
+  for (final favourite in [false, true]) {
+    test(
+      'new folder and every document type start favourite=$favourite',
+      () async {
+        final local = _EditLocal();
+        final pages = TextDocRepository.forTesting(local: local);
+        final folders = FolderRepository.forTesting(local: local);
+        final notebooks = NotebookRepository.forTesting(
+          local: local,
+          pages: pages,
+        );
+        final snapshots = <List<NotePage>>[];
+        final subscription = pages.watchPages().listen(snapshots.add);
+        addTearDown(subscription.cancel);
+        // Omitting the flag exercises Documents' default; Favourites opts in.
+        final text =
+            favourite
+                ? await pages.createPage(
+                  userId: 'owner',
+                  pageType: PageType.textdoc,
+                  isFavourite: true,
+                )
+                : await pages.createPage(
+                  userId: 'owner',
+                  pageType: PageType.textdoc,
+                );
+        final quick =
+            favourite
+                ? await notebooks.createQuickNote(
+                  userId: 'owner',
+                  isFavourite: true,
+                )
+                : await notebooks.createQuickNote(userId: 'owner');
+        final notebook =
+            favourite
+                ? await notebooks.createNotebook(
+                  userId: 'owner',
+                  isFavourite: true,
+                )
+                : await notebooks.createNotebook(userId: 'owner');
+        final folder =
+            favourite
+                ? await folders.createFolder(
+                  userId: 'owner',
+                  folderName: 'Study',
+                  isFavourite: true,
+                )
+                : await folders.createFolder(
+                  userId: 'owner',
+                  folderName: 'Study',
+                );
+        for (final page in [text, quick, notebook]) {
+          expect(page.isFavourite, favourite);
+          expect(local.pages[page.id]!.isFavourite, favourite);
+          expect(page.syncStatus, SyncStatus.pendingCreate);
+          expect(page.toSupabaseInsertMap()['is_favourite'], favourite);
+        }
+        expect(local.folders[folder.id]!.isFavourite, favourite);
+        expect(folder.toSupabaseInsertMap()['is_favourite'], favourite);
+        final items = [
+          LibraryItem.folder(folder),
+          ...local.pages.values.map(LibraryItem.page),
+        ];
+        expect(
+          visibleLibraryItems(userId: 'owner', items: items),
+          hasLength(4),
+        );
+        expect(
+          visibleLibraryItems(
+            userId: 'owner',
+            items: items,
+            favouritesOnly: true,
+          ),
+          hasLength(favourite ? 4 : 0),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(snapshots, isNotEmpty);
+        expect(
+          snapshots
+              .expand((items) => items)
+              .every((page) => page.isFavourite == favourite),
+          isTrue,
+        );
+      },
+    );
+  }
 
   test(
     'real TextDoc edits advance library order; no-op saves do not',

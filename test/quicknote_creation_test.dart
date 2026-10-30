@@ -13,17 +13,21 @@ import 'package:jm_notes/screens/folders/folder_screen.dart';
 
 class _CreationRepo implements NotebookRepository {
   final folders = <String?>[];
+  final favourites = <bool>[];
   @override
   Future<NotePage> createQuickNote({
     required String userId,
     String? folderId,
+    bool isFavourite = false,
   }) async {
     folders.add(folderId);
+    favourites.add(isFavourite);
     return NotePage(
       id: 'quick',
       userId: userId,
       folderId: folderId,
       pageType: PageType.quicknote,
+      isFavourite: isFavourite,
       createdAt: DateTime.utc(2026),
       updatedAt: DateTime.utc(2026),
     );
@@ -35,9 +39,11 @@ class _CreationRepo implements NotebookRepository {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
-  for (final inFolder in [false, true]) {
+  for (final location in ['Documents', 'Favourites', 'Folder']) {
+    final inFolder = location == 'Folder';
+    final inFavourites = location == 'Favourites';
     testWidgets(
-      'QuickNote creates immediately from ${inFolder ? "Folder" : "Home"}',
+      'QuickNote creates immediately with the correct star from $location',
       (tester) async {
         final repo = _CreationRepo();
         final folder = Folder(
@@ -55,7 +61,10 @@ void main() {
                   (_, _) =>
                       inFolder
                           ? FolderScreen(folder: folder)
-                          : const HomeScreen(userId: 'user'),
+                          : HomeScreen(
+                            userId: 'user',
+                            favouritesOnly: inFavourites,
+                          ),
             ),
             GoRoute(
               path: '/pages/:type/:id',
@@ -85,6 +94,7 @@ void main() {
               notebookRepositoryProvider.overrideWithValue(repo),
               foldersProvider.overrideWith((_) => Stream.value([])),
               homePagesProvider.overrideWith((_) => Stream.value([])),
+              libraryPagesProvider.overrideWith((_) => Stream.value([])),
               pagesForFolderProvider(
                 'folder',
               ).overrideWith((_) => Stream.value([])),
@@ -103,6 +113,7 @@ void main() {
         await tester.tap(find.text('Quicknote'));
         await tester.pumpAndSettle();
         expect(repo.folders, [inFolder ? 'folder' : null]);
+        expect(repo.favourites, [inFavourites]);
         expect(find.text('Opened QuickNote'), findsOneWidget);
         expect(find.text('Paper size'), findsNothing);
         expect(tester.takeException(), isNull);

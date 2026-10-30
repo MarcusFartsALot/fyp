@@ -18,6 +18,15 @@ Future<(ui.Image, ByteData)> pixels(Uint8List bytes) async {
   return (frame.image, (await frame.image.toByteData())!);
 }
 
+class _InvalidRasterExport extends NotebookExportService {
+  @override
+  Future<Uint8List> renderPage(
+    Notebook notebook,
+    NotebookPage page, {
+    int targetWidth = 1600,
+  }) async => Uint8List.fromList([1, 2, 3]);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final now = DateTime.utc(2026, 9, 8);
@@ -188,6 +197,72 @@ void main() {
         greaterThanOrEqualTo(2),
       );
       await File('build/notebook-annotated-export.pdf').writeAsBytes(bytes);
+    },
+  );
+  test('cancelling after page rendering prevents PDF assembly', () async {
+    final control = NotebookExportControl();
+    await expectLater(
+      NotebookExportService().buildPdf(
+        title: 'Cancelled',
+        notebook: notebook,
+        pages: [page],
+        control: control,
+        onProgress: (_) => control.cancel(),
+      ),
+      throwsA(isA<NotebookExportCancelled>()),
+    );
+  });
+  test('PDF worker reports a bad raster instead of waiting forever', () async {
+    await expectLater(
+      _InvalidRasterExport().buildPdf(
+        title: 'Bad raster',
+        notebook: notebook,
+        pages: [page],
+      ),
+      throwsStateError,
+    );
+  });
+  test(
+    'large embedded photos are resized without stretching their aspect ratio',
+    () async {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawRect(
+        const Rect.fromLTWH(0, 0, 600, 1200),
+        Paint()..color = const Color(0xffff0000),
+      );
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(600, 1200);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      picture.dispose();
+      final file = File('build/export-photo-fixture.png');
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(png!.buffer.asUint8List());
+      final bytes = await NotebookExportService().renderPage(
+        notebook,
+        page.copyWith(
+          elements: [
+            ImageElement(
+              id: 'photo',
+              assetId: 'photo',
+              localPath: file.path,
+              x: .1,
+              y: .1,
+              width: .4,
+              height: .2,
+              zIndex: 1,
+            ),
+          ],
+        ),
+        targetWidth: 400,
+      );
+      final result = await pixels(bytes);
+      final width = result.$1.width, height = result.$1.height;
+      final center = ((height * .2).floor() * width + 120) * 4;
+      final edge = ((height * .2).floor() * width + 45) * 4;
+      expect(result.$2.getUint8(center + 1), lessThan(20)); // red center
+      expect(result.$2.getUint8(edge + 1), greaterThan(240)); // white letterbox
+      result.$1.dispose();
     },
   );
 }

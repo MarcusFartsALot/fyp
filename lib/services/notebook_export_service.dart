@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -23,6 +25,93 @@ final notebookExportServiceProvider = Provider(
   (ref) => NotebookExportService(),
 );
 
+class NotebookExportCancelled implements Exception {}
+
+/// Cancellation also stops the PDF worker; a pending native page render is
+/// allowed to release its own image handles when it finishes.
+class NotebookExportControl {
+  final _cancelled = Completer<void>();
+  void cancel() {
+    if (!_cancelled.isCompleted) _cancelled.complete();
+  }
+
+  void check() {
+    if (_cancelled.isCompleted) throw NotebookExportCancelled();
+  }
+
+  Future<T> wait<T>(Future<T> work) {
+    check();
+    return Future.any([
+      work,
+      _cancelled.future.then<T>((_) => throw NotebookExportCancelled()),
+    ]);
+  }
+}
+
+typedef _PdfRaster = ({Uint8List png, double width, double height});
+typedef _PdfInput = ({String title, List<_PdfRaster> pages});
+
+/// No Flutter canvas or platform channel is used on this worker isolate.
+void _encodePdf((_PdfInput, SendPort) input) async {
+  try {
+    final document = pw.Document(title: input.$1.title, author: 'J&M Notes');
+    for (final page in input.$1.pages) {
+      final image = pw.MemoryImage(page.png);
+      document.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat(page.width, page.height, marginAll: 0),
+          build: (_) => pw.Image(image, fit: pw.BoxFit.fill),
+        ),
+      );
+    }
+    final bytes = await document.save();
+    Isolate.exit(input.$2, TransferableTypedData.fromList([bytes]));
+  } catch (error, stack) {
+    input.$2.send([error.toString(), stack.toString()]);
+  }
+}
+
+Future<Uint8List> _assemblePdf(
+  _PdfInput input,
+  NotebookExportControl control,
+) async {
+  final port = ReceivePort();
+  final result = Completer<Uint8List>();
+  result.future.ignore(); // Observe early worker errors before spawn completes.
+  Isolate? worker;
+  final subscription = port.listen((message) {
+    if (result.isCompleted) return;
+    if (message is TransferableTypedData) {
+      result.complete(message.materialize().asUint8List());
+    } else {
+      result.completeError(
+        StateError(
+          message is List
+              ? 'Could not finalize PDF: ${message.first}'
+              : 'PDF worker stopped before finishing.',
+        ),
+      );
+    }
+  });
+  try {
+    control.check();
+    worker = await Isolate.spawn(
+      _encodePdf,
+      (input, port.sendPort),
+      onError: port.sendPort,
+      onExit: port.sendPort,
+      errorsAreFatal: true,
+    );
+    return await control
+        .wait(result.future)
+        .timeout(const Duration(minutes: 2));
+  } finally {
+    worker?.kill(priority: Isolate.immediate);
+    await subscription.cancel();
+    port.close();
+  }
+}
+
 /// A flattened PDF preserves the same ink, fonts, images and shape painters as
 /// the editor. Viewport zoom, selection handles, the ruler and laser are omitted.
 class NotebookExportService {
@@ -35,12 +124,17 @@ class NotebookExportService {
     required Notebook notebook,
     required List<NotebookPage> pages,
     ValueChanged<int>? onProgress,
+    NotebookExportControl? control,
   }) async {
     if (pages.isEmpty) throw StateError('There are no pages to export.');
-    final document = pw.Document(title: title, author: 'J&M Notes');
+    final job = control ?? NotebookExportControl();
+    final rendered = <_PdfRaster>[];
     for (var i = 0; i < pages.length; i++) {
+      job.check();
       final page = pages[i];
-      final png = await renderPage(notebook, page);
+      final png = await job.wait(
+        renderPage(notebook, page).timeout(const Duration(seconds: 45)),
+      );
       final ratio = notebookDisplayRatio(notebook, page);
       final portraitWidth = switch (notebook.size) {
         'Letter' => 612.0,
@@ -58,16 +152,10 @@ class NotebookExportService {
       final sourceHeight = sourceWidth / notebookSceneRatio(notebook, page);
       final rotated = NotebookPageSettings.of(page.elements).quarterTurns.isOdd;
       final width = rotated ? sourceHeight : sourceWidth;
-      final image = pw.MemoryImage(png);
-      document.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat(width, width / ratio, marginAll: 0),
-          build: (_) => pw.Image(image, fit: pw.BoxFit.fill),
-        ),
-      );
+      rendered.add((png: png, width: width, height: width / ratio));
       onProgress?.call(i + 1);
     }
-    return document.save();
+    return _assemblePdf((title: title, pages: rendered), job);
   }
 
   Future<Uint8List> renderPage(
@@ -178,9 +266,15 @@ class NotebookExportService {
           }
           final codec = await ui.instantiateImageCodec(
             await File(element.localPath!).readAsBytes(),
+            targetWidth: rect.width.ceil().clamp(1, 2600),
+            allowUpscaling: false,
           );
-          final frame = await codec.getNextFrame();
-          codec.dispose();
+          final ui.FrameInfo frame;
+          try {
+            frame = await codec.getNextFrame();
+          } finally {
+            codec.dispose();
+          }
           images.add(frame.image);
           paintImage(
             canvas: canvas,

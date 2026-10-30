@@ -8,6 +8,7 @@ const documentNavy = Color(0xFF203260);
 const documentTabBlue = Color(0xFF284C7C);
 const documentTransition = Duration(milliseconds: 260);
 const documentFadeCurve = Curves.easeOutCubic;
+const documentTabRadius = BorderRadius.vertical(top: Radius.circular(11));
 typedef DocumentSaveGuard = Future<bool> Function();
 
 /// One authenticated session's open documents. Editors stay mounted while
@@ -46,6 +47,7 @@ class _OpenDocument {
 class DocumentWorkspaceState extends State<DocumentWorkspace> {
   final List<_OpenDocument> _documents = [];
   String? _activeId;
+  String? _previousId;
   String? _error;
   int _request = 0;
   bool _busy = false;
@@ -70,7 +72,10 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
     final id = widget.pageId;
     _error = null;
     if (id == null) {
-      setState(() => _activeId = null);
+      setState(() {
+        _activeId = null;
+        _previousId = null;
+      });
       // Pages removed from Home must no longer be available in the tab strip.
       for (final document in List<_OpenDocument>.of(_documents)) {
         try {
@@ -107,12 +112,14 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
           _documents[index].onMetadata?.call(page);
           _documents[index].page = page;
         }
+        if (_activeId != id) _previousId = _activeId;
         _activeId = id;
       });
     } catch (_) {
       if (mounted && request == _request) {
         setState(() {
           _activeId = null;
+          _previousId = null;
           _error = 'Could not open this document.';
         });
       }
@@ -179,6 +186,12 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
     try {
       if (!await _save(_activeId) || !mounted) return;
       final document = _documents.firstWhere((d) => d.page.id == id);
+      // The editor is already mounted and belongs to this workspace. Start
+      // its fade after saving, without waiting for the route's metadata read.
+      setState(() {
+        _previousId = _activeId;
+        _activeId = id;
+      });
       widget.onOpen(document.page);
     } finally {
       _busy = false;
@@ -258,6 +271,15 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
                   active:
                       _activeId == document.page.id && widget.pageId != null,
                   duration: duration,
+                  keepOpaque:
+                      widget.pageId != null && _previousId == document.page.id,
+                  onShown: () {
+                    if (mounted &&
+                        _activeId == document.page.id &&
+                        _previousId != null) {
+                      setState(() => _previousId = null);
+                    }
+                  },
                   child: document.editor,
                 ),
               if (widget.pageId != null && _activeId == null && _error == null)
@@ -306,11 +328,15 @@ class _DocumentPane extends StatefulWidget {
     required this.active,
     required this.duration,
     required this.child,
+    this.keepOpaque = false,
+    this.onShown,
   });
   final String id;
   final bool active;
   final Duration duration;
   final Widget child;
+  final bool keepOpaque;
+  final VoidCallback? onShown;
   @override
   State<_DocumentPane> createState() => _DocumentPaneState();
 }
@@ -323,8 +349,15 @@ class _DocumentPaneState extends State<_DocumentPane>
   void initState() {
     super.initState();
     _animation = AnimationController(vsync: this, duration: widget.duration)
-      ..addStatusListener((_) {
+      ..addStatusListener((status) {
         if (mounted) setState(() {});
+        if (status == AnimationStatus.completed) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && widget.active && _animation.isCompleted) {
+              widget.onShown?.call();
+            }
+          });
+        }
       });
     _curve = CurvedAnimation(parent: _animation, curve: documentFadeCurve);
     if (widget.active) _animation.forward();
@@ -353,7 +386,7 @@ class _DocumentPaneState extends State<_DocumentPane>
 
   @override
   Widget build(BuildContext context) => Offstage(
-    offstage: !widget.active && _animation.isDismissed,
+    offstage: !widget.active && !widget.keepOpaque && _animation.isDismissed,
     child: IgnorePointer(
       ignoring: !widget.active,
       child: ExcludeSemantics(
@@ -364,7 +397,10 @@ class _DocumentPaneState extends State<_DocumentPane>
             canRequestFocus: widget.active,
             child: FadeTransition(
               key: ValueKey('document_fade_${widget.id}'),
-              opacity: _curve,
+              // Only the incoming editor fades. Fading both editors exposes
+              // the library underneath and makes the shared tab bar ghost.
+              opacity:
+                  widget.keepOpaque ? const AlwaysStoppedAnimation(1) : _curve,
               child: RepaintBoundary(child: widget.child),
             ),
           ),
@@ -400,11 +436,9 @@ class DocumentHeader extends StatefulWidget {
     required this.title,
     required this.onHome,
     this.onTitle,
-    this.status,
     this.actions = const [],
   });
   final String pageId, title;
-  final String? status;
   final VoidCallback onHome;
   final VoidCallback? onTitle;
   final List<Widget> actions;
@@ -468,23 +502,33 @@ class _DocumentHeaderState extends State<DocumentHeader> {
                                 math.min(220.0, constraints.maxWidth / 2),
                               );
                       final signature = '$active:$count:$width';
-                      if (_signature != signature) {
+                      if (_signature != signature && widget.pageId == active) {
                         _signature = signature;
                         WidgetsBinding.instance.addPostFrameCallback((_) {
                           if (!mounted || !_scroll.hasClients) return;
                           final index =
                               pages?.indexWhere((p) => p.id == active) ?? 0;
-                          final offset = (index * width).clamp(
-                            0.0,
-                            _scroll.position.maxScrollExtent,
-                          );
+                          final left = index * width;
+                          final right = left + width;
+                          final position = _scroll.position;
+                          final visibleLeft = position.pixels;
+                          final visibleRight =
+                              visibleLeft + position.viewportDimension;
+                          if (left >= visibleLeft && right <= visibleRight) {
+                            return;
+                          }
+                          final offset = (left < visibleLeft
+                                  ? left
+                                  : right - position.viewportDimension)
+                              .clamp(0.0, position.maxScrollExtent);
+                          if (duration == Duration.zero) {
+                            _scroll.jumpTo(offset);
+                            return;
+                          }
                           _scroll.animateTo(
                             offset,
-                            duration:
-                                duration == Duration.zero
-                                    ? const Duration(milliseconds: 1)
-                                    : duration,
-                            curve: Curves.easeOutCubic,
+                            duration: duration,
+                            curve: documentFadeCurve,
                           );
                         });
                       }
@@ -503,106 +547,85 @@ class _DocumentHeaderState extends State<DocumentHeader> {
                                   : pages![index].displayTitle;
                           return Padding(
                             padding: const EdgeInsets.only(top: 5, right: 3),
-                            child: AnimatedContainer(
-                              duration: duration,
-                              curve: Curves.easeOutCubic,
+                            child: Container(
+                              key: ValueKey('document_tab_surface_$id'),
+                              clipBehavior: Clip.antiAlias,
                               decoration: BoxDecoration(
                                 color:
                                     selected ? documentTabBlue : documentNavy,
-                                borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(11),
-                                ),
+                                borderRadius: documentTabRadius,
                               ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Semantics(
-                                      selected: selected,
-                                      child: InkWell(
-                                        key: ValueKey('document_tab_$id'),
-                                        onTap:
-                                            selected
-                                                ? widget.onTitle
-                                                : () => workspace?.select(id),
-                                        child: Padding(
-                                          padding: const EdgeInsets.only(
-                                            left: 12,
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Flexible(
-                                                child: Column(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      title,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 14,
-                                                        color:
-                                                            selected
-                                                                ? Colors.white
-                                                                : Colors
-                                                                    .white60,
-                                                      ),
+                              child: Material(
+                                type: MaterialType.transparency,
+                                child: Semantics(
+                                  selected: selected,
+                                  child: InkWell(
+                                    key: ValueKey('document_tab_$id'),
+                                    borderRadius: documentTabRadius,
+                                    onTap:
+                                        selected
+                                            ? widget.onTitle
+                                            : () => workspace?.select(id),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Expanded(
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(
+                                              left: 12,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    title,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      color:
+                                                          selected
+                                                              ? Colors.white
+                                                              : Colors.white60,
                                                     ),
-                                                    if (selected &&
-                                                        widget.status != null &&
-                                                        MediaQuery.textScalerOf(
-                                                              context,
-                                                            ).scale(14) <=
-                                                            17)
-                                                      Text(
-                                                        widget.status!,
-                                                        maxLines: 1,
-                                                        overflow:
-                                                            TextOverflow
-                                                                .ellipsis,
-                                                        style: const TextStyle(
-                                                          fontSize: 9,
-                                                          color: Colors.white60,
-                                                        ),
-                                                      ),
-                                                  ],
+                                                  ),
                                                 ),
-                                              ),
-                                              if (selected &&
-                                                  widget.onTitle != null)
-                                                const Icon(
-                                                  Icons.keyboard_arrow_down,
-                                                  size: 17,
-                                                  color: Colors.white70,
-                                                ),
-                                            ],
+                                                if (selected &&
+                                                    widget.onTitle != null)
+                                                  const Icon(
+                                                    Icons.keyboard_arrow_down,
+                                                    size: 17,
+                                                    color: Colors.white70,
+                                                  ),
+                                              ],
+                                            ),
                                           ),
                                         ),
-                                      ),
+                                        IconButton(
+                                          key: ValueKey('close_document_$id'),
+                                          tooltip: 'Close $title',
+                                          onPressed:
+                                              workspace == null
+                                                  ? widget.onHome
+                                                  : () => workspace.close(id),
+                                          padding: EdgeInsets.zero,
+                                          constraints:
+                                              const BoxConstraints.tightFor(
+                                                width: 36,
+                                                height: 40,
+                                              ),
+                                          icon: const Icon(
+                                            Icons.close,
+                                            size: 15,
+                                            color: Colors.white54,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  IconButton(
-                                    key: ValueKey('close_document_$id'),
-                                    tooltip: 'Close $title',
-                                    onPressed:
-                                        workspace == null
-                                            ? widget.onHome
-                                            : () => workspace.close(id),
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints.tightFor(
-                                      width: 36,
-                                      height: 40,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.close,
-                                      size: 15,
-                                      color: Colors.white54,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           );

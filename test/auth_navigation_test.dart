@@ -27,6 +27,10 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             authServiceProvider.overrideWith((_) => service),
+            currentUserProvider.overrideWith((ref) {
+              ref.watch(authStateProvider);
+              return ref.read(authServiceProvider).auth.currentUser;
+            }),
             profileProvider.overrideWith((_) async => null),
             googleAccountStatusProvider.overrideWith((_) async => null),
             homePagesProvider.overrideWith((_) => Stream.value([])),
@@ -74,6 +78,10 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         authServiceProvider.overrideWith((_) => service),
+        currentUserProvider.overrideWith((ref) {
+          ref.watch(authStateProvider);
+          return ref.read(authServiceProvider).auth.currentUser;
+        }),
         profileProvider.overrideWith((_) async => null),
         googleAccountStatusProvider.overrideWith((_) async => null),
         homePagesProvider.overrideWith((_) => Stream.value([])),

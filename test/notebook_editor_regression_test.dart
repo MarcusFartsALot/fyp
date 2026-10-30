@@ -1,4 +1,7 @@
 import 'package:jm_notes/screens/pages/quicknote/quicknote_editor_screen.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:jm_notes/providers/ocr_provider.dart';
+import 'package:jm_notes/widgets/pages/image_to_text_flow.dart';
 import 'package:jm_notes/search/search_recognizer.dart';
 import 'package:jm_notes/widgets/notebook/notebook_search_sheet.dart';
 import 'search_test.dart' show MemorySearchSource, FakeSearchRecognizer;
@@ -25,6 +28,24 @@ import 'package:jm_notes/theme/app_theme.dart';
 import 'package:jm_notes/search/search_controller.dart';
 import 'package:jm_notes/widgets/notebook/notebook_canvas.dart';
 import 'package:jm_notes/widgets/notebook/notebook_continuous_pages.dart';
+
+class _OcrFlow extends Fake implements ImageToTextFlow {
+  _OcrFlow(this.result);
+  final List<dynamic>? result;
+  int calls = 0;
+  bool? canvas;
+  @override
+  Future<List<dynamic>?> run(
+    BuildContext context, {
+    ImageSource? source,
+    String? imagePath,
+    bool canvasText = false,
+  }) async {
+    calls++;
+    canvas = canvasText;
+    return result;
+  }
+}
 
 class MemoryNotebookRepository implements NotebookRepository {
   MemoryNotebookRepository(this.snapshot);
@@ -150,21 +171,29 @@ class RecordingNotebookExport extends NotebookExportService {
   final exported = <List<NotebookPage>>[];
   final actions = <String>[];
   bool failExport = false;
+  Completer<Uint8List>? pendingBuild;
+  Completer<void>? pendingShare;
   @override
   Future<Uint8List> buildPdf({
     required String title,
     required Notebook notebook,
     required List<NotebookPage> pages,
     ValueChanged<int>? onProgress,
+    NotebookExportControl? control,
   }) async {
     if (failExport) throw StateError('Unavailable PDF');
     exported.add(pages);
+    if (pendingBuild != null) {
+      onProgress?.call(pages.length);
+      return (control ?? NotebookExportControl()).wait(pendingBuild!.future);
+    }
     return Uint8List.fromList([37, 80, 68, 70]);
   }
 
   @override
   Future<void> share(Uint8List bytes, String title, Rect origin) async {
     actions.add('share');
+    if (pendingShare != null) await pendingShare!.future;
   }
 
   @override
@@ -218,6 +247,7 @@ void main() {
     SearchDestination? searchDestination,
     Size size = const Size(400, 850),
     double textScale = 1,
+    ImageToTextFlow? ocrFlow,
   }) async {
     final editorPage =
         quickNote
@@ -319,6 +349,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (ocrFlow != null)
+            imageToTextFlowProvider.overrideWithValue(ocrFlow),
           if (searchDestination != null)
             searchDestinationProvider.overrideWith((ref) => searchDestination),
           notebookRepositoryProvider.overrideWithValue(repository),
@@ -425,6 +457,72 @@ void main() {
       tapControl(tester, find.byKey(const ValueKey('notebook_sheet_close')));
 
   for (final quickNote in [false, true]) {
+    for (final accepted in [false, true]) {
+      testWidgets(
+        'Image to text inserts an undoable canvas box only after acceptance: quick=$quickNote accepted=$accepted',
+        (tester) async {
+          final flow = _OcrFlow(
+            accepted
+                ? [
+                  {'insert': 'Recognized 中文 text\n'},
+                ]
+                : null,
+          );
+          await pumpEditor(tester, quickNote: quickNote, ocrFlow: flow);
+          await tester.tap(find.byKey(const ValueKey('notebook_all_tools')));
+          await tester.pumpAndSettle();
+          final action = find.byKey(const ValueKey('notebook_image_to_text'));
+          await tester.ensureVisible(action);
+          expect(
+            tester.getTopLeft(action).dy,
+            greaterThan(
+              tester.getTopLeft(find.text('Recordings & transcripts')).dy,
+            ),
+          );
+          await tester.tap(action);
+          await tester.pumpAndSettle();
+          expect(flow.calls, 1);
+          expect(flow.canvas, isTrue);
+          final boxes =
+              canvas(tester).elements.whereType<TextElement>().toList();
+          expect(boxes, hasLength(accepted ? 1 : 0));
+          if (accepted) {
+            expect(boxes.single.text, 'Recognized 中文 text');
+            expect(canvas(tester).selectedElementId, boxes.single.id);
+            expect(canvas(tester).tool, NotebookTool.select);
+            await tester.pump(const Duration(milliseconds: 800));
+            expect(
+              repository.snapshot.pages.first.elements
+                  .whereType<TextElement>()
+                  .single
+                  .text,
+              'Recognized 中文 text',
+            );
+            final target = canvas(tester);
+            target.onInteractionStart();
+            target.onMoveElement(boxes.single.id, const Offset(.1, .1));
+            target.onInteractionEnd();
+            await tester.pumpAndSettle();
+            expect(
+              canvas(tester).elements.whereType<TextElement>().single.x,
+              closeTo(boxes.single.x + .1, .001),
+            );
+            // Undo the move, then undo insertion as separate normal canvas edits.
+            await tester.tap(find.byKey(const ValueKey('editor_undo')));
+            await tester.pumpAndSettle();
+            expect(
+              canvas(tester).elements.whereType<TextElement>().single.x,
+              boxes.single.x,
+            );
+            await tester.tap(find.byKey(const ValueKey('editor_undo')));
+            await tester.pumpAndSettle();
+            expect(canvas(tester).elements.whereType<TextElement>(), isEmpty);
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
     testWidgets('More search opens the matching page; Quick Note: $quickNote', (
       tester,
     ) async {
@@ -622,6 +720,59 @@ void main() {
       );
       await tapControl(tester, find.text('Export All'));
       expect(export.actions.last, 'save');
+    },
+  );
+
+  testWidgets(
+    'PDF preparation can be cancelled without later sharing and can be retried',
+    (tester) async {
+      final export =
+          RecordingNotebookExport()..pendingBuild = Completer<Uint8List>();
+      await pumpEditor(tester, exportService: export);
+      await tapControl(
+        tester,
+        find.byKey(const ValueKey('notebook_share_export')),
+      );
+      await tester.tap(find.text('Share…'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Finalizing PDF…'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(export.actions, isEmpty);
+      export.pendingBuild!.complete(Uint8List.fromList([37, 80, 68, 70]));
+      await tester.pumpAndSettle();
+      expect(export.actions, isEmpty);
+      export.pendingBuild = null;
+      await tapControl(
+        tester,
+        find.byKey(const ValueKey('notebook_share_export')),
+      );
+      await tapControl(tester, find.text('Share…'));
+      expect(export.actions, ['share']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'PDF preparation indicator ends before waiting for native sharing',
+    (tester) async {
+      final export =
+          RecordingNotebookExport()..pendingShare = Completer<void>();
+      await pumpEditor(tester, exportService: export);
+      await tapControl(
+        tester,
+        find.byKey(const ValueKey('notebook_share_export')),
+      );
+      await tapControl(tester, find.text('Share…'));
+      expect(export.actions, ['share']);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.textContaining('Preparing PDF'), findsNothing);
+      expect(find.textContaining('Finalizing PDF'), findsNothing);
+      export.pendingShare!.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -1990,7 +2141,8 @@ void main() {
       repository.fail = false;
       await tester.tap(find.text('Retry save'));
       await tester.pumpAndSettle();
-      expect(find.text('Saved on device'), findsOneWidget);
+      expect(find.text('Retry save'), findsNothing);
+      expect(find.text('Saved on device'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('editor_back')));
       await tester.pumpAndSettle();
       expect(find.text('Open notebook'), findsOneWidget);

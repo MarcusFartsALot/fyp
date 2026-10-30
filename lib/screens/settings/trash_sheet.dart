@@ -34,8 +34,10 @@ class TrashSheet extends ConsumerStatefulWidget {
 }
 
 class _TrashSheetState extends ConsumerState<TrashSheet> {
-  bool _busy = false;
+  final Set<String> _pending = {};
+  final Set<String> _completed = {};
   Future<void> _act(LibraryItem item, {bool permanent = false}) async {
+    if (_pending.contains(item.key) || _completed.contains(item.key)) return;
     if (permanent) {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -59,7 +61,8 @@ class _TrashSheetState extends ConsumerState<TrashSheet> {
       );
       if (confirmed != true || !mounted) return;
     }
-    setState(() => _busy = true);
+    if (!mounted || _pending.contains(item.key)) return;
+    setState(() => _pending.add(item.key));
     try {
       if (item.userId != widget.userId) {
         throw StateError('This item belongs to another account.');
@@ -79,11 +82,14 @@ class _TrashSheetState extends ConsumerState<TrashSheet> {
           await repo.restorePage(item.page!);
         }
       }
-      ref.invalidate(trashItemsProvider(widget.userId));
-      ref.invalidate(homePagesProvider);
-      ref.invalidate(libraryPagesProvider);
-      ref.invalidate(foldersProvider);
-      ref.invalidate(pagesForFolderProvider);
+      if (!mounted) return;
+      setState(() => _completed.add(item.key));
+      // Folder repositories already publish folders. Update the pages' local
+      // snapshot too, without recreating providers and restarting cloud sync.
+      if (item.folder != null) {
+        await ref.read(textDocRepositoryProvider).refreshLocal(widget.userId);
+      }
+      if (mounted) ref.invalidate(trashItemsProvider(widget.userId));
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -91,7 +97,7 @@ class _TrashSheetState extends ConsumerState<TrashSheet> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _pending.remove(item.key));
     }
   }
 
@@ -121,15 +127,10 @@ class _TrashSheetState extends ConsumerState<TrashSheet> {
                 ],
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.all(20),
-              child: Text(
-                'Restore items to your library, or delete them permanently. Restoring a folder also restores access to its documents.',
-              ),
-            ),
-            if (_busy) const LinearProgressIndicator(),
             Expanded(
               child: items.when(
+                skipLoadingOnReload: true,
+                skipLoadingOnRefresh: true,
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error:
                     (e, s) => Center(
@@ -143,7 +144,7 @@ class _TrashSheetState extends ConsumerState<TrashSheet> {
                     ),
                 data:
                     (items) =>
-                        items.isEmpty
+                        items.every((item) => _completed.contains(item.key))
                             ? const Center(child: Text('Trash Bin is empty'))
                             : RefreshIndicator(
                               onRefresh: () async {
@@ -160,41 +161,100 @@ class _TrashSheetState extends ConsumerState<TrashSheet> {
                               child: ListView(
                                 physics: const AlwaysScrollableScrollPhysics(),
                                 children: [
-                                  for (final item in items)
-                                    ListTile(
-                                      leading: SizedBox(
-                                        width: 42,
-                                        height: 54,
-                                        child: LibraryPreview(item: item),
+                                  const Padding(
+                                    padding: EdgeInsets.all(20),
+                                    child: Text(
+                                      'Restore items to your library, or delete them permanently. Restoring a folder also restores access to its documents.',
+                                    ),
+                                  ),
+                                  for (final item in items.where(
+                                    (item) => !_completed.contains(item.key),
+                                  ))
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 20,
+                                        vertical: 12,
                                       ),
-                                      title: Text(item.name),
-                                      subtitle: Text(
-                                        item.folder != null
-                                            ? 'Folder and its documents'
-                                            : 'Document',
-                                      ),
-                                      trailing: PopupMenuButton<String>(
-                                        enabled: !_busy,
-                                        tooltip:
-                                            'Trash actions for ${item.name}',
-                                        onSelected:
-                                            (value) => _act(
-                                              item,
-                                              permanent: value == 'delete',
+                                      child: Row(
+                                        children: [
+                                          LibraryRowPreview(item: item),
+                                          const SizedBox(width: 16),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  item.name,
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .titleSmall
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                ),
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  item.folder != null
+                                                      ? 'Folder and its documents'
+                                                      : 'Document',
+                                                  style: Theme.of(
+                                                    context,
+                                                  ).textTheme.bodySmall?.copyWith(
+                                                    color:
+                                                        Theme.of(context)
+                                                            .colorScheme
+                                                            .onSurfaceVariant,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
-                                        itemBuilder:
-                                            (_) => const [
-                                              PopupMenuItem(
-                                                value: 'restore',
-                                                child: Text('Restore'),
-                                              ),
-                                              PopupMenuItem(
-                                                value: 'delete',
-                                                child: Text(
-                                                  'Delete permanently',
+                                          ),
+                                          if (_pending.contains(item.key))
+                                            const SizedBox(
+                                              width: 48,
+                                              height: 48,
+                                              child: Center(
+                                                child: SizedBox(
+                                                  width: 20,
+                                                  height: 20,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
                                                 ),
                                               ),
-                                            ],
+                                            )
+                                          else
+                                            PopupMenuButton<String>(
+                                              tooltip:
+                                                  'Trash actions for ${item.name}',
+                                              onSelected:
+                                                  (value) => _act(
+                                                    item,
+                                                    permanent:
+                                                        value == 'delete',
+                                                  ),
+                                              itemBuilder:
+                                                  (_) => const [
+                                                    PopupMenuItem(
+                                                      value: 'restore',
+                                                      child: Text('Restore'),
+                                                    ),
+                                                    PopupMenuItem(
+                                                      value: 'delete',
+                                                      child: Text(
+                                                        'Delete permanently',
+                                                      ),
+                                                    ),
+                                                  ],
+                                            ),
+                                        ],
                                       ),
                                     ),
                                 ],

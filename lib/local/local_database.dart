@@ -581,16 +581,6 @@ class LocalDatabase {
     return Folder.fromLocalMap(rows.first);
   }
 
-  /// Debug-only: every row in the local folders table, regardless of which
-  /// user it belongs to or whether it's soft-deleted. Use this to inspect
-  /// exactly what's on disk (e.g. to spot rows tagged with a stale/wrong
-  /// user_id) — normal app code should always go through [getFolders].
-  Future<List<Folder>> getAllFoldersDebug() async {
-    final db = await _database;
-    final rows = await db.query('folders', orderBy: 'updated_at DESC');
-    return rows.map(Folder.fromLocalMap).toList();
-  }
-
   // ── Pages ─────────────────────────────────────────────────────────────
 
   Future<void> upsertPage(NotePage page) async {

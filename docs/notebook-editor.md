@@ -24,7 +24,7 @@ Hold a thumbnail in Pages, or use its three-dot button, to edit, change its pape
 
 ## Saving and fonts
 
-Changes save locally after a short pause, when changing pages, when leaving, and when the app becomes inactive. Writes are serialized by page ID. Failed writes retain their drafts and offer Retry save. Leaving is blocked if saving fails. Saved on device describes local persistence separately from cloud synchronization. Forced process termination before a write finishes is outside the save guarantee.
+Changes save locally after a short pause, when changing pages, when leaving, and when the app becomes inactive. Writes are serialized by page ID. Failed writes retain their drafts and offer Retry save. Leaving is blocked if saving fails. Routine save-status subtitles are omitted from tabs to keep their layout stable. Forced process termination before a write finishes is outside the save guarantee.
 
 Text and shape styles are stored with each element. Older documents use compatible defaults; legacy shape fills remain opaque. Modern uses bundled Roboto; Classic and Technical use bundled [Noto Serif](https://github.com/google/fonts/tree/main/ofl/notoserif) and [Noto Sans Mono](https://github.com/google/fonts/tree/main/ofl/notosansmono). Their license files are in assets/fonts. These choices work offline.
 

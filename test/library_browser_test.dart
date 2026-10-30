@@ -13,6 +13,9 @@ import 'package:jm_notes/widgets/library/library_browser.dart';
 import 'package:jm_notes/widgets/library/library_preview.dart';
 import 'package:jm_notes/theme/app_theme.dart';
 import 'package:jm_notes/screens/home/home_shell.dart';
+import 'package:jm_notes/screens/settings/trash_sheet.dart';
+import 'package:jm_notes/widgets/library/folder_artwork.dart';
+import 'package:jm_notes/widgets/library/favourite_star.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -68,6 +71,7 @@ void main() {
     String userId = 'owner',
     double scale = 1,
     bool dark = false,
+    bool trash = false,
     String? folderName,
     Size size = const Size(390, 844),
     ValueChanged<LibraryItem>? open,
@@ -80,6 +84,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (trash)
+            trashItemsProvider(userId).overrideWith((_) async => initial),
           libraryPreviewProvider.overrideWith(
             (ref, key) async => LibraryPreviewData(
               document:
@@ -120,31 +126,34 @@ void main() {
                   child: child!,
                 ),
             home: Scaffold(
-              body: LibraryBrowser(
-                key: ValueKey(userId),
-                userId: userId,
-                items: folderName == null ? initial : [],
-                folderName: folderName,
-                onBack: folderName == null ? null : () {},
-                folderActions:
-                    folderName == null
-                        ? null
-                        : IconButton(
-                          tooltip: 'Folder actions',
-                          onPressed: () {},
-                          icon: const Icon(Icons.more_horiz_rounded),
-                        ),
-                favouritesOnly: favourites,
-                profileName: 'Marcus',
-                onOpen: open ?? (_) {},
-                onRename: (_) {},
-                onDelete: (_) {},
-                onFavourite: star ?? (_, __) async {},
-                onCreate: () {},
-                onRefresh: () async {},
-                onCloud: () {},
-                onProfile: () {},
-              ),
+              body:
+                  trash
+                      ? TrashSheet(userId: userId)
+                      : LibraryBrowser(
+                        key: ValueKey(userId),
+                        userId: userId,
+                        items: folderName == null ? initial : [],
+                        folderName: folderName,
+                        onBack: folderName == null ? null : () {},
+                        folderActions:
+                            folderName == null
+                                ? null
+                                : IconButton(
+                                  tooltip: 'Folder actions',
+                                  onPressed: () {},
+                                  icon: const Icon(Icons.more_horiz_rounded),
+                                ),
+                        favouritesOnly: favourites,
+                        profileName: 'Marcus',
+                        onOpen: open ?? (_) {},
+                        onRename: (_) {},
+                        onDelete: (_) {},
+                        onFavourite: star ?? (_, __) async {},
+                        onCreate: () {},
+                        onRefresh: () async {},
+                        onCloud: () {},
+                        onProfile: () {},
+                      ),
               bottomNavigationBar: LibraryNavigationBar(
                 selectedIndex: favourites ? 1 : 0,
                 onDestinationSelected: (_) {},
@@ -177,6 +186,62 @@ void main() {
     });
   }
 
+  for (final trash in [false, true]) {
+    for (final scale in [1.0, 2.0]) {
+      testWidgets(
+        'row previews retain natural folder proportions: trash=$trash scale=$scale',
+        (tester) async {
+          await mount(
+            tester,
+            trash: trash,
+            scale: scale,
+            size: const Size(360, 800),
+          );
+          if (!trash) {
+            await tester.tap(find.byTooltip('View and sort'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('List'));
+            await tester.pumpAndSettle();
+          }
+          final folder = find.byWidgetPredicate(
+            (widget) => widget is LibraryRowPreview && widget.item.id == 'f',
+          );
+          if (trash) {
+            await tester.scrollUntilVisible(
+              folder,
+              160,
+              scrollable:
+                  find
+                      .descendant(
+                        of: find.byType(TrashSheet),
+                        matching: find.byType(Scrollable),
+                      )
+                      .first,
+            );
+          } else {
+            await tester.ensureVisible(folder);
+          }
+          await tester.pumpAndSettle();
+          final size = tester.getSize(
+            find.descendant(of: folder, matching: find.byType(FolderArtwork)),
+          );
+          expect(
+            size.width / size.height,
+            closeTo(folderArtworkAspectRatio, .01),
+          );
+          expect(tester.getSize(folder), const Size(64, 84));
+          if (trash) {
+            await tester.tap(find.byTooltip('Trash actions for University'));
+            await tester.pumpAndSettle();
+            expect(find.text('Restore'), findsOneWidget);
+            expect(find.text('Delete permanently'), findsOneWidget);
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
   testWidgets(
     'folders and books share a bottom baseline with stars inside their artwork',
     (tester) async {
@@ -199,13 +264,13 @@ void main() {
       final folderIcon = tester.getRect(
         find.descendant(
           of: find.byTooltip('Add University to Favourites'),
-          matching: find.byIcon(Icons.star_border_rounded),
+          matching: find.byType(FavouriteStar),
         ),
       );
       final documentIcon = tester.getRect(
         find.descendant(
           of: find.byTooltip('Add Lecture notes to Favourites'),
-          matching: find.byIcon(Icons.star_border_rounded),
+          matching: find.byType(FavouriteStar),
         ),
       );
       expect(
@@ -217,6 +282,41 @@ void main() {
         folderIcon.top,
         greaterThan(frames.first.top + frames.first.height * .23),
       );
+    },
+  );
+
+  testWidgets(
+    'only the visible star toggles favourites; nearby taps open items',
+    (tester) async {
+      final opened = <String>[];
+      final starred = <String>[];
+      await mount(
+        tester,
+        open: (item) => opened.add(item.id),
+        star: (item, value) async => starred.add(item.id),
+      );
+      for (final item in initial) {
+        final star = find.byTooltip(
+          item.favourite
+              ? 'Remove ${item.name} from Favourites'
+              : 'Add ${item.name} to Favourites',
+        );
+        await tester.ensureVisible(star);
+        await tester.pumpAndSettle();
+        final rect = tester.getRect(star);
+        expect(rect.size, const Size(23, 23));
+        // This point was inside the old 44px button, below the visible star.
+        await tester.tapAt(Offset(rect.center.dx, rect.bottom + 7));
+        await tester.pumpAndSettle();
+        expect(opened.last, item.id);
+        expect(starred, isEmpty);
+        await tester.tap(star);
+        await tester.pumpAndSettle();
+        expect(starred, [item.id]);
+        expect(opened.where((id) => id == item.id), hasLength(1));
+        starred.clear();
+      }
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -383,6 +483,9 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await mount(tester, dark: true, folderName: 'University lecture notes');
       await capture('folder-empty');
+      await tester.pumpWidget(const SizedBox());
+      await mount(tester, dark: true, trash: true);
+      await capture('trash-list');
     });
   }
 }

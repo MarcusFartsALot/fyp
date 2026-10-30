@@ -4,6 +4,35 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/widgets/pages/ocr_review_screen.dart';
 
 void main() {
+  testWidgets('canvas review corrects text with the correct insertion action', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: [quill.FlutterQuillLocalizations.delegate],
+        home: OcrReviewScreen(
+          text: 'Chinese 中文 and English',
+          allowFormatting: false,
+          actionLabel: 'Add text box',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Add text box'), findsOneWidget);
+    expect(find.byTooltip('Bold'), findsNothing);
+    expect(
+      find.text('Edit the text, then add it as a movable text box.'),
+      findsOneWidget,
+    );
+    final editor = tester.widget<quill.QuillEditor>(
+      find.byType(quill.QuillEditor),
+    );
+    expect(
+      editor.controller.document.toPlainText(),
+      contains('Chinese 中文 and English'),
+    );
+    expect(tester.takeException(), isNull);
+  });
   for (final dark in [false, true]) {
     testWidgets('review formatting stays editable on small phones dark=$dark', (
       tester,

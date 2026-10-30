@@ -223,7 +223,7 @@ class TextDocExportService {
         build: (_) => content,
       ),
     );
-    return pdf.save();
+    return pdf.save(enableEventLoopBalancing: true);
   }
 
   PdfColor? _color(Object? value, {PdfColor? fallback = PdfColors.black}) {

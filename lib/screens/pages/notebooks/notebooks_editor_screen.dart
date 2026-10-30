@@ -1,12 +1,9 @@
 import 'dart:async';
-import '../../../widgets/pages/document_workspace.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:open_filex/open_filex.dart';
-import '../../../services/quicknote_attachment_storage.dart';
-import '../../../widgets/pages/quicknote_original_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -44,6 +41,11 @@ import '../../../widgets/notebook/notebook_connector_geometry.dart';
 import '../../../widgets/notebook/notebook_selection_toolbar.dart';
 import '../../../widgets/notebook/notebook_laser_sheet.dart';
 import '../../../widgets/notebook/notebook_text_editor.dart';
+import '../../../widgets/pages/document_workspace.dart';
+import '../../../services/quicknote_attachment_storage.dart';
+import '../../../widgets/pages/quicknote_original_sheet.dart';
+import '../../../providers/ocr_provider.dart';
+import '../../../services/ocr_canvas_text.dart';
 
 class NotebooksEditorScreen extends ConsumerStatefulWidget {
   const NotebooksEditorScreen({super.key, required this.page});
@@ -74,6 +76,9 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
   List<NotebookPage> _pages = [];
   List<NotebookPage> _allPages = [];
   bool _isExporting = false;
+  bool _exportHandoff = false;
+  NotebookExportControl? _exportControl;
+  bool _ocrBusy = false;
   String _exportProgress = '';
   List<NotebookElement> _elements = [];
   final Map<String, List<List<NotebookElement>>> _pageUndo = {};
@@ -202,6 +207,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
 
   @override
   void dispose() {
+    _exportControl?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _saves.removeListener(_saveStateChanged);
     _saves.dispose();
@@ -1242,8 +1248,57 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
           () => WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _showAudio();
           }),
+      onImageToText: () {
+        if (mounted) unawaited(_imageToText());
+      },
     ),
   );
+  Future<void> _imageToText() async {
+    if (_ocrBusy || _currentPage == null || _notebook == null) return;
+    final targetId = _currentPageId;
+    _finishTextEditing();
+    _endInteraction();
+    setState(() => _ocrBusy = true);
+    try {
+      final delta = await ref
+          .read(imageToTextFlowProvider)
+          .run(context, canvasText: true);
+      if (!mounted || delta == null) return;
+      if (targetId != _currentPageId) {
+        _documentMessage(
+          'The page changed. Scan again on the page where you want the text.',
+        );
+        return;
+      }
+      final element = ocrCanvasTextBox(
+        delta,
+        id: _uuid.v4(),
+        zIndex: _nextZIndex,
+        pageAspectRatio: notebookDisplayRatio(_notebook!, _currentPage!),
+      );
+      if (element == null) return;
+      _recordHistory();
+      setState(() {
+        _elements = [..._elements, element];
+        _selectedElementId = element.id;
+        _readingMode = false;
+        _tool = NotebookTool.select;
+      });
+      _scheduleSave();
+      _documentMessage(
+        'Text box added. Drag it to move or double-tap to edit.',
+      );
+    } catch (_) {
+      if (mounted) {
+        _documentMessage(
+          'Could not read this image. Try a clearer photo or another image.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _ocrBusy = false);
+    }
+  }
+
   Future<void> _editSheet(Widget sheet) async {
     final wasEditing = _editingTextId != null;
     if (!wasEditing) _beginInteraction();
@@ -1551,7 +1606,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
   }
 
   void _showShareExport() {
-    if (_isExporting) return;
+    if (_isExporting || _exportHandoff) return;
     _finishTextEditing();
     _endInteraction();
     _cacheCurrentPageElements();
@@ -1750,7 +1805,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     NotebookDocumentAction action,
     String pageId,
   ) async {
-    if (_isExporting || _notebook == null) return;
+    if (_isExporting || _exportHandoff || _notebook == null) return;
     _finishTextEditing();
     _endInteraction();
     _cacheCurrentPageElements();
@@ -1765,6 +1820,8 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
             ? '$_displayTitle - Page ${pages.first.pageNumber}'
             : _displayTitle;
     final service = ref.read(notebookExportServiceProvider);
+    final control = NotebookExportControl();
+    _exportControl = control;
     setState(() {
       _isExporting = true;
       _exportProgress = 'Preparing annotated PDF…';
@@ -1774,15 +1831,25 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
         title: title,
         notebook: notebook,
         pages: pages,
+        control: control,
         onProgress: (count) {
-          if (mounted) {
+          if (mounted && identical(_exportControl, control)) {
             setState(
-              () => _exportProgress = 'Preparing PDF: $count / ${pages.length}',
+              () =>
+                  _exportProgress =
+                      count == pages.length
+                          ? 'Finalizing PDF…'
+                          : 'Preparing PDF: $count / ${pages.length}',
             );
           }
         },
       );
       if (!mounted) return;
+      control.check();
+      // Preparing is finished before entering Android's share/save/print UI.
+      // Its completion can depend on how long the user keeps that window open.
+      setState(() => _isExporting = false);
+      _exportHandoff = true;
       if (action == NotebookDocumentAction.share) {
         final size = MediaQuery.sizeOf(context);
         await service.share(
@@ -1796,8 +1863,20 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
         final saved = await service.save(bytes, title);
         if (saved != null) _documentMessage('Annotated PDF exported.');
       }
+    } on NotebookExportCancelled {
+      // Cancellation leaves the notebook untouched and never opens sharing.
+    } on TimeoutException {
+      if (mounted) {
+        _documentMessage(
+          'PDF preparation took too long. Try exporting fewer pages.',
+        );
+      }
     } finally {
-      if (mounted) setState(() => _isExporting = false);
+      if (identical(_exportControl, control)) {
+        _exportControl = null;
+        _exportHandoff = false;
+        if (mounted) setState(() => _isExporting = false);
+      }
     }
   }
 
@@ -2083,12 +2162,6 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
           child: DocumentHeader(
             pageId: widget.page.id,
             title: _displayTitle,
-            status:
-                _saves.isSaving
-                    ? 'Saving…'
-                    : _saves.hasPendingEdits || _editingTextId != null
-                    ? 'Unsaved edits'
-                    : 'Saved on device',
             onHome: _leave,
             actions: [
               if (!_readingMode) ...[
@@ -2183,9 +2256,19 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                         const LinearProgressIndicator(),
                         Padding(
                           padding: const EdgeInsets.all(4),
-                          child: Text(_exportProgress),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Flexible(child: Text(_exportProgress)),
+                              TextButton(
+                                onPressed: () => _exportControl?.cancel(),
+                                child: const Text('Cancel'),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
+                      if (_ocrBusy) const LinearProgressIndicator(),
                       Expanded(child: _canvasArea(notebook, pages)),
                       if (_editingTextId != null)
                         NotebookTextEditingBar(

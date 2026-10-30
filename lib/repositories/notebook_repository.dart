@@ -114,11 +114,13 @@ class NotebookRepository {
   Future<NotePage> createQuickNote({
     required String userId,
     String? folderId,
+    bool isFavourite = false,
   }) async {
     final page = await _pages.createPage(
       userId: userId,
       folderId: folderId,
       pageType: PageType.quicknote,
+      isFavourite: isFavourite,
       syncInBackground: false,
     );
     await getOrCreateNotebook(page);
@@ -130,6 +132,7 @@ class NotebookRepository {
   Future<NotePage> createNotebook({
     required String userId,
     String? folderId,
+    bool isFavourite = false,
     String? title,
     String? coverType,
     String? size,
@@ -140,6 +143,7 @@ class NotebookRepository {
       userId: userId,
       folderId: folderId,
       pageType: PageType.notebook,
+      isFavourite: isFavourite,
       pageTitle: title,
       syncInBackground: false,
     );

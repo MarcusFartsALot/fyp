@@ -1,4 +1,3 @@
-import '../../widgets/common/library_action.dart';
 // lib/screens/home/home_screen.dart
 //
 // Home now doubles as the folder list: it shows every folder the user has
@@ -14,6 +13,7 @@ import '../../data/page_model.dart';
 import '../../providers/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/create_new_sheet.dart';
+import '../../widgets/common/library_action.dart';
 import '../../data/library_item.dart';
 import '../../widgets/library/library_browser.dart';
 import '../settings/cloud_backup_sheet.dart';
@@ -83,7 +83,7 @@ class HomeScreen extends ConsumerWidget {
     if (selected == PageType.quicknote) {
       final page = await ref
           .read(notebookRepositoryProvider)
-          .createQuickNote(userId: userId);
+          .createQuickNote(userId: userId, isFavourite: favouritesOnly);
       if (context.mounted) _openHomePage(context, page);
       return;
     }
@@ -94,6 +94,7 @@ class HomeScreen extends ConsumerWidget {
           .read(notebookRepositoryProvider)
           .createNotebook(
             userId: userId,
+            isFavourite: favouritesOnly,
             title: options.title.isEmpty ? null : options.title,
             size: options.size,
             orientation: options.orientation,
@@ -105,7 +106,11 @@ class HomeScreen extends ConsumerWidget {
 
     final page = await ref
         .read(textDocRepositoryProvider)
-        .createPage(userId: userId, pageType: selected);
+        .createPage(
+          userId: userId,
+          pageType: selected,
+          isFavourite: favouritesOnly,
+        );
     if (context.mounted) _openHomePage(context, page);
   }
 
@@ -126,6 +131,7 @@ class HomeScreen extends ConsumerWidget {
         .read(folderRepositoryProvider)
         .createFolder(
           userId: userId,
+          isFavourite: favouritesOnly,
           folderName: result.name,
           icon: result.icon,
           color: result.color,

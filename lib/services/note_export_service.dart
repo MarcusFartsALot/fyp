@@ -232,7 +232,7 @@ class NoteExportService {
         ),
       ),
     );
-    return document.save();
+    return document.save(enableEventLoopBalancing: true);
   }
 
   String _baseNameFor(String title, NoteExportFormat format) {

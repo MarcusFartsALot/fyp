@@ -85,6 +85,7 @@ void main() {
     WidgetTester tester, {
     bool reducedMotion = false,
     Completer<NotePage?>? pendingPage,
+    Future<NotePage?> Function(String)? resolve,
   }) async {
     records = {
       'Notebook': document('Notebook', PageType.notebook),
@@ -123,6 +124,7 @@ void main() {
                 userId: 'user',
                 pageId: state.pathParameters['id'],
                 resolvePage:
+                    resolve ??
                     (id) async =>
                         pendingPage != null && id == 'Notebook'
                             ? await pendingPage.future
@@ -372,6 +374,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 80));
       expect(fade.opacity.value, greaterThan(start));
       expect(fade.opacity.value, lessThan(1));
+      expect(
+        tester
+            .widget<FadeTransition>(
+              find.byKey(const ValueKey('document_fade_TextDoc')),
+            )
+            .opacity
+            .value,
+        1,
+      );
+      expect(find.text('Saved on device'), findsNothing);
       final notebookPane = find.byKey(const ValueKey('document_pane_Notebook'));
       final stack = tester.widget<Stack>(
         find.ancestor(of: notebookPane, matching: find.byType(Stack)).first,
@@ -458,6 +470,81 @@ void main() {
     },
   );
 
+  testWidgets(
+    'retained tab starts fading before a delayed metadata read; titles stay aligned',
+    (tester) async {
+      Completer<NotePage?>? delayed;
+      await mount(
+        tester,
+        resolve:
+            (id) async =>
+                id == 'Notebook' && delayed != null
+                    ? await delayed.future
+                    : records[id],
+      );
+      await open(tester, 'Notebook');
+      await home(tester);
+      await open(tester, 'TextDoc');
+      final titleBefore = tester.getTopLeft(find.text('Notebook')).dy;
+      delayed = Completer<NotePage?>();
+      await tester.tap(find.byKey(const ValueKey('document_tab_Notebook')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final fade = tester.widget<FadeTransition>(
+        find.byKey(const ValueKey('document_fade_Notebook')),
+      );
+      expect(fade.opacity.value, inExclusiveRange(0, 1));
+      expect(find.text('Editor Notebook'), findsOneWidget);
+      expect(saved.containsKey('TextDoc'), isTrue);
+      final surface = tester.widget<Container>(
+        find.byKey(const ValueKey('document_tab_surface_Notebook')).last,
+      );
+      expect(surface.clipBehavior, Clip.antiAlias);
+      expect(
+        (surface.decoration! as BoxDecoration).borderRadius,
+        documentTabRadius,
+      );
+      delayed.complete(records['Notebook']);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Notebook')).dy, titleBefore);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'pressed tabs fill their rounded surface and close remains separate',
+    (tester) async {
+      await mount(tester);
+      await open(tester, 'Notebook');
+      await home(tester);
+      await open(tester, 'TextDoc');
+      final tab = find.byKey(const ValueKey('document_tab_Notebook'));
+      final surface = find.byKey(
+        const ValueKey('document_tab_surface_Notebook'),
+      );
+      expect(tester.getRect(tab), tester.getRect(surface));
+      expect(tester.widget<InkWell>(tab).borderRadius, documentTabRadius);
+      final state = tester.state<DocumentWorkspaceState>(
+        find.byType(DocumentWorkspace),
+      );
+      // Hold in the upper part of the tab, outside the previous text-only target.
+      final press = await tester.startGesture(
+        tester.getTopLeft(tab) + const Offset(12, 3),
+      );
+      await tester.pump(const Duration(milliseconds: 650));
+      expect(state.activeId, 'TextDoc');
+      expect(tester.takeException(), isNull);
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(state.activeId, 'Notebook');
+      await tester.tap(find.byKey(const ValueKey('close_document_Notebook')));
+      await tester.pumpAndSettle();
+      expect(state.activeId, 'TextDoc');
+      expect(state.pages.map((page) => page.id), ['TextDoc']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('reduced motion removes workspace animation durations', (
     tester,
   ) async {
@@ -472,11 +559,6 @@ void main() {
           .value,
       1,
     );
-    expect(
-      tester
-          .widget<AnimatedContainer>(find.byType(AnimatedContainer).first)
-          .duration,
-      Duration.zero,
-    );
+    expect(find.text('Saved on device'), findsNothing);
   });
 }

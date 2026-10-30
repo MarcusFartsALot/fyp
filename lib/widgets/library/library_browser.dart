@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/library_item.dart';
 import 'library_preview.dart';
 import 'folder_artwork.dart';
+import 'favourite_star.dart';
 
 /// Shared Documents/Favourites presentation; actions stay in the screen/repositories.
 class LibraryBrowser extends StatefulWidget {
@@ -331,21 +332,46 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
         ],
   );
 
-  Widget _star(LibraryItem item) => IconButton(
-    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-    padding: const EdgeInsets.all(5),
-    alignment: Alignment.topRight,
-    tooltip:
+  Widget _star(LibraryItem item, {bool compact = false}) {
+    final label =
         item.favourite
             ? 'Remove ${item.name} from Favourites'
-            : 'Add ${item.name} to Favourites',
-    onPressed: () => _setFavourite(item, !item.favourite),
-    icon: Icon(
-      item.favourite ? Icons.star_rounded : Icons.star_border_rounded,
-      color: item.favourite ? const Color(0xffe4ad35) : null,
-      size: 23,
-    ),
-  );
+            : 'Add ${item.name} to Favourites';
+    final icon =
+        compact
+            ? FavouriteStar(active: item.favourite)
+            : Icon(
+              item.favourite ? Icons.star_rounded : Icons.star_border_rounded,
+              color: item.favourite ? const Color(0xfff05a36) : null,
+              size: 23,
+            );
+    if (compact) {
+      // Thumbnail taps belong to the document except for the visible star.
+      // Keep the normal larger button for the separate list-view action.
+      return Tooltip(
+        message: label,
+        child: Semantics(
+          button: true,
+          toggled: item.favourite,
+          child: InkResponse(
+            onTap: () => _setFavourite(item, !item.favourite),
+            radius: 14,
+            containedInkWell: true,
+            highlightShape: BoxShape.circle,
+            child: icon,
+          ),
+        ),
+      );
+    }
+    return IconButton(
+      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      padding: const EdgeInsets.all(5),
+      alignment: Alignment.topRight,
+      tooltip: label,
+      onPressed: () => _setFavourite(item, !item.favourite),
+      icon: icon,
+    );
+  }
 
   Widget _tile(LibraryItem item) {
     final created =
@@ -439,10 +465,11 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                                             // front cover; place the star on the cover.
                                             top:
                                                 item.folder == null
-                                                    ? 0
-                                                    : artwork.maxHeight * .23,
-                                            right: 0,
-                                            child: _star(item),
+                                                    ? 5
+                                                    : artwork.maxHeight * .23 +
+                                                        5,
+                                            right: 5,
+                                            child: _star(item, compact: true),
                                           ),
                                       ],
                                     ),
@@ -488,12 +515,8 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                   )
                   : Row(
                     children: [
-                      SizedBox(
-                        width: 58,
-                        height: 78,
-                        child: LibraryPreview(item: item),
-                      ),
-                      const SizedBox(width: 18),
+                      LibraryRowPreview(item: item),
+                      const SizedBox(width: 16),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,

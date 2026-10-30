@@ -472,6 +472,7 @@ class NotebookToolsSheet extends StatelessWidget {
     required this.pen,
     required this.onSelected,
     required this.onAudio,
+    this.onImageToText,
     this.onRuler,
     this.rulerVisible = false,
   });
@@ -479,6 +480,7 @@ class NotebookToolsSheet extends StatelessWidget {
   final NotebookPenStyle pen;
   final ValueChanged<NotebookTool> onSelected;
   final VoidCallback onAudio;
+  final VoidCallback? onImageToText;
   final VoidCallback? onRuler;
   final bool rulerVisible;
   @override
@@ -543,6 +545,20 @@ class NotebookToolsSheet extends StatelessWidget {
               onAudio();
             },
           ),
+          if (onImageToText != null)
+            ListTile(
+              key: const ValueKey('notebook_image_to_text'),
+              leading: const Icon(Icons.document_scanner_outlined),
+              title: const Text('Image to text'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final route = ModalRoute.of(context);
+                Navigator.pop(context);
+                // Finish closing Tools before presenting the source picker.
+                if (route != null) await route.completed;
+                onImageToText!();
+              },
+            ),
         ],
       ),
     ],

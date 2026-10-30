@@ -22,6 +22,24 @@ const documentCoverRadius = BorderRadius.only(
 double libraryArtworkAspectRatio(LibraryItem item) =>
     item.folder != null ? folderArtworkAspectRatio : documentPreviewAspectRatio;
 
+/// A consistent row slot without stretching landscape folders into book shapes.
+class LibraryRowPreview extends StatelessWidget {
+  const LibraryRowPreview({super.key, required this.item});
+  final LibraryItem item;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 64,
+    height: 84,
+    child: Center(
+      child: AspectRatio(
+        aspectRatio: libraryArtworkAspectRatio(item),
+        child: LibraryPreview(item: item),
+      ),
+    ),
+  );
+}
+
 class LibraryPreview extends ConsumerWidget {
   const LibraryPreview({super.key, required this.item});
   final LibraryItem item;

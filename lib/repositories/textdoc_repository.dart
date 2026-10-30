@@ -58,6 +58,9 @@ class TextDocRepository {
     _controller.add(await _local.getPagesForUser(userId));
   }
 
+  /// Refresh visible metadata after a folder mutation without starting sync.
+  Future<void> refreshLocal(String userId) => _emit(userId);
+
   Future<void> loadInitial(String userId) async {
     await _emit(userId);
     unawaited(syncAll(userId));
@@ -69,6 +72,7 @@ class TextDocRepository {
     required String pageType,
     String? pageTitle,
     bool syncInBackground = true,
+    bool isFavourite = false,
   }) async {
     final now = DateTime.now().toUtc();
     final page = NotePage(
@@ -77,6 +81,7 @@ class TextDocRepository {
       userId: userId,
       pageType: pageType,
       pageTitle: pageTitle,
+      isFavourite: isFavourite,
       createdAt: now,
       updatedAt: now,
       syncStatus: SyncStatus.pendingCreate,
