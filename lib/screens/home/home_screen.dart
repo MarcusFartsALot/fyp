@@ -176,8 +176,8 @@ class HomeScreen extends ConsumerWidget {
           (ctx) => AlertDialog(
             title: const Text('Move folder to Trash?'),
             content: Text(
-              '"${folder.folderName}" and everything inside it will move to Trash and can be restored. '
-              "You can restore it from Trash Bin.",
+              '"${folder.folderName}" and everything inside it will move to Trash and can be restored '
+              "You can restore it from Trash Bin",
             ),
             actions: [
               TextButton(
@@ -255,7 +255,7 @@ class HomeScreen extends ConsumerWidget {
           (dialogContext) => AlertDialog(
             title: const Text('Move document to Trash?'),
             content: Text(
-              '"${page.displayTitle}" will move to Trash and can be restored.',
+              '"${page.displayTitle}" will move to Trash and can be restored',
             ),
             actions: [
               TextButton(
@@ -285,7 +285,6 @@ class HomeScreen extends ConsumerWidget {
     );
     final profile = ref.watch(profileProvider).valueOrNull;
     final avatar = ref.watch(libraryAvatarProvider).valueOrNull;
-    final notification = ref.watch(syncErrorProvider).valueOrNull;
     ref.listen<AsyncValue<String>>(syncErrorProvider, (_, next) {
       final message = next.valueOrNull;
       if (message != null) {
@@ -309,7 +308,6 @@ class HomeScreen extends ConsumerWidget {
         error:
             folders.hasError || pages.hasError ? 'Library unavailable' : null,
         online: ref.watch(isOnlineProvider).valueOrNull ?? true,
-        notification: notification,
         profileName: profile?.fullName ?? '',
         avatarUrl: avatar,
         onCreate:

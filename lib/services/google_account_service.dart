@@ -41,7 +41,7 @@ class NativeGoogleAuth {
     final account = await GoogleSignIn.instance.authenticate();
     final idToken = account.authentication.idToken;
     if (idToken == null) {
-      throw const AuthException('Google did not return an identity token.');
+      throw const AuthException('Google did not return an identity token');
     }
     final authorization = await account.authorizationClient.authorizeScopes([
       'email',
@@ -179,7 +179,7 @@ class GoogleAccountService {
   Future<T> _exclusive<T>(Future<T> Function() action) async {
     if (_mutating) {
       throw const AuthActionException(
-        'An account update is already in progress.',
+        'An account update is already in progress',
       );
     }
     _mutating = true;
@@ -195,7 +195,7 @@ class GoogleAccountService {
     if (userId == null) throw AuthSessionMissingException();
     final identities = await client.auth.getUserIdentities();
     if (client.auth.currentUser?.id != userId) {
-      throw const AuthException('The signed-in account changed. Please retry.');
+      throw const AuthException('The signed-in account changed; please retry');
     }
     return GoogleAccountStatus.fromIdentities(identities, userId: userId);
   }
@@ -208,7 +208,7 @@ class GoogleAccountService {
       if (client.auth.currentUser == null) throw AuthSessionMissingException();
       if (client.auth.currentUser!.id != expectedUserId) {
         throw const AuthActionException(
-          'Your account changed. Close this sheet and try again.',
+          'Your account changed; close this sheet and try again',
         );
       }
     }
@@ -220,11 +220,11 @@ class GoogleAccountService {
     );
     if (!status.canUnlink) {
       throw const AuthActionException(
-        'Keep Google linked until another sign-in method is available.',
+        'Keep Google linked until another sign-in method is available',
       );
     }
     if (password.isEmpty) {
-      throw const AuthActionException('Enter your current J&M password.');
+      throw const AuthActionException('Enter your current J&M password');
     }
     final verifiedId = await _unlinkStep(
       GoogleUnlinkStep.verifyPassword,
@@ -236,7 +236,7 @@ class GoogleAccountService {
     checkAccount();
     if (verifiedId != expectedUserId) {
       throw const AuthActionException(
-        'This password does not verify the current account.',
+        'This password does not verify the current account',
       );
     }
     // Recheck after the password prompt/network calls in case identities were
@@ -251,7 +251,7 @@ class GoogleAccountService {
         latest.email != status.email ||
         latest.emailSignInEmail != status.emailSignInEmail) {
       throw const AuthActionException(
-        'Your sign-in methods changed. Refresh Settings and try again.',
+        'Your sign-in methods changed; refresh Settings and try again',
       );
     }
     try {
@@ -300,7 +300,7 @@ class GoogleAccountService {
         redirectTo: Uri.base.replace(query: '').toString(),
         queryParams: {'prompt': 'select_account'},
       );
-      if (!launched) throw const AuthException('Could not open Google.');
+      if (!launched) throw const AuthException('Could not open Google');
       return GoogleLinkResult.redirectStarted;
     }
     try {
@@ -309,7 +309,7 @@ class GoogleAccountService {
       // occurred while the native account picker was open.
       if (client.auth.currentUser?.id != userId) {
         throw const AuthException(
-          'The signed-in account changed. Please retry.',
+          'The signed-in account changed; please retry',
         );
       }
       AuthResponse? result;
@@ -329,7 +329,7 @@ class GoogleAccountService {
         if (client.auth.currentUser?.id != userId ||
             (result?.user != null && result!.user!.id != userId)) {
           throw const AuthActionException(
-            'Your account changed. Return to Settings and check your Google connection.',
+            'Your account changed; return to Settings and check your Google connection',
           );
         }
       }
@@ -370,24 +370,24 @@ class GoogleAccountService {
 
 String googleLinkErrorMessage(Object error) {
   if (error is GoogleLinkUnconfirmedException) {
-    return 'The request may have completed, but we could not verify it. Check the Google connection status before trying again.';
+    return 'The request may have completed, but we could not verify it; check the Google connection status before trying again';
   }
   if (error is AuthActionException) return error.message;
   if (error is AuthSessionMissingException) return authErrorMessage(error);
   if (error is AuthException) {
     switch (error.code) {
       case 'manual_linking_disabled':
-        return 'Google linking is not enabled yet. Please contact the app administrator.';
+        return 'Google linking is not enabled yet; please contact the app administrator';
       case 'identity_already_exists':
       case 'email_exists':
       case 'user_already_exists':
-        return 'This Google account belongs to another J&M account. Choose a different Google account.';
+        return 'This Google account belongs to another J&M account; choose a different Google account';
       case 'session_not_found':
       case 'session_expired':
-        return 'Your session has expired. Sign in again and retry.';
+        return 'Your session has expired; sign in again and retry';
     }
   }
-  return 'The Google link request could not be completed. Please try again.';
+  return 'The Google link request could not be completed; please try again';
 }
 
 String googleUnlinkErrorMessage(Object error) {
@@ -398,47 +398,47 @@ String googleUnlinkErrorMessage(Object error) {
   if (error is AuthException) {
     switch (error.code) {
       case 'invalid_credentials':
-        return 'That password did not work. Enter your J&M password, not your Google password.';
+        return 'That password did not work; enter your J&M password, not your Google password';
       case 'email_not_confirmed':
-        return 'Verify your email address before unlinking Google.';
+        return 'Verify your email address before unlinking Google';
       case 'single_identity':
       case 'single_identity_not_deletable':
-        return 'Google is your only sign-in method. Keep it linked to retain access.';
+        return 'Google is your only sign-in method; keep it linked to retain access';
       case 'manual_linking_disabled':
-        return 'Google unlinking is disabled in this app’s Supabase settings. Ask the app administrator to enable Manual Linking.';
+        return 'Google unlinking is disabled in this app’s Supabase settings; Ask the app administrator to enable Manual Linking';
       case 'email_conflict_identity_not_deletable':
-        return 'Supabase could not remove Google because the remaining email conflicts with another account. Keep Google linked and contact the app administrator.';
+        return 'Supabase could not remove Google because the remaining email conflicts with another account; keep Google linked and contact the app administrator';
       case 'email_provider_disabled':
-        return 'Email/password sign-in is disabled in this app’s Supabase settings. It must be enabled before unlinking Google.';
+        return 'Email/password sign-in is disabled in this app’s Supabase settings; it must be enabled before unlinking Google';
       case 'captcha_failed':
-        return 'Password confirmation requires a CAPTCHA that this screen does not support yet. Keep Google linked and contact the app administrator.';
+        return 'Password confirmation requires a CAPTCHA that this screen does not support yet; keep Google linked and contact the app administrator';
       case 'insufficient_aal':
-        return 'Your account requires additional authentication before Google can be removed. Keep Google linked and contact the app administrator.';
+        return 'Your account requires additional authentication before Google can be removed; keep Google linked and contact the app administrator';
       case 'user_banned':
-        return 'This account is restricted. Contact the app administrator.';
+        return 'This account is restricted; contact the app administrator';
       case 'identity_not_found':
-        return 'Your Google connection changed. Close this sheet and refresh Settings.';
+        return 'Your Google connection changed; close this sheet and refresh Settings';
       case 'over_request_rate_limit':
       case 'over_email_send_rate_limit':
-        return 'Too many attempts. Wait a moment before trying again.';
+        return 'Too many attempts; wait a moment before trying again';
       case 'session_not_found':
       case 'session_expired':
       case 'bad_jwt':
       case 'refresh_token_not_found':
       case 'refresh_token_already_used':
-        return 'Your session has expired. Sign in again and retry.';
+        return 'Your session has expired; sign in again and retry';
     }
     // Handle older API responses which omit a structured code.
     if (error.code == null &&
         error.message.toLowerCase().contains('invalid login credentials')) {
-      return 'That password did not work. Enter your J&M password, not your Google password.';
+      return 'That password did not work; enter your J&M password, not your Google password';
     }
     final status = int.tryParse(error.statusCode ?? '');
     if (status != null && status >= 500) {
-      return 'The authentication server could not complete this request. Try again shortly. ${_unlinkReference(step, 'server')}';
+      return 'The authentication server could not complete this request; try again shortly. ${_unlinkReference(step, 'server')}';
     }
     if (error is AuthRetryableFetchException) {
-      return 'The authentication service could not be reached. Check your connection and retry. ${_unlinkReference(step, 'connection')}';
+      return 'The authentication service could not be reached; check your connection and retry. ${_unlinkReference(step, 'connection')}';
     }
     final code = error.code;
     final category =
@@ -458,5 +458,5 @@ String _unlinkReference(GoogleUnlinkStep? step, String category) {
     GoogleUnlinkStep.removeGoogle => 'unlink',
     null => 'unknown',
   };
-  return 'Reference: $phase-$category. Share this reference if it persists.';
+  return 'Reference: $phase-$category; Share this reference if it persists';
 }

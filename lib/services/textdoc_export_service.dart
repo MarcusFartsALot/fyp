@@ -179,7 +179,7 @@ class TextDocExportService {
         final file = File(path);
         if (!await file.exists()) {
           throw StateError(
-            'An image is unavailable on this device. Restore it before exporting.',
+            'An image is unavailable on this device; restore it before exporting',
           );
         }
         content.add(
@@ -199,7 +199,7 @@ class TextDocExportService {
           pw.Paragraph(text: 'Video: $name (open in the document to play)'),
         );
       } else {
-        throw StateError('This document contains an unsupported block.');
+        throw StateError('This document contains an unsupported block');
       }
     }
     if (runs.isNotEmpty) flush({});
@@ -239,8 +239,10 @@ class TextDocExportService {
     required String title,
     required List<dynamic> delta,
     Rect? sharePositionOrigin,
+    void Function()? onPrepared,
   }) async {
     final bytes = await buildPdf(title: title, delta: delta);
+    onPrepared?.call();
     await Printing.sharePdf(
       bytes: bytes,
       filename: '${NoteExportService.sanitizeFileName(title)}.pdf',

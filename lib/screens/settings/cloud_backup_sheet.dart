@@ -156,7 +156,7 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                     children:
                         controller == null
-                            ? [const Text('Sign in to back up your documents.')]
+                            ? [const Text('Sign in to back up your documents')]
                             : [
                               ..._contents(controller, tile),
                               if (controller.busy) ...[
@@ -292,7 +292,7 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
               ),
             ),
             note(
-              'Back up your library to the Google Drive account linked to J&M Notes.',
+              'Back up your library to the Google Drive account linked to J&M Notes',
             ),
             if (c.email != null) note(c.email!),
             row(
@@ -333,7 +333,7 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
             ),
           ]),
           note(
-            'Create a copy of your folders, documents, and attachments in Google Drive.',
+            'Create a copy of your folders, documents, and attachments in Google Drive',
           ),
         ];
       case BackupScreen.manual:
@@ -348,12 +348,12 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
             ),
           ]),
           note(
-            'Choose folders or individual documents, then choose a destination in Google Drive. '
-            'ZIP preserves editable document data and attachments. PDFs can be opened directly in Drive; audio and video are kept in the ZIP.',
+            'Choose folders or individual documents, then choose a destination in Google Drive '
+            'ZIP preserves editable document data and attachments; PDFs can be opened directly in Drive; audio and video are kept in the ZIP',
           ),
           note(
-            'The backup may take some time depending on the size of your library. '
-            'Keep the app open until the upload finishes.',
+            'The backup may take some time depending on the size of your library '
+            'Keep the app open until the upload finishes',
           ),
           if (c.email != null)
             card([
@@ -387,12 +387,12 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
             ),
           ]),
           note(
-            'Your documents will automatically be backed up to Google Drive while you work in J&M Notes. '
-            'Changes are checked every two minutes while the app is open and online.',
+            'Your documents will automatically be backed up to Google Drive while you work in J&M Notes '
+            'Changes are checked every two minutes while the app is open and online',
           ),
           if (c.email != null) note('Google Drive account: ${c.email}'),
           note(
-            'Backups use the selected items, format, and Google Drive destination.',
+            'Backups use the selected items, format, and Google Drive destination',
           ),
         ];
     }

@@ -45,7 +45,7 @@ class _TrashSheetState extends ConsumerState<TrashSheet> {
             (ctx) => AlertDialog(
               title: const Text('Delete permanently?'),
               content: Text(
-                '“${item.name}”${item.folder != null ? ' and its documents' : ''} will be permanently deleted. This cannot be undone.',
+                '“${item.name}”${item.folder != null ? ' and its documents' : ''} will be permanently deleted; this cannot be undone',
               ),
               actions: [
                 TextButton(
@@ -65,7 +65,7 @@ class _TrashSheetState extends ConsumerState<TrashSheet> {
     setState(() => _pending.add(item.key));
     try {
       if (item.userId != widget.userId) {
-        throw StateError('This item belongs to another account.');
+        throw StateError('This item belongs to another account');
       }
       if (item.folder != null) {
         final repo = ref.read(folderRepositoryProvider);
@@ -139,7 +139,7 @@ class _TrashSheetState extends ConsumerState<TrashSheet> {
                             () => ref.invalidate(
                               trashItemsProvider(widget.userId),
                             ),
-                        child: const Text('Could not load Trash. Retry'),
+                        child: const Text('Could not load Trash; Retry'),
                       ),
                     ),
                 data:
@@ -164,7 +164,7 @@ class _TrashSheetState extends ConsumerState<TrashSheet> {
                                   const Padding(
                                     padding: EdgeInsets.all(20),
                                     child: Text(
-                                      'Restore items to your library, or delete them permanently. Restoring a folder also restores access to its documents.',
+                                      'Restore items to your library, or delete them permanently; Restoring a folder also restores access to its documents',
                                     ),
                                   ),
                                   for (final item in items.where(

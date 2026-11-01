@@ -258,10 +258,10 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
           const SizedBox(height: 16),
           Text(
             _options.inkStyle.pen == NotebookPenStyle.ball
-                ? 'An even line at any writing angle.'
+                ? 'An even line at any writing angle'
                 : _options.inkStyle.pen == NotebookPenStyle.brush
-                ? 'Write faster with a finger for finer ink, or vary the pressure of your stylus.'
-                : 'Pressure response works with a pressure-sensitive stylus.',
+                ? 'Write faster with a finger for finer ink, or vary the pressure of your stylus'
+                : 'Pressure response works with a pressure-sensitive stylus',
             style: const TextStyle(color: Colors.white54, fontSize: 12),
           ),
           const SizedBox(height: 18),
@@ -274,7 +274,7 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
             ),
           ),
           const Text(
-            'Erase only the ink you touch. The rest of each stroke stays on the page.',
+            'Erase only the ink you touch; the rest of each stroke stays on the page',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.white70),
           ),
@@ -291,7 +291,7 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
                 SwitchListTile.adaptive(
                   title: const Text('Reduce Latency'),
                   subtitle: const Text(
-                    'Show the tip position directly; turn off for smoother input.',
+                    'Show the tip position directly; turn off for smoother input',
                   ),
                   value: _options.reduceLatency,
                   onChanged:
@@ -301,7 +301,7 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
                 SwitchListTile.adaptive(
                   title: const Text('Draw and Hold'),
                   subtitle: const Text(
-                    'Hold the tip still to turn your stroke into a straight line.',
+                    'Hold the tip still to turn your stroke into a straight line',
                   ),
                   value: _options.drawAndHold,
                   onChanged: (v) => _change(_options.copyWith(drawAndHold: v)),
@@ -653,7 +653,7 @@ class _NotebookColorSheetState extends State<NotebookColorSheet> {
                 return const Padding(
                   padding: EdgeInsets.all(28),
                   child: Text(
-                    'Colors you choose appear here.',
+                    'Colors you choose appear here',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white54),
                   ),
@@ -812,7 +812,7 @@ class NotebookAiSheet extends StatelessWidget {
       ),
       SizedBox(height: 12),
       Text(
-        'Your notebook’s AI assistant will live here. An AI service needs to be connected before it can answer questions about your notes.',
+        'Your notebook’s AI assistant will live here; An AI service needs to be connected before it can answer questions about your notes',
         textAlign: TextAlign.center,
         style: TextStyle(color: Colors.white70, height: 1.5),
       ),

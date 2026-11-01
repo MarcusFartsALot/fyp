@@ -86,11 +86,11 @@ class _NotebookEraserSheetState extends State<NotebookEraserSheet> {
         const SizedBox(height: 20),
         Text(switch (_options.mode) {
           NotebookEraserMode.precision =>
-            'A small tip for accurate cuts in crowded handwriting.',
+            'A small tip for accurate cuts in crowded handwriting',
           NotebookEraserMode.standard =>
-            'Erase the touched parts of a stroke and keep the remaining ink.',
+            'Erase the touched parts of a stroke and keep the remaining ink',
           NotebookEraserMode.stroke =>
-            'Remove an entire ink stroke when you touch any part of it.',
+            'Remove an entire ink stroke when you touch any part of it',
         }, style: const TextStyle(color: Colors.white60, height: 1.5)),
         const SizedBox(height: 16),
       ],
@@ -132,7 +132,7 @@ class _NotebookEraserSheetState extends State<NotebookEraserSheet> {
         const Padding(
           padding: EdgeInsets.all(12),
           child: Text(
-            'The eraser ignores ink from tools that are turned off.',
+            'The eraser ignores ink from tools that are turned off',
             style: TextStyle(color: Colors.white54, fontSize: 12),
           ),
         ),
@@ -152,7 +152,7 @@ class _NotebookEraserSheetState extends State<NotebookEraserSheet> {
             SwitchListTile(
               title: const Text('Auto-Deselect'),
               subtitle: const Text(
-                'Return to your last writing tool after erasing.',
+                'Return to your last writing tool after erasing',
               ),
               value: _options.autoDeselect,
               onChanged: (v) => _change(_options.copyWith(autoDeselect: v)),

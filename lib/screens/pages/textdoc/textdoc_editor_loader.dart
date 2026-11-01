@@ -37,7 +37,7 @@ class _TextDocEditorLoaderState extends ConsumerState<TextDocEditorLoader> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    if (user == null) return _error('Sign in to open this text document.');
+    if (user == null) return _error('Sign in to open this text document');
 
     final page = widget.initialPage;
     if (page != null) return _editorFor(page, user.id);
@@ -64,7 +64,7 @@ class _TextDocEditorLoaderState extends ConsumerState<TextDocEditorLoader> {
 
   Widget _editorFor(NotePage page, String currentUserId) {
     if (page.deletedAt != null || page.userId != currentUserId) {
-      return _error('This text document is unavailable.');
+      return _error('This text document is unavailable');
     }
     return page.pageType == PageType.textdoc
         ? TextDocEditorScreen(page: page)
@@ -72,24 +72,24 @@ class _TextDocEditorLoaderState extends ConsumerState<TextDocEditorLoader> {
   }
 
   Widget _error(String message, {VoidCallback? onRetry}) => Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(message, textAlign: TextAlign.center),
-                if (onRetry != null) ...[
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: onRetry,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Retry'),
-                  ),
-                ],
-              ],
-            ),
-          ),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(message, textAlign: TextAlign.center),
+            if (onRetry != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry'),
+              ),
+            ],
+          ],
         ),
-      );
+      ),
+    ),
+  );
 }

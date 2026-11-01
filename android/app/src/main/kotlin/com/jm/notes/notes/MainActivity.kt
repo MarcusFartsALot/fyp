@@ -18,15 +18,16 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        NotificationBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jm_notes/google_drive")
             .setMethodCallHandler { call, reply ->
                 when (call.method) {
                     "pickFolder" -> {
                         val email = call.argument<String>("email")
                         if (email.isNullOrBlank()) {
-                            reply.error("account", "A linked Google account is required.", null)
+                            reply.error("account", "A linked Google account is required", null)
                         } else if (pickerReply != null) {
-                            reply.error("busy", "Google Drive picker is already open.", null)
+                            reply.error("busy", "Google Drive picker is already open", null)
                         } else {
                             pickerReply = reply
                             try {
@@ -63,7 +64,7 @@ class MainActivity : FlutterActivity() {
                         val email = call.argument<String>("email")
                         val folder = call.argument<Boolean>("folder") ?: true
                         if (id != null && !id.matches(Regex("[A-Za-z0-9_-]+"))) {
-                            reply.error("invalid", "Invalid Drive item.", null)
+                            reply.error("invalid", "Invalid Drive item", null)
                         } else {
                             val path = if (id == null) "/drive/my-drive" else if (folder) "/drive/folders/$id" else "/file/d/$id/view"
                             val url = Uri.parse("https://drive.google.com$path").buildUpon()
@@ -72,7 +73,7 @@ class MainActivity : FlutterActivity() {
                                 startActivity(Intent(Intent.ACTION_VIEW, url))
                                 reply.success(null)
                             } catch (e: Exception) {
-                                reply.error("unavailable", "Install Google Drive or a browser to open this link.", null)
+                                reply.error("unavailable", "Install Google Drive or a browser to open this link", null)
                             }
                         }
                     }
@@ -93,7 +94,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun failPicker() {
-        pickerReply?.error("picker_failed", "Could not open Google Drive. Check that Google Picker API is enabled and Google Play services is up to date.", null)
+        pickerReply?.error("picker_failed", "Could not open Google Drive; check that Google Picker API is enabled and Google Play services is up to date", null)
         pickerReply = null
     }
 
@@ -114,7 +115,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        pickerReply?.error("cancelled", "Google Drive picker closed. Please retry.", null)
+        pickerReply?.error("cancelled", "Google Drive picker closed; please retry", null)
         pickerReply = null
         super.onDestroy()
     }

@@ -48,7 +48,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   @override
   Widget build(BuildContext context) => AuthFormPage(
     title: 'Reset password',
-    subtitle: 'Enter your email to request a password reset link.',
+    subtitle: 'Enter your email to request a password reset link',
     children: [
       JMErrorBanner(
         message: _error,
@@ -58,7 +58,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         const Padding(
           padding: EdgeInsets.only(bottom: 20),
           child: Text(
-            'If an account is associated with this email address, a password reset link has been sent. Open it on this device.',
+            'If an account is associated with this email address, a password reset link has been sent; open it on this device',
           ),
         ),
       AuthForm(

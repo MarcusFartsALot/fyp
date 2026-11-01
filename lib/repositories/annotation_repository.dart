@@ -66,7 +66,7 @@ class AnnotationRepository {
       throw ArgumentError.value(
         annotationType,
         'annotationType',
-        'Expected highlight, comment, or bookmark.',
+        'Expected highlight, comment, or bookmark',
       );
     }
     final now = DateTime.now().toUtc();
@@ -84,10 +84,9 @@ class AnnotationRepository {
     );
     await _local.upsertAnnotation(annotation);
     await _emit(userId);
-    unawaited(_queueLatestAnnotationPush(
-      annotationId: annotation.id,
-      userId: userId,
-    ));
+    unawaited(
+      _queueLatestAnnotationPush(annotationId: annotation.id, userId: userId),
+    );
     return annotation;
   }
 
@@ -103,7 +102,7 @@ class AnnotationRepository {
     required String colorHex,
   }) async {
     if (start < 0 || end <= start) {
-      throw ArgumentError('A highlight requires a non-empty text range.');
+      throw ArgumentError('A highlight requires a non-empty text range');
     }
 
     final annotations = await _local.getAnnotationsForPage(pageId);
@@ -134,16 +133,16 @@ class AnnotationRepository {
       targetRange: {'start': start, 'end': end},
       colorHex: colorHex,
       updatedAt: DateTime.now().toUtc(),
-      syncStatus: existing.syncStatus == SyncStatus.pendingCreate
-          ? SyncStatus.pendingCreate
-          : SyncStatus.pendingUpdate,
+      syncStatus:
+          existing.syncStatus == SyncStatus.pendingCreate
+              ? SyncStatus.pendingCreate
+              : SyncStatus.pendingUpdate,
     );
     await _local.upsertAnnotation(updated);
     await _emit(userId);
-    unawaited(_queueLatestAnnotationPush(
-      annotationId: updated.id,
-      userId: userId,
-    ));
+    unawaited(
+      _queueLatestAnnotationPush(annotationId: updated.id, userId: userId),
+    );
     return updated;
   }
 
@@ -160,16 +159,19 @@ class AnnotationRepository {
       targetRange: targetRange,
       colorHex: colorHex,
       updatedAt: DateTime.now().toUtc(),
-      syncStatus: annotation.syncStatus == SyncStatus.pendingCreate
-          ? SyncStatus.pendingCreate
-          : SyncStatus.pendingUpdate,
+      syncStatus:
+          annotation.syncStatus == SyncStatus.pendingCreate
+              ? SyncStatus.pendingCreate
+              : SyncStatus.pendingUpdate,
     );
     await _local.upsertAnnotation(updated);
     await _emit(annotation.userId);
-    unawaited(_queueLatestAnnotationPush(
-      annotationId: updated.id,
-      userId: annotation.userId,
-    ));
+    unawaited(
+      _queueLatestAnnotationPush(
+        annotationId: updated.id,
+        userId: annotation.userId,
+      ),
+    );
   }
 
   // ── Delete ──────────────────────────────────────────────────────────────
@@ -192,10 +194,12 @@ class AnnotationRepository {
     );
     await _local.upsertAnnotation(deleted);
     await _emit(annotation.userId);
-    unawaited(_queueLatestAnnotationPush(
-      annotationId: deleted.id,
-      userId: annotation.userId,
-    ));
+    unawaited(
+      _queueLatestAnnotationPush(
+        annotationId: deleted.id,
+        userId: annotation.userId,
+      ),
+    );
   }
 
   // ── Sync ──────────────────────────────────────────────────────────────
@@ -207,11 +211,7 @@ class AnnotationRepository {
   }) {
     final inFlight = _syncInFlight;
     if (inFlight != null) return inFlight;
-    final sync = _syncAllInternal(
-      userId,
-      manual: manual,
-      selection: selection,
-    );
+    final sync = _syncAllInternal(userId, manual: manual, selection: selection);
     _syncInFlight = sync;
     sync.then(
       (_) {
@@ -274,18 +274,20 @@ class AnnotationRepository {
       onError: (_, __) => pushLatest(),
     );
     _annotationPushQueues[annotationId] = queued;
-    unawaited(queued.then<void>(
-      (_) {
-        if (identical(_annotationPushQueues[annotationId], queued)) {
-          _annotationPushQueues.remove(annotationId);
-        }
-      },
-      onError: (_, __) {
-        if (identical(_annotationPushQueues[annotationId], queued)) {
-          _annotationPushQueues.remove(annotationId);
-        }
-      },
-    ));
+    unawaited(
+      queued.then<void>(
+        (_) {
+          if (identical(_annotationPushQueues[annotationId], queued)) {
+            _annotationPushQueues.remove(annotationId);
+          }
+        },
+        onError: (_, __) {
+          if (identical(_annotationPushQueues[annotationId], queued)) {
+            _annotationPushQueues.remove(annotationId);
+          }
+        },
+      ),
+    );
     return queued;
   }
 
@@ -355,10 +357,9 @@ class AnnotationRepository {
     String userId, {
     ManualSyncSelection? selection,
   }) async {
-    final rows = await _remote
-        .from('annotations')
-        .select()
-        .eq('user_id', userId) as List<dynamic>;
+    final rows =
+        await _remote.from('annotations').select().eq('user_id', userId)
+            as List<dynamic>;
 
     final remoteIds = <String>{};
     for (final row in rows) {
@@ -383,15 +384,17 @@ class AnnotationRepository {
     // No deleted_at to detect remote deletes with — instead, any locally
     // synced annotation whose id is missing from this fresh SELECT was
     // deleted on another device (or another session), so drop it here too.
-    final syncedLocalIds = selection == null
-        ? await _local.getSyncedAnnotationIds(userId)
-        : {
-            for (final annotation
-                in await _local.getAnnotationsForUser(userId))
-              if (annotation.syncStatus == SyncStatus.synced &&
-                  await _annotationMatchesSelection(annotation, selection))
-                annotation.id,
-          };
+    final syncedLocalIds =
+        selection == null
+            ? await _local.getSyncedAnnotationIds(userId)
+            : {
+              for (final annotation in await _local.getAnnotationsForUser(
+                userId,
+              ))
+                if (annotation.syncStatus == SyncStatus.synced &&
+                    await _annotationMatchesSelection(annotation, selection))
+                  annotation.id,
+            };
     final goneRemotely = syncedLocalIds.difference(remoteIds);
     for (final id in goneRemotely) {
       await _local.deleteAnnotationRow(id);

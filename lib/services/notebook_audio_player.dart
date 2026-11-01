@@ -140,7 +140,7 @@ class JustAudioNotebookAudioPlayerController
     _checkNotDisposed();
     final current = _state.value;
     if (!current.hasSource) {
-      throw StateError('Load an audio recording before playing it.');
+      throw StateError('Load an audio recording before playing it');
     }
     if (current.isCompleted ||
         (current.duration > Duration.zero &&
@@ -279,7 +279,7 @@ class JustAudioNotebookAudioPlayerController
   }
 
   void _checkNotDisposed() {
-    if (_disposed) throw StateError('The audio player has been disposed.');
+    if (_disposed) throw StateError('The audio player has been disposed');
   }
 }
 
@@ -290,4 +290,4 @@ Duration _clampDuration(Duration value, Duration maximum) {
 }
 
 String _safePlaybackError(Object _) =>
-    'Could not play this recording inside J&M Notes.';
+    'Could not play this recording inside J&M Notes';

@@ -170,7 +170,7 @@ void main() {
       );
       expect(find.text('Transcribe on Device'), findsOneWidget);
       expect(
-        find.textContaining('Transcription runs privately on this device.'),
+        find.textContaining('Transcription runs privately on this device'),
         findsOneWidget,
       );
       expect(transcriber.callCount, 0);

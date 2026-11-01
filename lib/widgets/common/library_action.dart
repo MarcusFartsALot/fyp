@@ -20,8 +20,8 @@ Future<void> runLibraryAction(
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Could not save this change on your device. Please retry. '
-          'If it persists, share the debug console error.',
+          'Could not save this change on your device; please retry '
+          'If it persists, share the debug console error',
         ),
       ),
     );

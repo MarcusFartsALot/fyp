@@ -13,7 +13,7 @@ class AuthCallbackErrorScreen extends ConsumerWidget {
       title: 'Could not open account link',
       subtitle:
           service.callbackError ??
-          'Please request a new verification or password reset email.',
+          'Please request a new verification or password reset email',
       children: [
         TextButton(
           onPressed: () {

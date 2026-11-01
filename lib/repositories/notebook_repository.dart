@@ -54,7 +54,7 @@ class NotebookRepository {
       final owner = storagePath.split('/').first;
       if (_remote.auth.currentUser?.id != owner) {
         throw const StorageException(
-          'Sign in to the document owner account to upload.',
+          'Sign in to the document owner account to upload',
         );
       }
       await _remote.storage
@@ -91,7 +91,7 @@ class NotebookRepository {
     try {
       final page = await _local.getPageById(pageId);
       if (page == null || page.userId != userId || page.deletedAt != null) {
-        throw StateError('This document is unavailable.');
+        throw StateError('This document is unavailable');
       }
       if (await _local.getNotebook(pageId) == null &&
           page.syncStatus == SyncStatus.synced &&
@@ -349,7 +349,7 @@ class NotebookRepository {
   }) async {
     final activePages = await _local.getNotebookPages(page.id);
     if (activePages.length <= 1) {
-      throw StateError('A notebook must contain at least one page.');
+      throw StateError('A notebook must contain at least one page');
     }
 
     if (notebookPage.syncStatus == SyncStatus.pendingCreate) {
@@ -434,7 +434,7 @@ class NotebookRepository {
   }) async {
     final snapshot = await getOrCreateNotebook(page);
     if (snapshot.notebook.importedPdfPath != null) {
-      throw StateError('This notebook already has an imported PDF.');
+      throw StateError('This notebook already has an imported PDF');
     }
 
     // Initialize PDF support only when importing or rendering a PDF.
@@ -442,7 +442,7 @@ class NotebookRepository {
     final document = await PdfDocument.openFile(sourcePath);
     try {
       final pageCount = document.pages.length;
-      if (pageCount < 1) throw StateError('The selected PDF has no pages.');
+      if (pageCount < 1) throw StateError('The selected PDF has no pages');
 
       final notebookDirectory = await _notebookDirectory(page.id);
       final localPath = path.join(notebookDirectory.path, 'original.pdf');

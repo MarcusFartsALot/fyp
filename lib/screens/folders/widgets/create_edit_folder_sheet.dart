@@ -97,7 +97,7 @@ class _CreateEditFolderSheetState extends State<CreateEditFolderSheet> {
               autovalidateMode: AutovalidateMode.onUserInteraction,
               controller: _nameCtrl,
               label: 'Folder Name',
-              hint: 'e.g. Biology 101',
+              hint: 'e.g; Biology 101',
               prefixIcon: Icons.folder_outlined,
               textCapitalization: TextCapitalization.words,
               validator:

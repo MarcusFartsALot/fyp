@@ -88,7 +88,7 @@ Future<Uint8List> _assemblePdf(
         StateError(
           message is List
               ? 'Could not finalize PDF: ${message.first}'
-              : 'PDF worker stopped before finishing.',
+              : 'PDF worker stopped before finishing',
         ),
       );
     }
@@ -126,7 +126,7 @@ class NotebookExportService {
     ValueChanged<int>? onProgress,
     NotebookExportControl? control,
   }) async {
-    if (pages.isEmpty) throw StateError('There are no pages to export.');
+    if (pages.isEmpty) throw StateError('There are no pages to export');
     final job = control ?? NotebookExportControl();
     final rendered = <_PdfRaster>[];
     for (var i = 0; i < pages.length; i++) {
@@ -182,7 +182,7 @@ class NotebookExportService {
       if (page.backgroundType == NotebookBackgroundType.pdf) {
         final path = notebook.localPdfPath;
         if (path == null) {
-          throw StateError('Download the PDF on this device before exporting.');
+          throw StateError('Download the PDF on this device before exporting');
         }
         final background = await pdfCache.page((
           path: path,
@@ -208,7 +208,7 @@ class NotebookExportService {
         if (element is UnknownNotebookElement) {
           if (element.type != NotebookPageSettings.type) {
             throw StateError(
-              'This page contains an unsupported annotation. Update the app before exporting it.',
+              'This page contains an unsupported annotation; update the app before exporting it',
             );
           }
           continue;
@@ -262,7 +262,7 @@ class NotebookExportService {
           text.dispose();
         } else if (element is ImageElement) {
           if (element.localPath == null) {
-            throw StateError('An image is not cached on this device.');
+            throw StateError('An image is not cached on this device');
           }
           final codec = await ui.instantiateImageCodec(
             await File(element.localPath!).readAsBytes(),

@@ -92,7 +92,7 @@ class NotebookNavigationBar extends StatelessWidget {
                           toggled: readOnly,
                           label:
                               readOnly
-                                  ? 'Read Only. Tap to annotate'
+                                  ? 'Read Only; Tap to annotate'
                                   : 'Switch to Read Only',
                           child: InkWell(
                             key: const ValueKey('notebook_read_only'),

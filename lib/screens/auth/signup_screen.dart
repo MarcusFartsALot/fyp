@@ -94,8 +94,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       if (mounted) {
         setState(
           () =>
-              _message =
-                  'If verification is pending, a new link has been sent.',
+              _message = 'If verification is pending, a new link has been sent',
         );
       }
     } catch (error) {
@@ -112,7 +111,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     subtitle:
         _confirmationEmail == null
             ? 'Your notes, all in one place'
-            : 'Check $_confirmationEmail for your verification link. Open it to verify your email, then return to sign in. If you don’t see it, check your spam folder.',
+            : 'Check $_confirmationEmail for your verification link; open it to verify your email, then return to sign in; If you don’t see it, check your spam folder',
     children: [
       JMErrorBanner(
         message: _error,
@@ -164,7 +163,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 10),
                   child: Text(
-                    'Use 8–128 characters with uppercase, lowercase, a number and a special character.',
+                    'Use 8–128 characters with uppercase, lowercase, a number and a special character',
                   ),
                 ),
                 AuthPasswordField(

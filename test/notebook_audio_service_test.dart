@@ -57,7 +57,7 @@ void main() {
       );
       expect(
         store.items.single.transcriptionError,
-        'Could not transcribe this recording. Please try again.',
+        'Could not transcribe this recording; please try again',
       );
     },
   );

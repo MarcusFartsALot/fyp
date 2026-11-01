@@ -13,9 +13,9 @@ class TextDocAttachmentStorage {
   TextDocAttachmentStorage({
     JMDirectoryProvider? documentsDirectory,
     JMIdGenerator? idGenerator,
-  })  : _documentsDirectory =
-            documentsDirectory ?? getApplicationDocumentsDirectory,
-        _idGenerator = idGenerator ?? const Uuid().v4;
+  }) : _documentsDirectory =
+           documentsDirectory ?? getApplicationDocumentsDirectory,
+       _idGenerator = idGenerator ?? const Uuid().v4;
 
   final JMDirectoryProvider _documentsDirectory;
   final JMIdGenerator _idGenerator;
@@ -36,8 +36,7 @@ class TextDocAttachmentStorage {
   }) async {
     final source = File(sourcePath);
     if (!await source.exists()) {
-      throw FileSystemException(
-          'The selected file is unavailable.', sourcePath);
+      throw FileSystemException('The selected file is unavailable', sourcePath);
     }
     final directory = await _pageDirectory(pageId);
     final extension = p.extension(sourcePath).toLowerCase();

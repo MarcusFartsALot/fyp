@@ -75,7 +75,7 @@ class ThemePickerSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _PickerFrame(
     title: 'Theme',
-    subtitle: 'Choose your look, or follow your phone’s appearance.',
+    subtitle: 'Choose your look, or follow your phone’s appearance',
     child: LayoutBuilder(
       builder: (context, constraints) {
         final stacked =
@@ -210,7 +210,7 @@ class TextSizePickerSheet extends StatelessWidget {
   Widget build(BuildContext context) => _PickerFrame(
     title: 'Text size',
     subtitle:
-        'Adjust text throughout the app. Your phone’s font size is the starting point.',
+        'Adjust text throughout the app; your phone’s font size is the starting point',
     child: Column(
       children: [
         for (final scale in [

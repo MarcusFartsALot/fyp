@@ -5,6 +5,7 @@ import '../../data/library_item.dart';
 import 'library_preview.dart';
 import 'folder_artwork.dart';
 import 'favourite_star.dart';
+import '../common/notification_bell.dart';
 
 /// Shared Documents/Favourites presentation; actions stay in the screen/repositories.
 class LibraryBrowser extends StatefulWidget {
@@ -26,7 +27,6 @@ class LibraryBrowser extends StatefulWidget {
     this.error,
     this.profileName = '',
     this.avatarUrl,
-    this.notification,
     this.online = true,
     this.folderName,
     this.onBack,
@@ -38,7 +38,7 @@ class LibraryBrowser extends StatefulWidget {
   final String userId;
   final List<LibraryItem> items;
   final bool favouritesOnly, loading, online;
-  final String? error, avatarUrl, notification;
+  final String? error, avatarUrl;
   final String profileName;
   final ValueChanged<LibraryItem> onOpen, onRename, onDelete;
   final Future<void> Function(LibraryItem, bool) onFavourite;
@@ -59,13 +59,11 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
   String _query = '';
   final _search = TextEditingController();
   final _selected = <String>{};
-  final _notifications = <String>[];
   String get _preferenceKey => 'library_view_v1_${widget.userId}';
 
   @override
   void initState() {
     super.initState();
-    if (widget.notification != null) _notifications.add(widget.notification!);
     _restorePreferences();
   }
 
@@ -79,10 +77,6 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
     _selected.removeWhere(
       (key) => !widget.items.any((item) => item.key == key),
     );
-    if (widget.notification != null &&
-        widget.notification != oldWidget.notification) {
-      _notifications.add(widget.notification!);
-    }
   }
 
   Future<void> _restorePreferences() async {
@@ -150,7 +144,7 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Could not save this favourite. Please try again.'),
+            content: Text('Could not save this favourite; please try again'),
           ),
         );
       }
@@ -176,7 +170,7 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Some favourites could not be saved. Please try again.',
+              'Some favourites could not be saved; please try again',
             ),
           ),
         );
@@ -184,48 +178,6 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-  }
-
-  void _showNotifications() {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder:
-          (context) => SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Notifications',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 24),
-                  if (_notifications.isEmpty) ...[
-                    const Icon(Icons.notifications_none_rounded, size: 40),
-                    const SizedBox(height: 12),
-                    const Text('You’re all caught up'),
-                    const SizedBox(height: 20),
-                  ] else
-                    Flexible(
-                      child: ListView(
-                        shrinkWrap: true,
-                        children: [
-                          for (final message in _notifications.reversed)
-                            ListTile(
-                              leading: const Icon(Icons.cloud_outlined),
-                              title: Text(message),
-                            ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-    );
   }
 
   PopupMenuEntry<String> _menuRow(
@@ -600,13 +552,7 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                                     }
                                   }),
                             ),
-                            IconButton(
-                              tooltip: 'Notifications',
-                              icon: const Icon(
-                                Icons.notifications_none_rounded,
-                              ),
-                              onPressed: _showNotifications,
-                            ),
+                            NotificationBell(userId: widget.userId),
                             IconButton(
                               tooltip: 'Google profile',
                               onPressed: widget.onProfile,
@@ -781,6 +727,7 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                         onPressed: widget.onCreate,
                         icon: const Icon(Icons.add, size: 20),
                         style: FilledButton.styleFrom(
+                          shape: const StadiumBorder(),
                           textStyle: Theme.of(context).textTheme.labelLarge,
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                         ),
@@ -832,7 +779,7 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Text('Could not load your library.'),
+                                const Text('Could not load your library'),
                                 TextButton(
                                   onPressed: widget.onRefresh,
                                   child: const Text('Retry'),
@@ -881,10 +828,10 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                                 const SizedBox(height: 8),
                                 Text(
                                   widget.favouritesOnly
-                                      ? 'Tap a star on a document or folder to save it here.'
+                                      ? 'Tap a star on a document or folder to save it here'
                                       : widget.folderName != null
                                       ? 'Create a new document with New'
-                                      : 'Create a document or folder with New.',
+                                      : 'Create a document or folder with New',
                                   textAlign: TextAlign.center,
                                 ),
                               ],

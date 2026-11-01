@@ -74,7 +74,7 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
                                       (_, __, ___) => const Padding(
                                         padding: EdgeInsets.all(24),
                                         child: Text(
-                                          'The original image is no longer available.',
+                                          'The original image is no longer available',
                                         ),
                                       ),
                                 ),
@@ -99,8 +99,8 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: Text(
                 widget.allowFormatting
-                    ? 'Edit the text and formatting, then add it to your note.'
-                    : 'Edit the text, then add it as a movable text box.',
+                    ? 'Edit the text and formatting, then add it to your note'
+                    : 'Edit the text, then add it as a movable text box',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),

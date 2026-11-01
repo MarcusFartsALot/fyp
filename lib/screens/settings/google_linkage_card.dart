@@ -45,7 +45,7 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard> {
           _setFeedback(
             AccountFeedbackState.success,
             'Google linked',
-            'Your Google sign-in is ready. Your notes stay in this account.',
+            'Your Google sign-in is ready; your notes stay in this account',
           );
         case GoogleLinkResult.cancelled:
           _setFeedback(null, '');
@@ -54,7 +54,7 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard> {
           _setFeedback(
             AccountFeedbackState.information,
             'Continue with Google',
-            'Finish linking in Google, then return here.',
+            'Finish linking in Google, then return here',
           );
       }
     } catch (error) {
@@ -98,7 +98,7 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard> {
         _setFeedback(
           AccountFeedbackState.success,
           'Google unlinked',
-          'Use your email and J&M password to sign in. Your notes stay in this account.',
+          'Use your email and J&M password to sign in; your notes stay in this account',
         );
       }
     } finally {
@@ -185,10 +185,10 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard> {
             ],
             Text(
               unavailable
-                  ? 'Account status is unavailable. Try again when you are connected.'
+                  ? 'Account status is unavailable; try again when you are connected'
                   : linked
-                  ? 'Sign in with Google to access your same notes and folders.'
-                  : 'Add Google as another way to sign in. Keep all your existing notes.',
+                  ? 'Sign in with Google to access your same notes and folders'
+                  : 'Add Google as another way to sign in; keep all your existing notes',
               style: Theme.of(
                 context,
               ).textTheme.bodySmall?.copyWith(color: secondary),
@@ -235,7 +235,7 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard> {
               if (!status.canUnlink) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'Google is your only sign-in method. Keep it linked to retain access.',
+                  'Google is your only sign-in method; keep it linked to retain access',
                   style: Theme.of(
                     context,
                   ).textTheme.bodySmall?.copyWith(color: secondary),

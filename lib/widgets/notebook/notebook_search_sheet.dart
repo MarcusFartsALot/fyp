@@ -232,7 +232,7 @@ class _NotebookSearchSheetState extends ConsumerState<NotebookSearchSheet> {
                                   title: 'Find a word or phrase',
                                   message:
                                       'Search typed text, handwriting, and text '
-                                      'in images or PDFs in this document.',
+                                      'in images or PDFs in this document',
                                 )
                               else if (matches.isEmpty && state.error == null)
                                 _SearchHint(
@@ -246,8 +246,8 @@ class _NotebookSearchSheetState extends ConsumerState<NotebookSearchSheet> {
                                           : 'No matching pages',
                                   message:
                                       busy
-                                          ? 'Results appear as pages are read.'
-                                          : 'Try another word or a shorter phrase.',
+                                          ? 'Results appear as pages are read'
+                                          : 'Try another word or a shorter phrase',
                                 ),
                             ],
                           );
@@ -391,7 +391,7 @@ class _Problems extends StatelessWidget {
       style: Theme.of(context).textTheme.bodyMedium,
     ),
     subtitle: Text(
-      'Available text is still searchable.',
+      'Available text is still searchable',
       style: Theme.of(context).textTheme.bodySmall,
     ),
     children: [

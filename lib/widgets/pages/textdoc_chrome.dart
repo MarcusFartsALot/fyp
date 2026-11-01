@@ -414,7 +414,7 @@ class TextDocOutlineSheet extends StatelessWidget {
         const Padding(
           padding: EdgeInsets.all(16),
           child: Text(
-            'Headings appear here as you write.',
+            'Headings appear here as you write',
             style: TextStyle(color: Colors.white54),
           ),
         ),

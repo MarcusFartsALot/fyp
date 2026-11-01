@@ -125,7 +125,7 @@ class LibrarySearchController extends ChangeNotifier {
       }
     } catch (_) {
       if (_valid(generation)) {
-        error = 'Could not load your notes. Please try again.';
+        error = 'Could not load your notes; please try again';
       }
     } finally {
       if (_valid(generation)) {

@@ -23,6 +23,7 @@ import '../../../widgets/notebook/notebook_page_browser.dart';
 import '../../../widgets/notebook/notebook_presentation.dart';
 import '../../../data/page_model.dart';
 import '../../../providers/providers.dart';
+import '../../../providers/notification_provider.dart';
 import '../../../repositories/notebook_repository.dart';
 import '../../../services/notebook_save_coordinator.dart';
 import '../../../widgets/notebook/notebook_background.dart';
@@ -347,7 +348,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Could not save on this device. Your edits are still here. Tap Retry.',
+            'Could not save on this device; your edits are still here; Tap Retry',
           ),
         ),
       );
@@ -747,7 +748,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Could not insert this image. Try another file.'),
+            content: Text('Could not insert this image; try another file'),
           ),
         );
       }
@@ -884,7 +885,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
           (dialogContext) => AlertDialog(
             title: Text('Delete page ${page.pageNumber}?'),
             content: const Text(
-              'Its drawing, text, and images will be removed.',
+              'Its drawing, text, and images will be removed',
             ),
             actions: [
               TextButton(
@@ -1044,7 +1045,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
   Future<void> _importPdf() async {
     if (_notebook?.importedPdfPath != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This notebook already has a PDF.')),
+        const SnackBar(content: Text('This notebook already has a PDF')),
       );
       return;
     }
@@ -1266,7 +1267,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       if (!mounted || delta == null) return;
       if (targetId != _currentPageId) {
         _documentMessage(
-          'The page changed. Scan again on the page where you want the text.',
+          'The page changed; Scan again on the page where you want the text',
         );
         return;
       }
@@ -1285,13 +1286,11 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
         _tool = NotebookTool.select;
       });
       _scheduleSave();
-      _documentMessage(
-        'Text box added. Drag it to move or double-tap to edit.',
-      );
+      _documentMessage('Text box added; Drag it to move or double-tap to edit');
     } catch (_) {
       if (mounted) {
         _documentMessage(
-          'Could not read this image. Try a clearer photo or another image.',
+          'Could not read this image; try a clearer photo or another image',
         );
       }
     } finally {
@@ -1468,7 +1467,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
           (context) => AlertDialog(
             title: const Text('Clear this page?'),
             content: const Text(
-              'Remove all annotations on this page? The paper or PDF background stays. You can undo this.',
+              'Remove all annotations on this page? The paper or PDF background stays; you can undo this',
             ),
             actions: [
               TextButton(
@@ -1670,7 +1669,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       );
     } catch (_) {
       _documentMessage(
-        'Could not open the original QuickNote. Please try again.',
+        'Could not open the original QuickNote; please try again',
       );
     }
   }
@@ -1697,7 +1696,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
           await _exportDocument(action, pageId);
         case NotebookDocumentAction.mirrorScreen:
           _documentMessage(
-            'The editor is ready. Start screen mirroring from your device’s system controls.',
+            'The editor is ready; start screen mirroring from your device’s system controls',
           );
         case NotebookDocumentAction.mirrorPage:
         case NotebookDocumentAction.mirrorFull:
@@ -1764,7 +1763,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
             ];
           });
           _activatePage(copied.id);
-          _documentMessage('Page copied.');
+          _documentMessage('Page copied');
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
               unawaited(_pageNavigationController.animateToPage(copied.id));
@@ -1820,6 +1819,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
             ? '$_displayTitle - Page ${pages.first.pageNumber}'
             : _displayTitle;
     final service = ref.read(notebookExportServiceProvider);
+    final inbox = ref.read(notificationServiceProvider(widget.page.userId));
     final control = NotebookExportControl();
     _exportControl = control;
     setState(() {
@@ -1850,6 +1850,10 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       // Its completion can depend on how long the user keeps that window open.
       setState(() => _isExporting = false);
       _exportHandoff = true;
+      if (action == NotebookDocumentAction.share ||
+          action == NotebookDocumentAction.print) {
+        unawaited(inbox.pdfReady(title));
+      }
       if (action == NotebookDocumentAction.share) {
         final size = MediaQuery.sizeOf(context);
         await service.share(
@@ -1861,14 +1865,17 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
         await service.printPdf(bytes, title);
       } else {
         final saved = await service.save(bytes, title);
-        if (saved != null) _documentMessage('Annotated PDF exported.');
+        if (saved != null) {
+          unawaited(inbox.pdfExported(title));
+          _documentMessage('Annotated PDF exported');
+        }
       }
     } on NotebookExportCancelled {
       // Cancellation leaves the notebook untouched and never opens sharing.
     } on TimeoutException {
       if (mounted) {
         _documentMessage(
-          'PDF preparation took too long. Try exporting fewer pages.',
+          'PDF preparation took too long; try exporting fewer pages',
         );
       }
     } finally {
@@ -1998,10 +2005,10 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
               title: 'Delete Specific Items',
               children: [
                 const Text(
-                  'Choose the annotations to remove. The page background stays. You can undo this.',
+                  'Choose the annotations to remove; the page background stays; you can undo this',
                 ),
                 const SizedBox(height: 12),
-                if (counts.isEmpty) const Text('This page has no annotations.'),
+                if (counts.isEmpty) const Text('This page has no annotations'),
                 for (final entry in counts.entries)
                   CheckboxListTile(
                     title: Text(entry.key),
@@ -2054,7 +2061,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       builder:
           (context) => AlertDialog(
             title: const Text('Move page to Trash?'),
-            content: const Text('You can restore it from More → Page Trash.'),
+            content: const Text('You can restore it from More → Page Trash'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -2081,7 +2088,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     _scheduleSave();
     if (!await _flushSave() || !mounted) return;
     await _switchPage(destination);
-    _documentMessage('Page moved to Trash.');
+    _documentMessage('Page moved to Trash');
   }
 
   Future<void> _showPageTrash() async {
@@ -2097,7 +2104,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
           if (trashed.isEmpty)
             const Padding(
               padding: EdgeInsets.all(24),
-              child: Text('Trash is empty.'),
+              child: Text('Trash is empty'),
             ),
           for (final page in trashed)
             ListTile(
@@ -2131,7 +2138,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
             page.elements,
           ).copyWith(trashed: false).apply(page.elements, restore),
         );
-    _documentMessage('Page restored.');
+    _documentMessage('Page restored');
   }
 
   @override
@@ -2204,7 +2211,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                   final pages = _pages.isEmpty ? snapshot.pages : _pages;
                   final currentPage = _currentPage ?? pages.firstOrNull;
                   if (currentPage == null) {
-                    return const Center(child: Text('Notebook has no pages.'));
+                    return const Center(child: Text('Notebook has no pages'));
                   }
                   return Column(
                     children: [
@@ -2741,7 +2748,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
               const Padding(
                 padding: EdgeInsets.all(16),
                 child: Text(
-                  'Pinch with two fingers to zoom. Open Pages to jump to any page.',
+                  'Pinch with two fingers to zoom; open Pages to jump to any page',
                 ),
               ),
             ],

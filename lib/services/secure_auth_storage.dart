@@ -18,7 +18,7 @@ class SecureAuthStorage extends LocalStorage {
       if (await storage.read(key: sessionKey) == null) {
         await storage.write(key: sessionKey, value: oldSession);
         if (await storage.read(key: sessionKey) != oldSession) {
-          throw StateError('Secure session migration could not be verified.');
+          throw StateError('Secure session migration could not be verified');
         }
       }
       await legacy.remove(sessionKey);
@@ -55,9 +55,7 @@ class SecurePkceStorage extends GotrueAsyncStorage {
       if (secure == null) {
         await storage.write(key: _key(key), value: old);
         if (await storage.read(key: _key(key)) != old) {
-          throw StateError(
-            'Secure verification storage could not be verified.',
-          );
+          throw StateError('Secure verification storage could not be verified');
         }
       }
       await legacy.remove(key);

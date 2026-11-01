@@ -447,7 +447,14 @@ void main() {
           await tester.tap(find.byKey(const ValueKey('settings_auto_sync')));
           await tester.pumpAndSettle();
           expect(SyncPreferenceService.instance.isEnabled, isFalse);
-          expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+          expect(
+            tester
+                .widget<Switch>(
+                  find.byKey(const ValueKey('settings_auto_sync')),
+                )
+                .value,
+            isFalse,
+          );
           expect(tester.takeException(), isNull);
         },
       );

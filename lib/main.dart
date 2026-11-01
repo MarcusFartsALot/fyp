@@ -13,6 +13,7 @@ import 'theme/app_theme.dart';
 import 'theme/app_text_scaler.dart';
 import 'providers/providers.dart';
 import 'providers/backup_provider.dart';
+import 'providers/notification_provider.dart';
 import 'services/sync_preference_service.dart';
 import 'services/secure_auth_storage.dart';
 import 'services/auth_link_handler.dart';
@@ -41,7 +42,7 @@ Future<void> main() async {
             child: Padding(
               padding: EdgeInsets.all(32),
               child: Text(
-                'Could not start J&M Notes. Close the app and try again.',
+                'Could not start J&M Notes; close the app and try again',
                 textAlign: TextAlign.center,
               ),
             ),
@@ -166,6 +167,7 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp>
   Widget build(BuildContext context) {
     // Provision a missing profile after any authenticated entry point,
     // including email verification and browser OAuth callbacks.
+    ref.watch(notificationEventsProvider);
     ref.watch(profileProvider);
     ref.watch(googleAccountStatusProvider);
     ref.watch(

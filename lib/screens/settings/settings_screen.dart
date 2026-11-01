@@ -15,6 +15,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common/jm_surface_card.dart';
 import 'google_linkage_card.dart';
 import 'appearance_sheets.dart';
+import 'notification_settings_tile.dart';
 import '../../widgets/common/account_avatar.dart';
 import '../../services/account_presentation.dart';
 import 'cloud_backup_sheet.dart';
@@ -184,6 +185,10 @@ class SettingsScreen extends ConsumerWidget {
                                     ),
                   ),
                 ],
+                if (userId != null) ...[
+                  const _SectionHeader(title: 'Notifications'),
+                  NotificationSettingsTile(userId: userId),
+                ],
                 const _SectionHeader(title: 'About'),
                 const _SettingsTile(
                   icon: Icons.info_outline_rounded,
@@ -271,8 +276,8 @@ class SettingsScreen extends ConsumerWidget {
     if (!enabled) {
       _showMessage(
         context,
-        'Automatic sync is off. Notes will continue saving locally; use '
-        'Sync now to choose page types and folders.',
+        'Automatic sync is off; Notes will continue saving locally; use '
+        'Sync now to choose page types and folders',
       );
       return;
     }
@@ -289,7 +294,7 @@ class SettingsScreen extends ConsumerWidget {
   }) async {
     final progress = ref.read(manualSyncInProgressProvider.notifier);
     if (ref.read(manualSyncInProgressProvider)) {
-      _showMessage(context, 'Synchronization is already in progress.');
+      _showMessage(context, 'Synchronization is already in progress');
       return;
     }
 
@@ -302,16 +307,16 @@ class SettingsScreen extends ConsumerWidget {
       final message = switch (result) {
         ManualSyncResult.completed =>
           enabledFromToggle
-              ? 'Automatic sync is on and synchronization completed.'
-              : 'Synchronization completed successfully.',
+              ? 'Automatic sync is on and synchronization completed'
+              : 'Synchronization completed successfully',
         ManualSyncResult.offline =>
           enabledFromToggle
-              ? 'Automatic sync is on. Changes will sync when you are online.'
-              : 'No internet connection. Your changes remain pending.',
+              ? 'Automatic sync is on; Changes will sync when you are online'
+              : 'No internet connection; your changes remain pending',
         ManualSyncResult.alreadyRunning =>
-          'Synchronization is already in progress.',
+          'Synchronization is already in progress',
         ManualSyncResult.failed =>
-          'Some items could not be synchronized. Please try again.',
+          'Some items could not be synchronized; please try again',
       };
       _showMessage(context, message);
     } finally {
@@ -440,8 +445,8 @@ class _ManualSyncSheetState extends State<_ManualSyncSheet> {
               ],
             ),
             Text(
-              'Page type and location choices are combined. Only data that '
-              'matches both selections will be synchronized.',
+              'Page type and location choices are combined; Only data that '
+              'matches both selections will be synchronized',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: AppColors.secondaryTextOf(context),
               ),
@@ -525,8 +530,8 @@ class _ManualSyncSheetState extends State<_ManualSyncSheet> {
               const SizedBox(height: 8),
               Text(
                 _pageTypes.isEmpty
-                    ? 'Select at least one page type.'
-                    : 'Select Home, All folders, or at least one folder.',
+                    ? 'Select at least one page type'
+                    : 'Select Home, All folders, or at least one folder',
                 key: const ValueKey('manual_sync_validation'),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: AppColors.error,

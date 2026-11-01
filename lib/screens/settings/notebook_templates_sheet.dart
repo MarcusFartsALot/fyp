@@ -41,7 +41,7 @@ class _TemplateManagerState extends State<_TemplateManager> {
       if (mounted) {
         setState(() {
           _loading = false;
-          _error = 'Could not load templates.';
+          _error = 'Could not load templates';
         });
       }
     }
@@ -56,7 +56,7 @@ class _TemplateManagerState extends State<_TemplateManager> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Could not save templates. Please try again.'),
+            content: Text('Could not save templates; please try again'),
           ),
         );
       }
@@ -101,7 +101,7 @@ class _TemplateManagerState extends State<_TemplateManager> {
           const Padding(
             padding: EdgeInsets.all(20),
             child: Text(
-              'Save paper presets for new notebooks. Your templates are saved on this device for this account.',
+              'Save paper presets for new notebooks; your templates are saved on this device for this account',
             ),
           ),
           Expanded(
@@ -144,7 +144,7 @@ class _TemplateManagerState extends State<_TemplateManager> {
                                                   'Delete template?',
                                                 ),
                                                 content: const Text(
-                                                  'Existing notebooks will keep their paper settings.',
+                                                  'Existing notebooks will keep their paper settings',
                                                 ),
                                                 actions: [
                                                   TextButton(

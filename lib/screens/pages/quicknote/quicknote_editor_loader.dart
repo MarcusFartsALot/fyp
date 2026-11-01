@@ -37,7 +37,7 @@ class _QuickNoteEditorLoaderState extends ConsumerState<QuickNoteEditorLoader> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    if (user == null) return _error('Sign in to open this quick note.');
+    if (user == null) return _error('Sign in to open this quick note');
 
     final page = widget.initialPage;
     if (page != null) return _editorFor(page, user.id);
@@ -64,7 +64,7 @@ class _QuickNoteEditorLoaderState extends ConsumerState<QuickNoteEditorLoader> {
 
   Widget _editorFor(NotePage page, String currentUserId) {
     if (page.deletedAt != null || page.userId != currentUserId) {
-      return _error('This quick note is unavailable.');
+      return _error('This quick note is unavailable');
     }
     return page.pageType == PageType.quicknote
         ? QuickNoteEditorScreen(page: page)

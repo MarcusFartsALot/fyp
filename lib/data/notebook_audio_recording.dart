@@ -8,11 +8,11 @@ enum NotebookAudioTranscriptionStatus {
 extension NotebookAudioTranscriptionStatusX
     on NotebookAudioTranscriptionStatus {
   String get value => switch (this) {
-        NotebookAudioTranscriptionStatus.notStarted => 'not_started',
-        NotebookAudioTranscriptionStatus.transcribing => 'transcribing',
-        NotebookAudioTranscriptionStatus.completed => 'completed',
-        NotebookAudioTranscriptionStatus.failed => 'failed',
-      };
+    NotebookAudioTranscriptionStatus.notStarted => 'not_started',
+    NotebookAudioTranscriptionStatus.transcribing => 'transcribing',
+    NotebookAudioTranscriptionStatus.completed => 'completed',
+    NotebookAudioTranscriptionStatus.failed => 'failed',
+  };
 
   static NotebookAudioTranscriptionStatus fromString(String? value) =>
       switch (value) {
@@ -64,20 +64,20 @@ class NotebookAudioRecording {
   bool get hasTranscript => transcript?.trim().isNotEmpty == true;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'version': schemaVersion,
-        'id': id,
-        'notebookId': notebookId,
-        'title': title,
-        'localPath': localPath,
-        'durationMilliseconds': durationMilliseconds,
-        'sizeBytes': sizeBytes,
-        'createdAt': createdAt.toUtc().toIso8601String(),
-        'updatedAt': updatedAt.toUtc().toIso8601String(),
-        'transcript': transcript,
-        'transcribedAt': transcribedAt?.toUtc().toIso8601String(),
-        'transcriptionStatus': transcriptionStatus.value,
-        'transcriptionError': transcriptionError,
-      };
+    'version': schemaVersion,
+    'id': id,
+    'notebookId': notebookId,
+    'title': title,
+    'localPath': localPath,
+    'durationMilliseconds': durationMilliseconds,
+    'sizeBytes': sizeBytes,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
+    'transcript': transcript,
+    'transcribedAt': transcribedAt?.toUtc().toIso8601String(),
+    'transcriptionStatus': transcriptionStatus.value,
+    'transcriptionError': transcriptionError,
+  };
 
   static NotebookAudioRecording? tryFromJson(Object? value) {
     if (value is! Map) return null;
@@ -100,9 +100,10 @@ class NotebookAudioRecording {
         createdAt: createdAt,
         updatedAt: updatedAt,
         transcript: json['transcript'] as String?,
-        transcribedAt: transcribedAtValue == null
-            ? null
-            : DateTime.parse(transcribedAtValue).toUtc(),
+        transcribedAt:
+            transcribedAtValue == null
+                ? null
+                : DateTime.parse(transcribedAtValue).toUtc(),
         // A process cannot still be transcribing after a cold restore. Treat
         // an interrupted request as failed so the UI can offer Retry.
         transcriptionStatus:
@@ -111,7 +112,7 @@ class NotebookAudioRecording {
                 : status,
         transcriptionError:
             status == NotebookAudioTranscriptionStatus.transcribing
-                ? 'Transcription was interrupted. Please try again.'
+                ? 'Transcription was interrupted; please try again'
                 : json['transcriptionError'] as String?,
       );
     } catch (_) {
@@ -130,24 +131,21 @@ class NotebookAudioRecording {
     String? transcriptionError,
     bool clearTranscript = false,
     bool clearTranscriptionError = false,
-  }) =>
-      NotebookAudioRecording(
-        id: id,
-        notebookId: notebookId,
-        title: title ?? this.title,
-        localPath: localPath,
-        durationMilliseconds:
-            durationMilliseconds ?? this.durationMilliseconds,
-        sizeBytes: sizeBytes ?? this.sizeBytes,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-        transcript: clearTranscript ? null : transcript ?? this.transcript,
-        transcribedAt:
-            clearTranscript ? null : transcribedAt ?? this.transcribedAt,
-        transcriptionStatus:
-            transcriptionStatus ?? this.transcriptionStatus,
-        transcriptionError: clearTranscriptionError
+  }) => NotebookAudioRecording(
+    id: id,
+    notebookId: notebookId,
+    title: title ?? this.title,
+    localPath: localPath,
+    durationMilliseconds: durationMilliseconds ?? this.durationMilliseconds,
+    sizeBytes: sizeBytes ?? this.sizeBytes,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    transcript: clearTranscript ? null : transcript ?? this.transcript,
+    transcribedAt: clearTranscript ? null : transcribedAt ?? this.transcribedAt,
+    transcriptionStatus: transcriptionStatus ?? this.transcriptionStatus,
+    transcriptionError:
+        clearTranscriptionError
             ? null
             : transcriptionError ?? this.transcriptionError,
-      );
+  );
 }

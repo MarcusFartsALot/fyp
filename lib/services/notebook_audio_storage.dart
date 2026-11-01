@@ -101,7 +101,7 @@ class LocalNotebookAudioStore implements NotebookAudioStore {
     final file = File(localPath);
     if (!await file.exists()) {
       throw FileSystemException(
-        'The audio recording is unavailable.',
+        'The audio recording is unavailable',
         localPath,
       );
     }

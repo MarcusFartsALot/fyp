@@ -71,7 +71,7 @@ class SupabaseService {
     // Serialize fast successive choices so an older request cannot finish last.
     final write = _preferenceWrite.then((_) async {
       if (currentUser?.id != userId) {
-        throw StateError('Account changed before preferences could be saved.');
+        throw StateError('Account changed before preferences could be saved');
       }
       await _db
           .from('profiles')

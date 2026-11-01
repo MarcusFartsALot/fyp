@@ -20,7 +20,7 @@ final backupControllerProvider = ChangeNotifierProvider<BackupController?>((
       download: (path) async {
         if (client.auth.currentUser?.id != userId ||
             !path.startsWith('$userId/')) {
-          throw const BackupException('The account changed. Please retry.');
+          throw const BackupException('The account changed; please retry');
         }
         return client.storage.from('notebook-files').download(path);
       },

@@ -13,7 +13,7 @@ class GoogleRegistrationPolicy {
           data['linked'] is! bool ||
           data['email_account'] is! bool) {
         throw const AuthActionException(
-          'Could not verify this Google account. Please try again.',
+          'Could not verify this Google account; please try again',
         );
       }
       validate(
@@ -26,7 +26,7 @@ class GoogleRegistrationPolicy {
     } catch (_) {
       // Fail closed: never fall back to auto-registration from the login page.
       throw const AuthActionException(
-        'Google account verification is temporarily unavailable. Please try again later.',
+        'Google account verification is temporarily unavailable; please try again later',
       );
     }
   }
@@ -39,18 +39,18 @@ class GoogleRegistrationPolicy {
     if (!signingUp && !linked) {
       throw AuthActionException(
         emailAccount
-            ? 'Sign in with your email and password, then link Google in Settings.'
-            : 'No J&M account is linked to this Google account. Choose “Create one” to sign up first.',
+            ? 'Sign in with your email and password, then link Google in Settings'
+            : 'No J&M account is linked to this Google account; choose “Create one” to sign up first',
       );
     }
     if (signingUp && linked) {
       throw const AuthActionException(
-        'This Google account is already registered. Go to Sign in to continue.',
+        'This Google account is already registered; go to Sign in to continue',
       );
     }
     if (signingUp && emailAccount) {
       throw const AuthActionException(
-        'An account already uses this email. Sign in with your email and password, then link Google in Settings.',
+        'An account already uses this email; sign in with your email and password, then link Google in Settings',
       );
     }
   }

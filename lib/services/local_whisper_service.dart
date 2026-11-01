@@ -103,7 +103,7 @@ class WhisperGgmlEngine implements LocalWhisperEngine, LocalWhisperLiveEngine {
 
       if (!await _matchesPublishedHash(partialFile)) {
         throw const FormatException(
-          'The downloaded Whisper model did not pass verification.',
+          'The downloaded Whisper model did not pass verification',
         );
       }
 
@@ -239,7 +239,7 @@ class LocalWhisperTranscriptionService
     }
     if (await file.length() == 0) {
       throw const AudioTranscriptionFileException(
-        'The audio recording is empty.',
+        'The audio recording is empty',
       );
     }
     final extension = p.extension(audioPath).toLowerCase();
@@ -262,7 +262,7 @@ class LocalWhisperTranscriptionService
       final normalizedTranscript = transcript?.trim() ?? '';
       if (normalizedTranscript.isEmpty) {
         throw const AudioTranscriptionException(
-          'No speech was detected in this recording.',
+          'No speech was detected in this recording',
         );
       }
       return normalizedTranscript;
@@ -270,7 +270,7 @@ class LocalWhisperTranscriptionService
       rethrow;
     } on Object {
       throw const AudioTranscriptionException(
-        'Could not transcribe this recording on this device. Please try again.',
+        'Could not transcribe this recording on this device; please try again',
       );
     } finally {
       _isBusy = false;
@@ -299,7 +299,7 @@ class LocalWhisperTranscriptionService
             : null;
     if (liveEngine == null) {
       throw const AudioTranscriptionException(
-        'Live transcription is not supported on this device.',
+        'Live transcription is not supported on this device',
       );
     }
 
@@ -328,7 +328,7 @@ class LocalWhisperTranscriptionService
     } on Object {
       _isBusy = false;
       throw const AudioTranscriptionException(
-        'Could not start live transcription on this device.',
+        'Could not start live transcription on this device',
       );
     }
   }
@@ -336,12 +336,12 @@ class LocalWhisperTranscriptionService
   void _ensureAvailable() {
     if (_disposed) {
       throw const AudioTranscriptionException(
-        'The transcription service is no longer available.',
+        'The transcription service is no longer available',
       );
     }
     if (_isBusy) {
       throw const AudioTranscriptionException(
-        'Another recording is already being transcribed.',
+        'Another recording is already being transcribed',
       );
     }
   }
@@ -352,7 +352,7 @@ class LocalWhisperTranscriptionService
     if (!RegExp(r'^[a-z]{2}$').hasMatch(normalizedLanguage) ||
         !supportedLanguageCodes.contains(normalizedLanguage)) {
       throw const AudioTranscriptionFileException(
-        'Transcription language must be English, Malay, or Chinese.',
+        'Transcription language must be English, Malay, or Chinese',
       );
     }
     return normalizedLanguage;
@@ -364,8 +364,8 @@ class LocalWhisperTranscriptionService
       await _engine.downloadModel();
     } on Object {
       throw const AudioTranscriptionModelException(
-        'Could not download the free on-device Whisper model. '
-        'Connect to Wi-Fi and try again.',
+        'Could not download the free on-device Whisper model '
+        'Connect to Wi-Fi and try again',
       );
     }
   }

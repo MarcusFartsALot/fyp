@@ -20,6 +20,7 @@ import '../../../data/structured_ocr.dart';
 import '../../../providers/ocr_provider.dart';
 import '../../../data/text_document_model.dart';
 import '../../../providers/providers.dart';
+import '../../../providers/notification_provider.dart';
 import '../../../repositories/textdoc_repository.dart';
 import '../../../services/textdoc_export_service.dart';
 import '../../../widgets/pages/textdoc_chrome.dart';
@@ -384,7 +385,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
           error.code.toLowerCase().contains('permission');
       _showEditorMessage(
         denied
-            ? 'Permission is required to use this attachment option.'
+            ? 'Permission is required to use this attachment option'
             : includeErrorDetails
             ? '$failureMessage: ${error.message ?? error.code}'
             : failureMessage,
@@ -418,8 +419,8 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
     if (status.isGranted) return true;
     _showEditorMessage(
       status.isPermanentlyDenied
-          ? 'Camera permission is disabled. Enable it in system settings to scan or capture media.'
-          : 'Camera permission is required to scan or capture media.',
+          ? 'Camera permission is disabled; enable it in system settings to scan or capture media'
+          : 'Camera permission is required to scan or capture media',
     );
     return false;
   }
@@ -490,7 +491,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
         );
         if (!added) {
           _showEditorMessage(
-            'No text was added because the reviewed text is empty.',
+            'No text was added because the reviewed text is empty',
           );
           return;
         }
@@ -504,10 +505,10 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
             );
           }
         });
-        _showEditorMessage('Extracted text added below your existing content.');
+        _showEditorMessage('Extracted text added below your existing content');
       },
       failureMessage:
-          'Could not read this image. Try a clearer photo or another image.',
+          'Could not read this image; try a clearer photo or another image',
       includeErrorDetails: false,
     );
   }
@@ -788,11 +789,14 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   }
 
   Future<void> _shareCurrentDocument() async {
+    final inbox = ref.read(notificationServiceProvider(widget.page.userId));
+    final title = _documentTitle;
     try {
       await TextDocExportService().share(
-        title: _documentTitle,
+        title: title,
         delta: _currentSnapshot.delta,
         sharePositionOrigin: _sharePositionOrigin(),
+        onPrepared: () => unawaited(inbox.pdfReady(title)),
       );
     } catch (error) {
       _showEditorMessage('Could not share this document: $error');
@@ -800,12 +804,17 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   }
 
   Future<void> _exportDocument() async {
+    final inbox = ref.read(notificationServiceProvider(widget.page.userId));
+    final title = _documentTitle;
     try {
       final path = await TextDocExportService().save(
         title: _documentTitle,
         delta: _currentSnapshot.delta,
       );
-      if (path != null) _showEditorMessage('PDF exported.');
+      if (path != null) {
+        unawaited(inbox.pdfExported(title));
+        _showEditorMessage('PDF exported');
+      }
     } catch (error) {
       _showEditorMessage('Could not export this document: $error');
     }
@@ -1345,7 +1354,7 @@ class _TableEmbedBuilder extends quill.EmbedBuilder {
     final table = JMTableEmbedData.tryFromData(
       jsonDecode(embedContext.node.value.data as String),
     );
-    if (table == null) return const Text('This table could not be displayed.');
+    if (table == null) return const Text('This table could not be displayed');
     return Listener(
       onPointerDown: (event) => onPointerDown(event.position),
       child: ValueListenableBuilder<String?>(
@@ -1380,7 +1389,7 @@ class _LocalImageEmbedBuilder extends quill.EmbedBuilder {
       child: Image.file(
         File(path),
         fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => const Text('Image file is unavailable.'),
+        errorBuilder: (_, __, ___) => const Text('Image file is unavailable'),
       ),
     );
   }
@@ -1399,7 +1408,7 @@ class _TextDocAttachmentEmbedBuilder extends quill.EmbedBuilder {
     );
     if (attachment == null) {
       return const _UnavailableAttachmentCard(
-        message: 'This attachment could not be displayed.',
+        message: 'This attachment could not be displayed',
       );
     }
 

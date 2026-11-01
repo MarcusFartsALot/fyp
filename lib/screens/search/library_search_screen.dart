@@ -212,7 +212,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Search titles, folders, typed text, handwriting and text in images across your library.',
+                            'Search titles, folders, typed text, handwriting and text in images across your library',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: colors.onSurfaceVariant),
                           ),
@@ -230,8 +230,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 48),
                         child: Text(
                           state.indexing
-                              ? 'No matches yet. More results may appear as indexing finishes.'
-                              : 'No matches for “$_query”. Try a different word.',
+                              ? 'No matches yet; More results may appear as indexing finishes'
+                              : 'No matches for “$_query”; try a different word',
                           textAlign: TextAlign.center,
                         ),
                       ),
@@ -284,7 +284,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Some text or previews are unavailable. Other results are still searchable.',
+              'Some text or previews are unavailable; Other results are still searchable',
             ),
             Wrap(
               spacing: 8,

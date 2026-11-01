@@ -112,7 +112,7 @@ class _BackupSelectionSheetState extends State<BackupSelectionSheet> {
                 return Center(
                   child: TextButton(
                     onPressed: () => setState(() => loading = _load()),
-                    child: const Text('Could not load library. Retry'),
+                    child: const Text('Could not load library; Retry'),
                   ),
                 );
               }
@@ -160,7 +160,7 @@ class _BackupSelectionSheetState extends State<BackupSelectionSheet> {
                   if (folders.isEmpty && pages.isEmpty)
                     const Padding(
                       padding: EdgeInsets.all(24),
-                      child: Text('Your library is empty.'),
+                      child: Text('Your library is empty'),
                     ),
                   for (final folder in folders)
                     if (matches(folder, 'folder_name') ||

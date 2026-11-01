@@ -69,8 +69,8 @@ class ImageToTextFlow {
           _message(
             context,
             permission.isPermanentlyDenied
-                ? 'Enable camera access in system settings to scan text.'
-                : 'Camera access is needed to scan text. You can choose an existing image instead.',
+                ? 'Enable camera access in system settings to scan text'
+                : 'Camera access is needed to scan text; you can choose an existing image instead',
           );
           return null;
         }
@@ -104,7 +104,7 @@ class ImageToTextFlow {
     if (text.trim().isEmpty) {
       _message(
         context,
-        'No readable text found. Try a clearer image or adjust the selected area.',
+        'No readable text found; try a clearer image or adjust the selected area',
       );
       return null;
     }

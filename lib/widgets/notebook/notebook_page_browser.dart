@@ -137,16 +137,16 @@ class _NotebookPageBrowserState extends State<NotebookPageBrowser> {
         if (_indexing) const LinearProgressIndicator(),
         if (_failed > 0)
           const Text(
-            'Some PDF text could not be loaded. Annotation text is still searchable.',
+            'Some PDF text could not be loaded; Annotation text is still searchable',
           ),
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 12),
-          child: Text('Search includes typed text and selectable PDF text.'),
+          child: Text('Search includes typed text and selectable PDF text'),
         ),
         if (results.isEmpty)
           const Padding(
             padding: EdgeInsets.all(24),
-            child: Text('No matching pages.'),
+            child: Text('No matching pages'),
           ),
         for (final page in results.take(100))
           ListTile(
@@ -166,7 +166,7 @@ class _NotebookPageBrowserState extends State<NotebookPageBrowser> {
           ),
         if (results.length > 100)
           const Text(
-            'Showing the first 100 matches. Refine your search or enter a page number.',
+            'Showing the first 100 matches; Refine your search or enter a page number',
           ),
       ],
     );

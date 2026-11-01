@@ -18,27 +18,27 @@ enum SearchIssue {
 
   String get message => switch (this) {
     appUpdate =>
-      'Handwriting or image search is unavailable in this app build. Install the updated app and reopen it.',
+      'Handwriting or image search is unavailable in this app build; Install the updated app and reopen it',
     modelDownload =>
-      'The handwriting language download did not finish. Check your internet connection, then retry.',
+      'The handwriting language download did not finish; check your internet connection, then retry',
     missingAsset =>
-      'An image or PDF is not saved on this phone. Open this note to download it, then retry.',
+      'An image or PDF is not saved on this phone; open this note to download it, then retry',
     unreadableImage =>
-      'An image could not be read. Open the note and check or replace that image.',
+      'An image could not be read; open the note and check or replace that image',
     unsupportedContent =>
-      'This page contains content this app version cannot read. Update the app or review the page.',
+      'This page contains content this app version cannot read; update the app or review the page',
     unsupportedPlatform =>
-      'Handwriting and image recognition are available on Android and iOS.',
+      'Handwriting and image recognition are available on Android and iOS',
     handwriting =>
-      'Handwriting could not be read on this page. Open the note to check it, then retry.',
+      'Handwriting could not be read on this page; open the note to check it, then retry',
     imageText =>
-      'Text recognition could not finish for an image or PDF on this page. Open the note to check it, then retry.',
+      'Text recognition could not finish for an image or PDF on this page; open the note to check it, then retry',
     preview =>
-      'The page preview could not be created. Text already read from the page is still searchable.',
+      'The page preview could not be created; Text already read from the page is still searchable',
     cache =>
-      'Search results could not be saved on this phone. Check available storage, then retry.',
+      'Search results could not be saved on this phone; check available storage, then retry',
     unknown =>
-      'Some content could not be read. Open the note to check it, then retry.',
+      'Some content could not be read; open the note to check it, then retry',
   };
 
   bool get canRetry =>

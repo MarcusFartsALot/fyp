@@ -39,11 +39,12 @@ class JMTextDocAttachmentData {
       orElse: () => JMTextDocAttachmentKind.file,
     );
     final rawSize = json['sizeBytes'];
-    final sizeBytes = rawSize is num
-        ? rawSize.toInt()
-        : int.tryParse(rawSize?.toString() ?? '') ?? 0;
+    final sizeBytes =
+        rawSize is num
+            ? rawSize.toInt()
+            : int.tryParse(rawSize?.toString() ?? '') ?? 0;
     if (id.isEmpty || path.isEmpty || fileName.isEmpty || sizeBytes < 0) {
-      throw const FormatException('Invalid Text Document attachment data.');
+      throw const FormatException('Invalid Text Document attachment data');
     }
     return JMTextDocAttachmentData(
       id: id,
@@ -85,14 +86,14 @@ class JMTextDocAttachmentData {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'version': 1,
-        'id': id,
-        'kind': kind.name,
-        'path': path,
-        'fileName': fileName,
-        'sizeBytes': sizeBytes,
-        if (mimeType != null) 'mimeType': mimeType,
-      };
+    'version': 1,
+    'id': id,
+    'kind': kind.name,
+    'path': path,
+    'fileName': fileName,
+    'sizeBytes': sizeBytes,
+    if (mimeType != null) 'mimeType': mimeType,
+  };
 }
 
 void insertJMTextDocAttachment(
@@ -100,9 +101,10 @@ void insertJMTextDocAttachment(
   JMTextDocAttachmentData attachment,
 ) {
   final selection = controller.selection;
-  final index = selection.isValid
-      ? selection.start
-      : math.max(0, controller.document.length - 1);
+  final index =
+      selection.isValid
+          ? selection.start
+          : math.max(0, controller.document.length - 1);
   final replacedLength =
       selection.isValid ? selection.end - selection.start : 0;
   controller.replaceText(

@@ -67,7 +67,7 @@ class AuthService extends ChangeNotifier {
   void reportCallbackError(Object error) {
     callbackError =
         error is AuthException
-            ? 'This account link is invalid or has expired. Please request a new email link.'
+            ? 'This account link is invalid or has expired; please request a new email link'
             : authErrorMessage(error);
     _recoveryUserId = null;
     notifyListeners();
@@ -94,9 +94,7 @@ class AuthService extends ChangeNotifier {
 
   Future<T> _run<T>(Future<T> Function() action) async {
     if (_busy) {
-      throw const AuthActionException(
-        'Another account request is in progress.',
-      );
+      throw const AuthActionException('Another account request is in progress');
     }
     _busy = true;
     try {
@@ -118,7 +116,7 @@ class AuthService extends ChangeNotifier {
     _validate(AuthValidation.loginPassword(password));
     if (_loginBlockedUntil != null && _now().isBefore(_loginBlockedUntil!)) {
       throw const AuthActionException(
-        'Too many failed attempts. Wait 30 seconds before trying again.',
+        'Too many failed attempts; wait 30 seconds before trying again',
       );
     }
     try {
@@ -128,7 +126,7 @@ class AuthService extends ChangeNotifier {
       );
       if (response.session == null) {
         throw const AuthActionException(
-          'Sign-in did not complete. Please try again.',
+          'Sign-in did not complete; please try again',
         );
       }
       _failedLogins = 0;
@@ -164,7 +162,7 @@ class AuthService extends ChangeNotifier {
     );
     if (response.session == null && response.user == null) {
       throw const AuthActionException(
-        'Registration did not complete. Please try again.',
+        'Registration did not complete; please try again',
       );
     }
     // Supabase may disguise a confirmed duplicate as a sessionless user with
@@ -189,25 +187,25 @@ class AuthService extends ChangeNotifier {
   }) => _run(() async {
     if (hasSession) {
       throw const AuthActionException(
-        'You are already signed in. Link Google from Settings.',
+        'You are already signed in; link Google from Settings',
       );
     }
     if (kIsWeb) {
       throw const AuthActionException(
-        'Use the mobile app for Google sign-in, or use email and password here.',
+        'Use the mobile app for Google sign-in, or use email and password here',
       );
     }
     try {
       final credentials = await _googleAuthenticate();
       if (hasSession) {
         throw const AuthActionException(
-          'The signed-in account changed. Please retry.',
+          'The signed-in account changed; please retry',
         );
       }
       await _googleAccountCheck(credentials.idToken, signingUp: signingUp);
       if (hasSession) {
         throw const AuthActionException(
-          'The signed-in account changed. Please retry.',
+          'The signed-in account changed; please retry',
         );
       }
       final response = await auth.signInWithIdToken(
@@ -217,7 +215,7 @@ class AuthService extends ChangeNotifier {
       );
       if (response.session == null) {
         throw const AuthActionException(
-          'Google sign-in did not complete. Please retry.',
+          'Google sign-in did not complete; please retry',
         );
       }
       return GoogleAuthResult.authenticated;
@@ -241,7 +239,7 @@ class AuthService extends ChangeNotifier {
     if (previous != null &&
         _now().difference(previous) < const Duration(seconds: 60)) {
       throw const AuthActionException(
-        'Please wait one minute before requesting another email.',
+        'Please wait one minute before requesting another email',
       );
     }
     await send(normalized);
@@ -266,7 +264,7 @@ class AuthService extends ChangeNotifier {
     _validate(AuthValidation.newPassword(password));
     if (!isRecovering) {
       throw const AuthActionException(
-        'Open a valid password reset link before changing your password.',
+        'Open a valid password reset link before changing your password',
       );
     }
     await auth.updateUser(UserAttributes(password: password));

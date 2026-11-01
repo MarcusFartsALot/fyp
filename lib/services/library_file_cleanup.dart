@@ -6,7 +6,7 @@ Future<void> deleteDocumentUploads(
   String pageId,
 ) async {
   if (client.auth.currentUser?.id != userId) {
-    throw StateError('Sign in to the document owner account.');
+    throw StateError('Sign in to the document owner account');
   }
   final bucket = client.storage.from('notebook-files');
   final prefix = '$userId/$pageId';
@@ -19,7 +19,9 @@ Future<void> deleteDocumentUploads(
         searchOptions: SearchOptions(limit: 100, offset: offset),
       );
       for (final entry in entries) {
-        if (entry.name == '.' || entry.name == '..' || entry.name.contains('/')) {
+        if (entry.name == '.' ||
+            entry.name == '..' ||
+            entry.name.contains('/')) {
           continue;
         }
         final path = '$directory/${entry.name}';

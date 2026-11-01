@@ -59,10 +59,10 @@ class _UpdatePasswordScreenState extends ConsumerState<UpdatePasswordScreen> {
       title: _updated ? 'Password updated' : 'Create new password',
       subtitle:
           _updated
-              ? 'Your password was updated. Sign in with your new password.'
+              ? 'Your password was updated; sign in with your new password'
               : allowed
-              ? 'Use 8–128 characters with uppercase, lowercase, a number and a special character.'
-              : 'This password reset link is invalid or has expired. Request a new link and open it on this device.',
+              ? 'Use 8–128 characters with uppercase, lowercase, a number and a special character'
+              : 'This password reset link is invalid or has expired; Request a new link and open it on this device',
       children: [
         JMErrorBanner(
           message: _error,

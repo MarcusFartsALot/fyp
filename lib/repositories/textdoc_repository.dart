@@ -289,10 +289,10 @@ class TextDocRepository {
         final current = await _local.getPageById(page.id);
         if (current == null) return;
         if (current.userId != page.userId || current.deletedAt == null) {
-          throw StateError('Move this document to Trash first.');
+          throw StateError('Move this document to Trash first');
         }
         if (!await ConnectivityService.instance.checkNow()) {
-          throw StateError('Connect to the internet to delete permanently.');
+          throw StateError('Connect to the internet to delete permanently');
         }
         await deleteDocumentUploads(_remote, current.userId, current.id);
         await _remote
@@ -636,7 +636,7 @@ class TextDocRepository {
   }) async {
     final page = await _local.getPageById(pageId);
     if (page == null || page.deletedAt != null || page.userId != userId) {
-      throw StateError('The page is unavailable for the current user.');
+      throw StateError('The page is unavailable for the current user');
     }
     return page;
   }

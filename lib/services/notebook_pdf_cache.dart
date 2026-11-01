@@ -104,11 +104,11 @@ class NotebookPdfCache {
   Future<ui.Image> _render(String path, int pageNumber, int width) =>
       withDocument(path, (document) async {
         if (pageNumber < 1 || pageNumber > document.pages.length) {
-          throw StateError('PDF page $pageNumber is unavailable.');
+          throw StateError('PDF page $pageNumber is unavailable');
         }
         final page = document.pages[pageNumber - 1];
         if (page.width <= 0 || page.height <= 0) {
-          throw StateError('PDF page has invalid dimensions.');
+          throw StateError('PDF page has invalid dimensions');
         }
         final height = width * page.height / page.width;
         final scale = math.min(1.0, 4096 / math.max(width, height));
@@ -116,7 +116,7 @@ class NotebookPdfCache {
           fullWidth: math.max(1, width * scale).toDouble(),
           fullHeight: math.max(1, height * scale).toDouble(),
         );
-        if (pixels == null) throw StateError('PDF page could not be rendered.');
+        if (pixels == null) throw StateError('PDF page could not be rendered');
         try {
           return await pixels.createImage();
         } finally {

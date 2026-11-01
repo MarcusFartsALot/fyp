@@ -82,7 +82,7 @@ class _UnlinkGoogleSheetState extends State<UnlinkGoogleSheet> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Remove ${widget.status.email ?? 'Google'} as a sign-in method. Your notes and folders stay in this account.',
+                'Remove ${widget.status.email ?? 'Google'} as a sign-in method; your notes and folders stay in this account',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
               const SizedBox(height: 16),
@@ -109,7 +109,7 @@ class _UnlinkGoogleSheetState extends State<UnlinkGoogleSheet> {
               ),
               const SizedBox(height: 16),
               Text(
-                'Confirm your current J&M password to make sure you can still sign in.',
+                'Confirm your current J&M password to make sure you can still sign in',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: AppColors.secondaryTextOf(context),
                 ),
@@ -123,7 +123,7 @@ class _UnlinkGoogleSheetState extends State<UnlinkGoogleSheet> {
                   validator:
                       (value) =>
                           value == null || value.isEmpty
-                              ? 'Enter your current password.'
+                              ? 'Enter your current password'
                               : null,
                   onSubmitted: (_) => _confirm(),
                   onChanged: (_) {

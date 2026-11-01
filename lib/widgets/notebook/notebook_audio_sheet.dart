@@ -204,7 +204,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
       });
     } catch (_) {
       if (mounted) {
-        setState(() => _loadError = 'Could not load this notebook\'s audio.');
+        setState(() => _loadError = 'Could not load this notebook\'s audio');
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -250,8 +250,8 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
     } catch (_) {
       _showMessage(
         wasRecording
-            ? 'Could not stop the audio recording.'
-            : 'Could not start the audio recording.',
+            ? 'Could not stop the audio recording'
+            : 'Could not start the audio recording',
       );
     } finally {
       if (wasRecording && !_isRecording) {
@@ -339,12 +339,12 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
       if (_isDisposing) return;
       _recordingWithoutLiveTranscript = true;
       _liveTranscriptionWarning =
-          'Live transcription is unavailable for this recording.';
+          'Live transcription is unavailable for this recording';
       // Recording must remain usable even when model setup or live inference
       // fails. The saved clip can still use file transcription afterward.
       await _captureService.start(widget.notebookId);
       _showMessage(
-        'Live transcription is unavailable. Audio will still be recorded.',
+        'Live transcription is unavailable; Audio will still be recorded',
       );
     }
   }
@@ -385,17 +385,17 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
         );
       } on Object {
         _liveTranscriptionWarning =
-            'The audio was saved, but its live transcript was not.';
+            'The audio was saved, but its live transcript was not';
       }
     }
 
     final message =
         savedRecording.hasTranscript
-            ? 'Audio and live transcript saved.'
+            ? 'Audio and live transcript saved'
             : _recordingWithoutLiveTranscript ||
                 _liveTranscriptionWarning != null
-            ? 'Audio saved. You can transcribe it from the Transcript tab.'
-            : 'Audio saved. No speech was detected for a live transcript.';
+            ? 'Audio saved; you can transcribe it from the Transcript tab'
+            : 'Audio saved; no speech was detected for a live transcript';
     _liveTranscript = '';
     _liveTranscriptionWarning = null;
     _recordingWithoutLiveTranscript = false;
@@ -422,11 +422,11 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
   void _handleLiveTranscriptionError({bool notify = true}) {
     final alreadyReported = _liveTranscriptionWarning != null;
     _liveTranscriptionWarning =
-        'Live transcription stopped. The audio recording is still safe.';
+        'Live transcription stopped; the audio recording is still safe';
     if (mounted) setState(() {});
     if (notify && !alreadyReported) {
       _showMessage(
-        'Live transcription stopped, but audio recording will continue.',
+        'Live transcription stopped, but audio recording will continue',
       );
     }
   }
@@ -447,7 +447,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
         await _player.play();
       }
     } catch (_) {
-      _showMessage('Could not play this recording inside J&M Notes.');
+      _showMessage('Could not play this recording inside J&M Notes');
     }
   }
 
@@ -464,7 +464,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
       }
       await _player.seek(position);
     } catch (_) {
-      _showMessage('Could not seek in this recording.');
+      _showMessage('Could not seek in this recording');
     }
   }
 
@@ -472,7 +472,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
     final transcript = recording.transcript?.trim();
     if (transcript == null || transcript.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: transcript));
-    _showMessage('Transcript copied.');
+    _showMessage('Transcript copied');
   }
 
   Future<void> _transcribeSelected() async {
@@ -564,7 +564,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
           (dialogContext) => AlertDialog(
             title: const Text('Delete audio clip?'),
             content: const Text(
-              'This removes the device recording and its transcript.',
+              'This removes the device recording and its transcript',
             ),
             actions: [
               TextButton(
@@ -822,8 +822,8 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
                 const SizedBox(height: 5),
                 Text(
                   widget.isTextDocument
-                      ? 'Record audio for this document. Your clips and transcripts are saved here.'
-                      : 'Record audio for this notebook and Whisper will create the transcript while you speak.',
+                      ? 'Record audio for this document; your clips and transcripts are saved here'
+                      : 'Record audio for this notebook and Whisper will create the transcript while you speak',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: AppColors.secondaryTextOf(context),
@@ -911,8 +911,8 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
         (_liveTranscript.isNotEmpty
             ? _liveTranscript
             : hasLiveSession
-            ? 'Listening… Start speaking to see text here.'
-            : 'Recording audio. A transcript can be created after saving.');
+            ? 'Listening… Start speaking to see text here'
+            : 'Recording audio; A transcript can be created after saving');
     return Container(
       key: const ValueKey('notebook_live_transcript_preview'),
       width: double.infinity,
@@ -1028,9 +1028,9 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
           children: [
             Text(
               recording.hasTranscript
-                  ? 'The transcript is ready. Summary generation will be '
-                      'connected in a future update.'
-                  : 'To generate a summary, transcribe this recording first.',
+                  ? 'The transcript is ready; Summary generation will be '
+                      'connected in a future update'
+                  : 'To generate a summary, transcribe this recording first',
               style: Theme.of(context).textTheme.bodyLarge,
             ),
             const SizedBox(height: 18),
@@ -1039,7 +1039,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
               onPressed:
                   widget.isTextDocument
                       ? null
-                      : () => _showMessage('Generate Notes is coming soon.'),
+                      : () => _showMessage('Generate Notes is coming soon'),
               icon: const Icon(Icons.auto_awesome_outlined),
               label: const Text('Generate Notes'),
             ),
@@ -1143,10 +1143,10 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
                   Text(
                     failed
                         ? recording.transcriptionError ??
-                            'Please try again on this device.'
-                        : 'Transcription runs privately on this device. The '
+                            'Please try again on this device'
+                        : 'Transcription runs privately on this device; the '
                             'first use downloads the faster Whisper Tiny model '
-                            '(about 75 MB); later transcriptions work offline.',
+                            '(about 75 MB); later transcriptions work offline',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color:
@@ -1214,9 +1214,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
                           child: Column(
                             children: [
                               if (!recording.hasTranscript)
-                                const Text(
-                                  'Transcribe this clip to search it.',
-                                ),
+                                const Text('Transcribe this clip to search it'),
                               if (recording.hasTranscript &&
                                   query.isNotEmpty &&
                                   matches.isEmpty)
@@ -1255,7 +1253,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
       await (player as NotebookAudioPlaybackOptions).setSpeed(next);
       if (mounted) setState(() => _playbackSpeed = next);
     } catch (_) {
-      _showMessage('Could not change playback speed.');
+      _showMessage('Could not change playback speed');
     }
   }
 
@@ -1285,7 +1283,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
                                       update(() => _playbackVolume = value);
                                     }
                                   } catch (_) {
-                                    _showMessage('Could not change volume.');
+                                    _showMessage('Could not change volume');
                                   }
                                 }
                                 : null,

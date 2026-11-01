@@ -1,3 +1,5 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:jm_notes/providers/notification_provider.dart';
 import 'package:jm_notes/screens/pages/quicknote/quicknote_editor_screen.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:jm_notes/providers/ocr_provider.dart';
@@ -171,6 +173,7 @@ class RecordingNotebookExport extends NotebookExportService {
   final exported = <List<NotebookPage>>[];
   final actions = <String>[];
   bool failExport = false;
+  bool cancelSave = false;
   Completer<Uint8List>? pendingBuild;
   Completer<void>? pendingShare;
   @override
@@ -199,7 +202,7 @@ class RecordingNotebookExport extends NotebookExportService {
   @override
   Future<String?> save(Uint8List bytes, String title) async {
     actions.add('save');
-    return 'export.pdf';
+    return cancelSave ? null : 'export.pdf';
   }
 
   @override
@@ -210,6 +213,7 @@ class RecordingNotebookExport extends NotebookExportService {
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   final now = DateTime.utc(2026, 9, 6);
   final page = NotePage(
     id: 'notebook',
@@ -741,6 +745,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(export.actions, isEmpty);
+      final inbox = ProviderScope.containerOf(
+        tester.element(find.byType(NotebooksEditorScreen)),
+      ).read(notificationServiceProvider(page.userId));
+      expect(inbox.items, isEmpty);
       export.pendingBuild!.complete(Uint8List.fromList([37, 80, 68, 70]));
       await tester.pumpAndSettle();
       expect(export.actions, isEmpty);
@@ -751,9 +759,37 @@ void main() {
       );
       await tapControl(tester, find.text('Share…'));
       expect(export.actions, ['share']);
+      expect(inbox.items.single.title, 'PDF ready');
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final quickNote in [false, true]) {
+    testWidgets(
+      'PDF save emits only saved success; cancel emits none, quickNote=$quickNote',
+      (tester) async {
+        final export = RecordingNotebookExport()..cancelSave = true;
+        await pumpEditor(tester, quickNote: quickNote, exportService: export);
+        final inbox = ProviderScope.containerOf(
+          tester.element(find.byType(NotebooksEditorScreen)),
+        ).read(notificationServiceProvider(page.userId));
+        await tapControl(
+          tester,
+          find.byKey(const ValueKey('notebook_share_export')),
+        );
+        await tapControl(tester, find.text('Export All'));
+        expect(inbox.items, isEmpty);
+        export.cancelSave = false;
+        await tapControl(
+          tester,
+          find.byKey(const ValueKey('notebook_share_export')),
+        );
+        await tapControl(tester, find.text('Export All'));
+        expect(inbox.items.single.title, 'PDF exported');
+        expect(inbox.items.single.body, contains('was saved as a PDF'));
+      },
+    );
+  }
 
   testWidgets(
     'PDF preparation indicator ends before waiting for native sharing',

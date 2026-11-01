@@ -99,7 +99,7 @@ class NoteExportService {
       throw ArgumentError.value(
         maximumLength,
         'maximumLength',
-        'Must be greater than zero.',
+        'Must be greater than zero',
       );
     }
 
@@ -120,7 +120,8 @@ class NoteExportService {
     ).replaceAll(RegExp(r'[. ]+$'), '');
 
     final reservedStem = sanitized.split('.').first.toUpperCase();
-    final isReservedWindowsName = reservedStem == 'CON' ||
+    final isReservedWindowsName =
+        reservedStem == 'CON' ||
         reservedStem == 'PRN' ||
         reservedStem == 'AUX' ||
         reservedStem == 'NUL' ||
@@ -199,37 +200,39 @@ class NoteExportService {
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.fromLTRB(48, 48, 48, 44),
         theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
-        build: (_) => [
-          pw.Text(
-            title,
-            style: pw.TextStyle(
-              fontSize: 22,
-              fontWeight: pw.FontWeight.bold,
-              color: PdfColors.blueGrey900,
+        build:
+            (_) => [
+              pw.Text(
+                title,
+                style: pw.TextStyle(
+                  fontSize: 22,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.blueGrey900,
+                ),
+              ),
+              pw.SizedBox(height: 10),
+              pw.Divider(color: PdfColors.blueGrey200),
+              pw.SizedBox(height: 14),
+              pw.Text(
+                normalizedText.isEmpty ? ' ' : normalizedText,
+                style: const pw.TextStyle(
+                  fontSize: 11,
+                  lineSpacing: 3,
+                  color: PdfColors.blueGrey900,
+                ),
+              ),
+            ],
+        footer:
+            (context) => pw.Align(
+              alignment: pw.Alignment.centerRight,
+              child: pw.Text(
+                'Page ${context.pageNumber} of ${context.pagesCount}',
+                style: const pw.TextStyle(
+                  fontSize: 8,
+                  color: PdfColors.blueGrey500,
+                ),
+              ),
             ),
-          ),
-          pw.SizedBox(height: 10),
-          pw.Divider(color: PdfColors.blueGrey200),
-          pw.SizedBox(height: 14),
-          pw.Text(
-            normalizedText.isEmpty ? ' ' : normalizedText,
-            style: const pw.TextStyle(
-              fontSize: 11,
-              lineSpacing: 3,
-              color: PdfColors.blueGrey900,
-            ),
-          ),
-        ],
-        footer: (context) => pw.Align(
-          alignment: pw.Alignment.centerRight,
-          child: pw.Text(
-            'Page ${context.pageNumber} of ${context.pagesCount}',
-            style: const pw.TextStyle(
-              fontSize: 8,
-              color: PdfColors.blueGrey500,
-            ),
-          ),
-        ),
       ),
     );
     return document.save(enableEventLoopBalancing: true);

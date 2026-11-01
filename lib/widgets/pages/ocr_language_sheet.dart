@@ -52,7 +52,7 @@ Future<OcrLanguage?> showOcrLanguageSheet(
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Choose Mixed languages for a multilingual page.',
+                  'Choose Mixed languages for a multilingual page',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),

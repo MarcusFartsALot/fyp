@@ -85,7 +85,7 @@ class GoogleDriveBackup implements BackupDrive {
   void _checkOwner(String userId) {
     if (client.auth.currentUser?.id != userId) {
       throw const BackupException(
-        'The account changed. Open backup again from your account.',
+        'The account changed; open backup again from your account',
       );
     }
   }
@@ -96,7 +96,7 @@ class GoogleDriveBackup implements BackupDrive {
   ) {
     if (user == null || user.id != userId) {
       throw const BackupException(
-        'The account changed. Open backup again from your account.',
+        'The account changed; open backup again from your account',
       );
     }
     for (final identity in user.identities ?? <UserIdentity>[]) {
@@ -105,13 +105,13 @@ class GoogleDriveBackup implements BackupDrive {
       final email = (identity.identityData?['email'] as String?)?.trim();
       if (id.isEmpty || email == null || email.isEmpty) {
         throw const BackupException(
-          'Your linked Google account details need refreshing. Sign in with Google again.',
+          'Your linked Google account details need refreshing; sign in with Google again',
         );
       }
       return (id: id, email: email);
     }
     throw const BackupException(
-      'Link your Google account in Settings → Account & security first.',
+      'Link your Google account in Settings → Account & security first',
     );
   }
 
@@ -153,7 +153,7 @@ class GoogleDriveBackup implements BackupDrive {
       _checkOwner(userId);
       if (latest != account) {
         throw const BackupException(
-          'The linked Google account changed. Reconnect Google Drive.',
+          'The linked Google account changed; reconnect Google Drive',
         );
       }
       authorization = await request(true);
@@ -161,14 +161,14 @@ class GoogleDriveBackup implements BackupDrive {
     _checkOwner(userId);
     if (authorization == null) {
       throw const BackupException(
-        'Connect Google Drive to allow document backups.',
+        'Connect Google Drive to allow document backups',
       );
     }
     final latest = _linkedIdentity((await client.auth.getUser()).user, userId);
     _checkOwner(userId);
     if (latest != account) {
       throw const BackupException(
-        'The linked Google account changed. Reconnect Google Drive.',
+        'The linked Google account changed; reconnect Google Drive',
       );
     }
     return DriveAuthorization(authorization.accessToken, account.email);
@@ -199,7 +199,7 @@ class GoogleDriveBackup implements BackupDrive {
         !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id) ||
         token == null ||
         token.isEmpty) {
-      throw const BackupException('Choose one Google Drive folder.');
+      throw const BackupException('Choose one Google Drive folder');
     }
     final headers = {'Authorization': 'Bearer $token'};
     final about = await dio.get<Map<String, dynamic>>(
@@ -210,13 +210,13 @@ class GoogleDriveBackup implements BackupDrive {
     if ((about.data?['user']?['emailAddress'] as String?)?.toLowerCase() !=
         account.email.toLowerCase()) {
       throw const BackupException(
-        'Choose a folder in the Google account linked to this app.',
+        'Choose a folder in the Google account linked to this app',
       );
     }
     final latest = _linkedIdentity((await client.auth.getUser()).user, userId);
     _checkOwner(userId);
     if (latest != account) {
-      throw const BackupException('The linked account changed. Please retry.');
+      throw const BackupException('The linked account changed; please retry');
     }
     final folder = await _validateFolder(id, headers, CancelToken());
     _checkOwner(userId);
@@ -229,7 +229,7 @@ class GoogleDriveBackup implements BackupDrive {
     CancelToken cancel,
   ) async {
     if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) {
-      throw const BackupException('Choose a valid Google Drive folder.');
+      throw const BackupException('Choose a valid Google Drive folder');
     }
     final response = await dio.get<Map<String, dynamic>>(
       'https://www.googleapis.com/drive/v3/files/$id',
@@ -244,9 +244,7 @@ class GoogleDriveBackup implements BackupDrive {
     if (folder['mimeType'] != 'application/vnd.google-apps.folder' ||
         folder['trashed'] == true ||
         folder['capabilities']?['canAddChildren'] != true) {
-      throw const BackupException(
-        'Choose a folder where you can upload files.',
-      );
+      throw const BackupException('Choose a folder where you can upload files');
     }
     return folder;
   }
@@ -408,7 +406,7 @@ class GoogleDriveBackup implements BackupDrive {
           uri.scheme != 'https' ||
           uri.host != 'www.googleapis.com') {
         throw const BackupException(
-          'Google Drive did not start the upload. Please retry.',
+          'Google Drive did not start the upload; please retry',
         );
       }
       _checkOwner(userId);
@@ -429,7 +427,7 @@ class GoogleDriveBackup implements BackupDrive {
       final id = result.data?['id'] as String?;
       if (id == null) {
         throw const BackupException(
-          'Google Drive did not confirm the upload. Please retry.',
+          'Google Drive did not confirm the upload; please retry',
         );
       }
       return id;
@@ -439,24 +437,24 @@ class GoogleDriveBackup implements BackupDrive {
           ClearAuthorizationTokenParams(accessToken: authorization.token),
         );
         throw const BackupException(
-          'Google Drive access expired. Reconnect and retry the backup.',
+          'Google Drive access expired; reconnect and retry the backup',
         );
       }
       if (error.response?.statusCode == 404) {
         throw const BackupException(
-          'The Drive folder is no longer available. Choose a destination again.',
+          'The Drive folder is no longer available; choose a destination again',
         );
       }
       if (error.response?.statusCode == 403) {
         throw const BackupException(
-          'Google Drive denied the upload. Check Drive permission, available storage, and that the Drive API is enabled for this app.',
+          'Google Drive denied the upload; check Drive permission, available storage, and that the Drive API is enabled for this app',
         );
       }
       if (CancelToken.isCancel(error)) {
-        throw const BackupException('Backup cancelled.');
+        throw const BackupException('Backup cancelled');
       }
       throw const BackupException(
-        'Google Drive upload failed. Check your connection and try again.',
+        'Google Drive upload failed; check your connection and try again',
       );
     }
   }

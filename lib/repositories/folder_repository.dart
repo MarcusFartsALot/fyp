@@ -112,7 +112,7 @@ class FolderRepository {
     if (current == null ||
         current.userId != folder.userId ||
         current.deletedAt != null) {
-      throw StateError('The folder is unavailable for the current user.');
+      throw StateError('The folder is unavailable for the current user');
     }
     final favouriteOnly =
         isFavourite != null &&
@@ -175,10 +175,10 @@ class FolderRepository {
         final current = await _local.getFolderById(folder.id);
         if (current == null) return;
         if (current.userId != folder.userId || current.deletedAt == null) {
-          throw StateError('Move this folder to Trash first.');
+          throw StateError('Move this folder to Trash first');
         }
         if (!await ConnectivityService.instance.checkNow()) {
-          throw StateError('Connect to the internet to delete permanently.');
+          throw StateError('Connect to the internet to delete permanently');
         }
         final remotePages = await _remote
             .from('pages')

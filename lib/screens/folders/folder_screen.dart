@@ -157,7 +157,7 @@ class FolderScreen extends ConsumerWidget {
           (ctx) => AlertDialog(
             title: const Text('Move document to Trash?'),
             content: Text(
-              '"${page.displayTitle}" will move to Trash and can be restored.',
+              '"${page.displayTitle}" will move to Trash and can be restored',
             ),
             actions: [
               TextButton(
@@ -216,8 +216,8 @@ class FolderScreen extends ConsumerWidget {
           (ctx) => AlertDialog(
             title: const Text('Move folder to Trash?'),
             content: Text(
-              '"${folder.folderName}" and everything inside it will move to Trash. '
-              "You can restore them from Trash Bin.",
+              '"${folder.folderName}" and everything inside it will move to Trash '
+              "You can restore them from Trash Bin",
             ),
             actions: [
               TextButton(
@@ -321,7 +321,6 @@ class FolderScreen extends ConsumerWidget {
         profileName: profile?.fullName ?? '',
         avatarUrl: avatar,
         online: ref.watch(isOnlineProvider).valueOrNull ?? true,
-        notification: ref.watch(textDocSyncErrorProvider).valueOrNull,
         onOpen: (item) => _openPage(context, item.page!),
         onRename: (item) => _renamePage(context, ref, item.page!),
         onDelete:

@@ -70,7 +70,7 @@ class BackupPdfExporter {
                 .firstOrNull;
         if (text == null) {
           throw BackupException(
-            'Open “$name” to download its content, then retry.',
+            'Open “$name” to download its content, then retry',
           );
         }
         final raw = hydrate(text['content_delta']);
@@ -100,7 +100,7 @@ class BackupPdfExporter {
                   .firstOrNull;
           if (legacy == null) {
             throw BackupException(
-              'Open “$name” to download its pages, then retry.',
+              'Open “$name” to download its pages, then retry',
             );
           }
           bytes = await TextDocExportService().buildPdf(
@@ -146,7 +146,7 @@ class BackupPdfExporter {
     }
     if (output.isEmpty) {
       throw const BackupException(
-        'Select at least one document to export as PDF.',
+        'Select at least one document to export as PDF',
       );
     }
     return output;

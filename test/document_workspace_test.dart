@@ -353,7 +353,7 @@ void main() {
     );
     router.go('/doc/Foreign');
     await tester.pumpAndSettle();
-    expect(find.text('Could not open this document.'), findsOneWidget);
+    expect(find.text('Could not open this document'), findsOneWidget);
     expect(state.pages, isEmpty);
   });
 

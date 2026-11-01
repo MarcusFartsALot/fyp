@@ -21,7 +21,7 @@ void main() {
     expect(find.text('Add text box'), findsOneWidget);
     expect(find.byTooltip('Bold'), findsNothing);
     expect(
-      find.text('Edit the text, then add it as a movable text box.'),
+      find.text('Edit the text, then add it as a movable text box'),
       findsOneWidget,
     );
     final editor = tester.widget<quill.QuillEditor>(
@@ -94,7 +94,7 @@ void main() {
       expect(find.text('Add below existing content'), findsOneWidget);
       expect(find.textContaining('OCR can misread'), findsNothing);
       expect(
-        find.text('Edit the text and formatting, then add it to your note.'),
+        find.text('Edit the text and formatting, then add it to your note'),
         findsOneWidget,
       );
     });

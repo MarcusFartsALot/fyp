@@ -63,10 +63,7 @@ class QuickNoteAttachmentStorage {
   }) async {
     final source = File(sourcePath);
     if (!await source.exists()) {
-      throw FileSystemException(
-        'The selected file is unavailable.',
-        sourcePath,
-      );
+      throw FileSystemException('The selected file is unavailable', sourcePath);
     }
     final directory = await _pageDirectory(pageId);
     final extension = p.extension(sourcePath).toLowerCase();
@@ -79,9 +76,10 @@ class QuickNoteAttachmentStorage {
       id: _idGenerator(),
       kind: kind,
       path: copied.path,
-      fileName: normalizedDisplayName.isEmpty
-          ? p.basename(sourcePath)
-          : normalizedDisplayName,
+      fileName:
+          normalizedDisplayName.isEmpty
+              ? p.basename(sourcePath)
+              : normalizedDisplayName,
       sizeBytes: stat.size,
       mimeType: mimeTypeForPath(copied.path),
     );
@@ -109,7 +107,7 @@ class QuickNoteAttachmentStorage {
   }) async {
     final file = File(path);
     if (!await file.exists()) {
-      throw FileSystemException('The audio recording is unavailable.', path);
+      throw FileSystemException('The audio recording is unavailable', path);
     }
     final stat = await file.stat();
     final attachment = JMTextDocAttachmentData(
@@ -166,9 +164,7 @@ class QuickNoteAttachmentStorage {
     final directory = await _pageDirectory(pageId);
     final manifest = File(p.join(directory.path, _manifestName));
     await manifest.writeAsString(
-      jsonEncode(
-        attachments.map((attachment) => attachment.toJson()).toList(),
-      ),
+      jsonEncode(attachments.map((attachment) => attachment.toJson()).toList()),
       flush: true,
     );
   }

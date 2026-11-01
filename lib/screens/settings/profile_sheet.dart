@@ -198,27 +198,27 @@ class _UserGuide extends StatelessWidget {
           for (final section in const [
             (
               'Create a document',
-              'Tap New. QuickNote starts immediately on narrow-ruled paper. Notebook lets you choose paper or a saved template. Text Doc opens a rich text document.',
+              'Tap New; QuickNote starts immediately on narrow-ruled paper; Notebook lets you choose paper or a saved template; Text Doc opens a rich text document',
             ),
             (
               'Organise your library',
-              'Use folders to group documents. Tap a star to add a document or folder to Favourites. Use the view menu to switch between Grid and List or change the sort order.',
+              'Use folders to group documents; Tap a star to add a document or folder to Favourites; use the view menu to switch between Grid and List or change the sort order',
             ),
             (
               'Write and annotate',
-              'Open a notebook or QuickNote to write, draw shapes, insert images, or annotate a PDF. Pinch with two fingers to zoom the page stack.',
+              'Open a notebook or QuickNote to write, draw shapes, insert images, or annotate a PDF; Pinch with two fingers to zoom the page stack',
             ),
             (
               'Save a paper template',
-              'Open Manage Notebook Templates from your profile. Save a name, paper size, orientation, and ruling. Choose the saved preset when creating a notebook.',
+              'Open Manage Notebook Templates from your profile; Save a name, paper size, orientation, and ruling; choose the saved preset when creating a notebook',
             ),
             (
               'Restore a deleted item',
-              'Deleted documents and folders go to Trash Bin. Choose Restore to bring an item back. Delete permanently requires an internet connection and cannot be undone.',
+              'Deleted documents and folders go to Trash Bin; choose Restore to bring an item back; Delete permanently requires an internet connection and cannot be undone',
             ),
             (
               'Back up your work',
-              'Open Cloud & Backup to connect Google Drive and create a manual backup or enable automatic backups. Pending app changes sync when a connection is available and synchronization is enabled.',
+              'Open Cloud & Backup to connect Google Drive and create a manual backup or enable automatic backups; Pending app changes sync when a connection is available and synchronization is enabled',
             ),
           ]) ...[
             Text(section.$1, style: Theme.of(context).textTheme.titleMedium),

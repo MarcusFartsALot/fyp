@@ -76,7 +76,7 @@ Future<File?> selectOcrRegion(
     try {
       final png = await cropped.toByteData(format: ui.ImageByteFormat.png);
       if (png == null) {
-        throw StateError('Could not encode the selected image area.');
+        throw StateError('Could not encode the selected image area');
       }
       return await _writeOcrFile((output) async {
         await output.writeAsBytes(
@@ -165,7 +165,7 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Drag corners to resize. Drag inside to move.',
+                    'Drag corners to resize; Drag inside to move',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -262,7 +262,7 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Edit before adding to your note.',
+                    'Edit before adding to your note',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,

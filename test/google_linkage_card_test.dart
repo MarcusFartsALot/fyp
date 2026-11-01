@@ -290,7 +290,7 @@ void main() {
       await tester.tap(find.text('Confirm unlink'));
       await tester.pumpAndSettle();
       expect(service.unlinks, 0);
-      expect(find.text('Enter your current password.'), findsOneWidget);
+      expect(find.text('Enter your current password'), findsOneWidget);
       await tester.enterText(find.byType(TextFormField), 'my password');
       await tester.tap(find.text('Confirm unlink'));
       await tester.pumpAndSettle();

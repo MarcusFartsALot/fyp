@@ -142,7 +142,7 @@ class NotebookShareSheet extends StatelessWidget {
         const Padding(
           padding: EdgeInsets.fromLTRB(14, 0, 14, 12),
           child: Text(
-            'Use your device’s screen mirroring to connect a display.',
+            'Use your device’s screen mirroring to connect a display',
             style: TextStyle(color: Colors.white60),
           ),
         ),

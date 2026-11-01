@@ -84,7 +84,7 @@ class NotebookAudioRepository {
     final normalizedTranscript = transcript.trim();
     if (normalizedTranscript.isEmpty) {
       throw const AudioTranscriptionException(
-        'No speech was detected in this recording.',
+        'No speech was detected in this recording',
       );
     }
     final now = _clock().toUtc();
@@ -105,7 +105,7 @@ class NotebookAudioRepository {
   ) async {
     final normalized = title.trim();
     if (normalized.isEmpty) {
-      throw ArgumentError.value(title, 'title', 'Title cannot be empty.');
+      throw ArgumentError.value(title, 'title', 'Title cannot be empty');
     }
     final updated = recording.copyWith(
       title: normalized,
@@ -125,7 +125,7 @@ String _safeTranscriptionError(Object error) {
   if (error is AudioTranscriptionException) {
     return error.toString();
   }
-  return 'Could not transcribe this recording. Please try again.';
+  return 'Could not transcribe this recording; please try again';
 }
 
 class NotebookAudioTranscriptionFailure implements Exception {
@@ -140,7 +140,7 @@ class NotebookAudioTranscriptionFailure implements Exception {
   @override
   String toString() =>
       recording.transcriptionError ??
-      'Could not transcribe this recording. Please try again.';
+      'Could not transcribe this recording; please try again';
 }
 
 abstract interface class NotebookAudioRecorderDriver {
@@ -177,7 +177,7 @@ class RecordNotebookAudioRecorder
   @override
   Future<void> start({required String path}) {
     if (_streamCapture != null) {
-      throw StateError('An audio stream is already being recorded.');
+      throw StateError('An audio stream is already being recorded');
     }
     return _recorder.start(
       const RecordConfig(
@@ -194,7 +194,7 @@ class RecordNotebookAudioRecorder
   @override
   Future<Stream<Uint8List>> startPcm16Stream({required String path}) async {
     if (_streamCapture != null) {
-      throw StateError('An audio stream is already being recorded.');
+      throw StateError('An audio stream is already being recorded');
     }
 
     final capture = await Pcm16WavCapture.create(path);
@@ -291,7 +291,7 @@ class Pcm16WavCapture {
 
   void bind(Stream<Uint8List> source) {
     if (_sourceSubscription != null) {
-      throw StateError('The PCM capture source is already connected.');
+      throw StateError('The PCM capture source is already connected');
     }
     _sourceSubscription = source.listen(
       (chunk) {
@@ -419,7 +419,7 @@ class NotebookAudioCaptureService {
 
   Future<String> start(String notebookId) async {
     if (isRecording) {
-      throw StateError('An audio recording is already in progress.');
+      throw StateError('An audio recording is already in progress');
     }
     if (!await _recorder.hasPermission()) {
       throw const NotebookAudioPermissionException();
@@ -446,10 +446,10 @@ class NotebookAudioCaptureService {
             ? _recorder as NotebookAudioStreamingRecorderDriver
             : null;
     if (streamingRecorder == null) {
-      throw UnsupportedError('This recorder does not support PCM streaming.');
+      throw UnsupportedError('This recorder does not support PCM streaming');
     }
     if (isRecording) {
-      throw StateError('An audio recording is already in progress.');
+      throw StateError('An audio recording is already in progress');
     }
     if (!await _recorder.hasPermission()) {
       throw const NotebookAudioPermissionException();
@@ -474,7 +474,7 @@ class NotebookAudioCaptureService {
     final expectedPath = _activePath;
     final startedAt = _startedAt;
     if (notebookId == null || expectedPath == null || startedAt == null) {
-      throw StateError('No audio recording is in progress.');
+      throw StateError('No audio recording is in progress');
     }
 
     try {
@@ -525,5 +525,5 @@ class NotebookAudioPermissionException implements Exception {
   const NotebookAudioPermissionException();
 
   @override
-  String toString() => 'Microphone permission is required to record audio.';
+  String toString() => 'Microphone permission is required to record audio';
 }

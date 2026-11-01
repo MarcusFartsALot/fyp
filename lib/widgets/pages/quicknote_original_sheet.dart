@@ -33,7 +33,7 @@ class QuickNoteOriginalSheet extends StatelessWidget {
       if (text.isEmpty && attachments.isEmpty)
         const Padding(
           padding: EdgeInsets.all(24),
-          child: Text('This QuickNote was created on paper.'),
+          child: Text('This QuickNote was created on paper'),
         ),
     ],
   );

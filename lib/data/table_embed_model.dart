@@ -36,7 +36,7 @@ class JMTableEmbedData {
     String? id,
   }) {
     if (rowCount < 1 || columnCount < 1) {
-      throw ArgumentError('A table requires at least one row and column.');
+      throw ArgumentError('A table requires at least one row and column');
     }
     return JMTableEmbedData(
       id: id ?? const Uuid().v4(),

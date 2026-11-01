@@ -102,7 +102,7 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
           page.id != id ||
           page.userId != widget.userId ||
           page.deletedAt != null) {
-        throw StateError('This document is unavailable.');
+        throw StateError('This document is unavailable');
       }
       setState(() {
         final index = _documents.indexWhere((d) => d.page.id == id);
@@ -120,7 +120,7 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
         setState(() {
           _activeId = null;
           _previousId = null;
-          _error = 'Could not open this document.';
+          _error = 'Could not open this document';
         });
       }
     }
@@ -160,7 +160,7 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Could not save. Your edits are still open.'),
+              content: Text('Could not save; your edits are still open'),
             ),
           );
         }

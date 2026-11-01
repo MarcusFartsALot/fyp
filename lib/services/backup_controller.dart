@@ -81,7 +81,7 @@ class BackupController extends ChangeNotifier with WidgetsBindingObserver {
       _schedule();
     } catch (_) {
       error =
-          'Backup settings could not be loaded. Restart the app and try again.';
+          'Backup settings could not be loaded; Restart the app and try again';
     }
     _notify();
   }
@@ -93,7 +93,7 @@ class BackupController extends ChangeNotifier with WidgetsBindingObserver {
   void _check(int generation) {
     if (_disposed || !isCurrentUser() || generation != _generation) {
       throw const BackupException(
-        'Backup cancelled because the account or settings changed.',
+        'Backup cancelled because the account or settings changed',
       );
     }
   }
@@ -220,7 +220,7 @@ class BackupController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> setAutomatic(bool enabled) async {
     if (busy || !initialized) return;
     if (enabled && selection.isEmpty) {
-      error = 'Choose at least one folder or document.';
+      error = 'Choose at least one folder or document';
       _notify();
       return;
     }
@@ -266,7 +266,7 @@ class BackupController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       if (!await isOnline()) {
         throw const BackupException(
-          'You are offline. Your documents are saved on this device; backup will retry when online.',
+          'You are offline; your documents are saved on this device; backup will retry when online',
         );
       }
       _check(generation);
@@ -282,7 +282,7 @@ class BackupController extends ChangeNotifier with WidgetsBindingObserver {
           _destinationEmail?.toLowerCase() !=
               authorization.email.toLowerCase()) {
         throw const BackupException(
-          'The linked Google account changed. Choose a Drive folder again.',
+          'The linked Google account changed; choose a Drive folder again',
         );
       }
       archive = await builder.build(
@@ -349,7 +349,7 @@ class BackupController extends ChangeNotifier with WidgetsBindingObserver {
       }
       _check(generation);
       if (fileId == null) {
-        throw const BackupException('No files were uploaded.');
+        throw const BackupException('No files were uploaded');
       }
       reportStage('Saving backup result');
       lastFileId = fileId;
@@ -368,7 +368,7 @@ class BackupController extends ChangeNotifier with WidgetsBindingObserver {
       _handleError(e, stage: stage);
       if (completed > 0) {
         error =
-            '$error $completed file(s) were uploaded before the failure; check Drive before retrying.';
+            '$error $completed file(s) were uploaded before the failure; check Drive before retrying';
       }
     } finally {
       if (archive != null) {
@@ -388,41 +388,41 @@ class BackupController extends ChangeNotifier with WidgetsBindingObserver {
   void _handleError(Object e, {String? stage}) {
     if (e is GoogleSignInException &&
         e.code == GoogleSignInExceptionCode.canceled) {
-      error = 'Google Drive connection cancelled.';
+      error = 'Google Drive connection cancelled';
     } else if (e is GoogleSignInException) {
       error =
-          'Google Drive authorization failed (${e.code.name}). Reconnect Google Drive and try again.';
+          'Google Drive authorization failed (${e.code.name}); reconnect Google Drive and try again';
     } else if (e is StorageException) {
       if (e.message.toLowerCase().contains('bucket not found')) {
         error =
-            'A document attachment could not be downloaded because the Supabase storage bucket is missing. Apply the notebook storage SQL setup, then retry.';
+            'A document attachment could not be downloaded because the Supabase storage bucket is missing; apply the notebook storage SQL setup, then retry';
       } else {
         final code = e.statusCode;
         error =
-            'Could not download a document attachment${code == null ? '' : ' (Storage $code)'}. Open the selected document to check its images or imported PDF, then retry.';
+            'Could not download a document attachment${code == null ? '' : ' (Storage $code)'}; open the selected document to check its images or imported PDF, then retry';
       }
     } else if (e is AuthException) {
       error =
-          'Your app sign-in could not be verified. Sign in again, then reconnect Google Drive.';
+          'Your app sign-in could not be verified; sign in again, then reconnect Google Drive';
     } else if (e is FileSystemException) {
       final code = e.osError?.errorCode;
       error =
           code == 28 || code == 112
-              ? 'There is not enough space on this device to prepare the backup. Free some storage and retry.'
-              : 'Could not read or prepare a backup file${code == null ? '' : ' (device error $code)'}. Open the selected documents to check their attachments and make sure the device has free storage.';
+              ? 'There is not enough space on this device to prepare the backup; free some storage and retry'
+              : 'Could not read or prepare a backup file${code == null ? '' : ' (device error $code)'}; open the selected documents to check their attachments and make sure the device has free storage';
     } else if (e is SocketException || e is DioException) {
       error =
-          'A network request failed${stage == null ? '' : ' while ${stage.toLowerCase()}'}. Check your connection and retry.';
+          'A network request failed${stage == null ? '' : ' while ${stage.toLowerCase()}'}; check your connection and retry';
     } else if (e is FormatException || e is TypeError) {
       error =
-          'Saved document data could not be read${stage == null ? '' : ' while ${stage.toLowerCase()}'}. Open and save the selected documents, then retry one document at a time.';
+          'Saved document data could not be read${stage == null ? '' : ' while ${stage.toLowerCase()}'}; open and save the selected documents, then retry one document at a time';
     } else if (e is PlatformException) {
-      error = e.message ?? 'Google Drive could not open. Please retry.';
+      error = e.message ?? 'Google Drive could not open; please retry';
     } else if (e is BackupException) {
       error = e.message;
     } else {
       error =
-          'Backup failed${stage == null ? '' : ' while ${stage.toLowerCase()}'} (${e.runtimeType}). Your local documents are safe. Retry one document at a time and report this message if it continues.';
+          'Backup failed${stage == null ? '' : ' while ${stage.toLowerCase()}'} (${e.runtimeType}); your local documents are safe; retry one document at a time and report this message if it continues';
     }
     status = '';
   }

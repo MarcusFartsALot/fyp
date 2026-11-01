@@ -23,7 +23,7 @@ class NotebookBackground extends StatelessWidget {
       if (localPath == null) {
         return const ColoredBox(
           color: Colors.white,
-          child: Center(child: Text('PDF is not cached on this device yet.')),
+          child: Center(child: Text('PDF is not cached on this device yet')),
         );
       }
       return NotebookPdfBackground(
@@ -127,7 +127,7 @@ class _NotebookPdfBackgroundState extends State<NotebookPdfBackground> {
                             : TextButton.icon(
                               onPressed: () => setState(() => _key = null),
                               icon: const Icon(Icons.refresh),
-                              label: const Text('Could not load PDF. Retry'),
+                              label: const Text('Could not load PDF; Retry'),
                             ),
                   ),
         ),

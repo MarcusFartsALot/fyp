@@ -50,7 +50,7 @@ class LibraryBackupBuilder {
     void Function(String stage)? onStage,
   }) async {
     if (selection.isEmpty) {
-      throw const BackupException('Choose at least one folder or document.');
+      throw const BackupException('Choose at least one folder or document');
     }
     onStage?.call('Reading selected documents');
     final tables = selection.filter(await snapshot(userId), userId);
@@ -58,7 +58,7 @@ class LibraryBackupBuilder {
         tables['pages']!.isEmpty &&
         tables['folders']!.isEmpty) {
       throw const BackupException(
-        'The selected items are no longer in your library. Choose items again.',
+        'The selected items are no longer in your library; choose items again',
       );
     }
     final root = await documents();
@@ -74,7 +74,7 @@ class LibraryBackupBuilder {
           (tables['pages'] ?? []).map((row) => row['id'] as String).toSet();
       for (final id in ids) {
         if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) {
-          throw const BackupException('A document identifier is invalid.');
+          throw const BackupException('A document identifier is invalid');
         }
         for (final category in [
           'notebooks',
@@ -132,7 +132,7 @@ class LibraryBackupBuilder {
             if (!remote.startsWith('$userId/') ||
                 remote.split('/').contains('..')) {
               throw const BackupException(
-                'An attachment does not belong to this account.',
+                'An attachment does not belong to this account',
               );
             }
             if (local is String && assets.containsKey(localKey(local))) {
@@ -159,7 +159,7 @@ class LibraryBackupBuilder {
               !local.startsWith('http://') &&
               !assets.containsKey(localKey(local))) {
             throw const BackupException(
-              'An attachment is missing from this device. Open the document and retry.',
+              'An attachment is missing from this device; open the document and retry',
             );
           }
           if (local is String && assets.containsKey(localKey(local))) {
