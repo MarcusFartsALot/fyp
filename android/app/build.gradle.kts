@@ -35,7 +35,9 @@ android {
 
     defaultConfig {
         applicationId = "com.jm.notes"
-        minSdk = 26
+        manifestPlaceholders["appLabel"] = "fyp"
+        // Meta DAT requires Android 10, including its mock-device runtime.
+        minSdk = 29
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -43,6 +45,12 @@ android {
 
     buildTypes {
         getByName("debug") {
+            // Isolate the manual smoke check from the user's real notes.
+            if (providers.gradleProperty("GLASSESCAPTUREHARNESS").orNull == "true") {
+                // Keep the installed sample app's identifier stable across renames.
+                applicationIdSuffix = ".glassesdemo"
+                manifestPlaceholders["appLabel"] = "J&M Glasses Capture"
+            }
             signingConfig = signingConfigs.getByName("sharedDebug")
             isMinifyEnabled = false
             isShrinkResources = false
@@ -56,6 +64,9 @@ android {
 }
 
 dependencies {
+    debugImplementation("com.meta.wearable:mwdat-core:1.0.1")
+    debugImplementation("com.meta.wearable:mwdat-camera:1.0.1")
+    debugImplementation("com.meta.wearable:mwdat-mockdevice:1.0.1")
     // Bundled model: available offline immediately, including first use.
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("com.google.android.gms:play-services-auth:21.6.0")

@@ -13,12 +13,14 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var glassesCaptureBridge: GlassesCaptureBridge? = null
     private var pickerReply: MethodChannel.Result? = null
     private val pickerRequestCode = 4827
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         NotificationBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        glassesCaptureBridge = GlassesCaptureBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jm_notes/google_drive")
             .setMethodCallHandler { call, reply ->
                 when (call.method) {
@@ -115,6 +117,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        glassesCaptureBridge?.dispose()
         pickerReply?.error("cancelled", "Google Drive picker closed; please retry", null)
         pickerReply = null
         super.onDestroy()

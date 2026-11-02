@@ -97,6 +97,7 @@ flutter:
   assets:
     - assets/
     - assets/fonts/
+    - assets/samples/
   fonts:
     - family: NotebookModern
       fonts:

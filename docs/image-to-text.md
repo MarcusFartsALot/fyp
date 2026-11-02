@@ -1,13 +1,21 @@
 # Image to text
 
-All three editors use the same workflow: choose camera or gallery → adjust the
+All three editors use the same workflow: choose an image source → adjust the
 text region and language → recognize on the phone → review and correct → add.
+The shared chooser offers camera and gallery, plus **Glasses capture** in
+Android debug builds. Its **Capture sample** action uses Meta MockDeviceKit;
+physical glasses are not connected by this sample flow.
 
 - `lib/widgets/pages/image_to_text_flow.dart`: shared workflow, permissions,
   source selection, temporary-crop cleanup and review navigation. Its optional
   `imagePath` input also accepts an already rasterized image from a future PDF
   page importer. PDF page selection/rasterization is not added by this change.
 - `lib/providers/ocr_provider.dart`: injection point used by every editor.
+- `lib/services/glasses_capture_service.dart`: `GlassesCaptureSource` contract,
+  sample adapter and owned temporary capture. Inject a real hardware adapter
+  through `ImageToTextFlow(glasses: yourSource)` without changing the editors.
+- `lib/widgets/pages/glasses_capture_screen.dart`: shared sample preview and
+  capture feedback. See `docs/glasses-capture.md` for the native bridge and setup.
 - `lib/services/ocr_text_service.dart`: `JMOcrTextService` contract and current
   Google ML Kit implementation. Supply another implementation through
   `ImageToTextFlow(createService: (language) => YourOcrService(...))` in the
@@ -31,6 +39,11 @@ offers text correction and keeps paragraph breaks and numbered/bullet markers.
 TextDoc retains the rich-formatting review controls and appends the accepted
 result below existing content. No canvas schema or database migration is needed.
 
-Only the derived crop's owned temporary directory is removed. The original
-camera/gallery/imported image is never deleted by this workflow. Recognition
-errors and empty results leave the existing note untouched.
+Source availability is decided once in `ImageToTextFlow`, not by per-editor
+feature flags. `canvasText` selects the review/insertion format only. Quick Note
+delegates to `NotebooksEditorScreen`, so it needs no separate capture logic.
+
+The derived crop is removed after recognition. The glasses adapter's owned
+capture stays available for original-image review and is removed after review
+or cancellation. Camera/gallery/imported originals are never deleted by this
+workflow. Recognition errors and empty results leave the existing note untouched.

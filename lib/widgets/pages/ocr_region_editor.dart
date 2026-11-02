@@ -121,9 +121,16 @@ class OcrRegionEditor extends StatefulWidget {
 }
 
 class OcrRegionEditorState extends State<OcrRegionEditor> {
-  Rect region = const Rect.fromLTWH(0, 0, 1, 1);
+  final _region = ValueNotifier(const Rect.fromLTWH(0, 0, 1, 1));
+  Rect get region => _region.value;
   late OcrLanguage language = widget.language;
   bool choosingLanguage = false;
+
+  @override
+  void dispose() {
+    _region.dispose();
+    super.dispose();
+  }
 
   Future<void> chooseLanguage() async {
     if (choosingLanguage) return;
@@ -151,8 +158,7 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
           IconButton(
             tooltip: 'Use full image',
             icon: const Icon(Icons.restart_alt_rounded),
-            onPressed:
-                () => setState(() => region = const Rect.fromLTWH(0, 0, 1, 1)),
+            onPressed: () => _region.value = const Rect.fromLTWH(0, 0, 1, 1),
           ),
         ],
       ),
@@ -165,7 +171,7 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Drag corners to resize; Drag inside to move',
+                    'Drag corners to resize · Drag inside to move',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -247,10 +253,16 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
                 child: Center(
                   child: AspectRatio(
                     aspectRatio: widget.image.width / widget.image.height,
-                    child: OcrCropFrame(
-                      image: widget.image,
-                      region: region,
-                      onChanged: (value) => setState(() => region = value),
+                    child: RepaintBoundary(
+                      child: ValueListenableBuilder<Rect>(
+                        valueListenable: _region,
+                        builder:
+                            (context, region, _) => OcrCropFrame(
+                              image: widget.image,
+                              region: region,
+                              onChanged: (value) => _region.value = value,
+                            ),
+                      ),
                     ),
                   ),
                 ),
@@ -279,10 +291,8 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
                         borderRadius: BorderRadius.circular(16),
                       ),
                     ),
-                    onPressed:
-                        region.width >= .01 && region.height >= .01
-                            ? () => Navigator.pop(context, region)
-                            : null,
+                    // The frame enforces a minimum crop size during gestures.
+                    onPressed: () => Navigator.pop(context, region),
                     icon: const Icon(Icons.arrow_forward_rounded, size: 20),
                     label: const Text('Extract text'),
                   ),
