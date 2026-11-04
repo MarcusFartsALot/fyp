@@ -34,6 +34,12 @@ class HomeScreen extends ConsumerWidget {
 
   static const List<CreateOption> _createOptions = [
     CreateOption(
+      value: 'live_transcription',
+      icon: Icons.mic_outlined,
+      label: 'Live Transcription',
+      description: 'Transcribe speech with your local computer',
+    ),
+    CreateOption(
       value: 'folder',
       icon: Icons.folder_outlined,
       label: 'Folder',
@@ -75,6 +81,10 @@ class HomeScreen extends ConsumerWidget {
           ),
     );
     if (selected == null || !context.mounted) return;
+    if (selected == 'live_transcription') {
+      context.push('/transcription');
+      return;
+    }
 
     if (selected == 'folder') {
       await _createFolder(context, ref);

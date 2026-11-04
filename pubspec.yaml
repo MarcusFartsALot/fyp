@@ -30,6 +30,7 @@ dependencies:
   # Audio Recording
   # record 6.2.1 ships record_web ^1.3.0 (web ^1.0.0) — compatible with share_plus 10+
   record: ^6.2.1
+  web_socket_channel: ^3.0.3
   # Device-local, in-app playback for Notebook recordings.
   just_audio: ^0.10.6
 

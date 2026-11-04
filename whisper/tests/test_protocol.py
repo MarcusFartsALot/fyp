@@ -1,0 +1,166 @@
+import threading
+import time
+import pytest
+from fastapi.testclient import TestClient
+from server.app import create_app
+from server.config import Settings
+from server.engine import Prediction, Word
+
+START = dict(type='start', sample_rate=16000, channels=1, format='pcm_s16le', language='en')
+
+
+class FakeEngine:
+    def __init__(self, fail=False):
+        self.model = object()
+        self.error = None
+        self.fail = fail
+        self.calls = []
+    def load(self):
+        pass
+    def transcribe(self, audio, language):
+        self.calls.append((len(audio), language))
+        if self.fail:
+            raise RuntimeError('Simulated GPU out of memory')
+        return Prediction([Word(' Hello.', 0, min(.4, len(audio) / 16000))], 'en', 12)
+
+
+def finish(ws):
+    events = []
+    while True:
+        item = ws.receive_json()
+        events.append(item)
+        if item['type'] in ('completed', 'error'):
+            return events
+
+
+def test_health_and_short_stop():
+    engine = FakeEngine()
+    with TestClient(create_app(Settings(), engine)) as client:
+        assert client.get('/health').json()['model_available']
+        with client.websocket_connect('/ws/transcribe') as ws:
+            ws.send_json(START)
+            assert ws.receive_json()['type'] == 'ready'
+            ws.send_bytes(b'\0\0' * 8000)
+            ws.send_json({'type': 'stop'})
+            events = finish(ws)
+            assert events[-1]['transcript'] == 'Hello.'
+            assert events[-1]['duration'] == .5
+            assert engine.calls == [(8000, 'en')]
+
+
+@pytest.mark.parametrize('start', [{}, {**START, 'sample_rate': 48000}, {**START, 'channels': 2},
+                                  {**START, 'language': 'invented'}, []])
+def test_invalid_start_is_rejected(start):
+    with TestClient(create_app(Settings(), FakeEngine())) as client:
+        with client.websocket_connect('/ws/transcribe') as ws:
+            ws.send_json(start)
+            assert ws.receive_json()['type'] == 'error'
+
+
+def test_empty_recording_and_retry_after_disconnect():
+    with TestClient(create_app(Settings(), FakeEngine())) as client:
+        with client.websocket_connect('/ws/transcribe') as ws:
+            ws.send_json(START)
+            assert ws.receive_json()['type'] == 'ready'
+        for _ in range(100):
+            if not client.get('/health').json()['busy']:
+                break
+            time.sleep(.01)
+        with client.websocket_connect('/ws/transcribe') as ws:
+            ws.send_json(START)
+            assert ws.receive_json()['type'] == 'ready'
+            ws.send_json({'type': 'stop'})
+            assert finish(ws)[-1]['transcript'] == ''
+
+
+def test_token_busy_and_unconfigured_summary():
+    with TestClient(create_app(Settings(token='test'), FakeEngine())) as client:
+        with client.websocket_connect('/ws/transcribe') as ws:
+            assert ws.receive_json()['code'] == 'unauthorized'
+        with client.websocket_connect('/ws/transcribe', headers={'Authorization': 'Bearer test'}) as first:
+            first.send_json(START)
+            assert first.receive_json()['type'] == 'ready'
+            with client.websocket_connect('/ws/transcribe', headers={'Authorization': 'Bearer test'}) as second:
+                assert second.receive_json()['code'] == 'busy'
+            first.send_json({'type': 'stop'})
+            finish(first)
+        assert client.post('/summarize', json={'text': 'private'}).status_code == 401
+        assert client.post('/summarize', json={'text': 'private'}, headers={'Authorization': 'Bearer test'}).status_code == 503
+
+
+def test_inference_failure_is_explicit():
+    with TestClient(create_app(Settings(), FakeEngine(fail=True))) as client:
+        with client.websocket_connect('/ws/transcribe') as ws:
+            ws.send_json(START)
+            ws.receive_json()
+            ws.send_bytes(b'\0\0' * 8000)
+            ws.send_json({'type': 'stop'})
+            assert finish(ws)[-1]['code'] == 'inference'
+
+
+@pytest.mark.parametrize('data', [b'\0', b'\0' * 32002, b''])
+def test_invalid_audio_frames(data):
+    with TestClient(create_app(Settings(), FakeEngine())) as client:
+        with client.websocket_connect('/ws/transcribe') as ws:
+            ws.send_json(START)
+            ws.receive_json()
+            ws.send_bytes(data)
+            assert finish(ws)[-1]['type'] == 'error'
+
+
+def test_health_remains_responsive_during_inference_and_slot_is_held():
+    entered, release = threading.Event(), threading.Event()
+    class SlowEngine(FakeEngine):
+        def transcribe(self, audio, language):
+            entered.set()
+            assert release.wait(5)
+            return super().transcribe(audio, language)
+    with TestClient(create_app(Settings(), SlowEngine())) as client:
+        try:
+            with client.websocket_connect('/ws/transcribe') as ws:
+                ws.send_json(START)
+                ws.receive_json()
+                for _ in range(4):
+                    ws.send_bytes(b'\0\0' * 16000)
+                assert entered.wait(3)
+                assert client.get('/health').json()['busy']
+                release.set()
+                ws.send_json({'type': 'stop'})
+                assert finish(ws)[-1]['type'] == 'completed'
+        finally:
+            release.set()
+
+
+def test_model_failure_health_remains_available():
+    engine = FakeEngine()
+    engine.model = None
+    engine.error = 'Model not installed'
+    with TestClient(create_app(Settings(), engine)) as client:
+        assert not client.get('/health').json()['model_available']
+        with client.websocket_connect('/ws/transcribe') as ws:
+            assert ws.receive_json()['code'] == 'model_unavailable'
+
+
+def test_slow_inference_rejects_excess_audio_instead_of_growing_ram():
+    entered, release = threading.Event(), threading.Event()
+    class SlowEngine(FakeEngine):
+        def transcribe(self, audio, language):
+            entered.set()
+            assert release.wait(5)
+            return super().transcribe(audio, language)
+    with TestClient(create_app(Settings(max_queued_seconds=4), SlowEngine())) as client:
+        try:
+            with client.websocket_connect('/ws/transcribe') as ws:
+                ws.send_json(START)
+                ws.receive_json()
+                for _ in range(4):
+                    ws.send_bytes(b'\0\0' * 16000)
+                assert entered.wait(3)
+                for _ in range(5):
+                    ws.send_bytes(b'\0\0' * 16000)
+                event = finish(ws)[-1]
+                assert event['type'] == 'error'
+                assert 'keep up' in event['message']
+                release.set()
+        finally:
+            release.set()

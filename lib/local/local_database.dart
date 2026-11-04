@@ -23,6 +23,7 @@ import '../data/quicknote_model.dart';
 import '../data/text_document_model.dart';
 import '../data/annotation_model.dart';
 import '../data/sync_status.dart';
+import '../data/live_transcript.dart';
 
 class LocalDatabase {
   LocalDatabase._();
@@ -36,7 +37,8 @@ class LocalDatabase {
   // v6: folder favourites, matching the existing page bookmark flag.
   // v7: account-scoped, rebuildable search text and thumbnail cache.
   // v8: repair missing favourite columns in databases already marked v7.
-  static const _dbVersion = 8;
+  // v9: explicitly saved, account-scoped local live transcripts (not synced).
+  static const _dbVersion = 9;
 
   Database? _db;
 
@@ -89,6 +91,7 @@ class LocalDatabase {
         await _createPagesTables(db);
         await _createNotebookTables(db);
         await _createSearchCache(db);
+        await _createLiveTranscripts(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -106,7 +109,47 @@ class LocalDatabase {
           await _migrateFavourites(db);
           await _createSearchCache(db);
         }
+        if (oldVersion < 9) await _createLiveTranscripts(db);
       },
+    );
+  }
+
+  Future<void> _createLiveTranscripts(Database db) => db.execute('''
+    CREATE TABLE IF NOT EXISTS live_transcripts (
+      id TEXT NOT NULL, user_id TEXT NOT NULL, title TEXT NOT NULL,
+      source TEXT NOT NULL, created_at TEXT NOT NULL,
+      duration_seconds REAL NOT NULL, language TEXT NOT NULL,
+      transcript TEXT NOT NULL, summary TEXT, note_id TEXT,
+      PRIMARY KEY (user_id, id)
+    )
+  ''');
+
+  Future<void> saveLiveTranscript(LiveTranscript transcript) async {
+    final db = await _database;
+    await db.insert(
+      'live_transcripts',
+      transcript.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<LiveTranscript>> getLiveTranscripts(String userId) async {
+    final db = await _database;
+    final rows = await db.query(
+      'live_transcripts',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      orderBy: 'created_at DESC',
+    );
+    return rows.map(LiveTranscript.fromMap).toList();
+  }
+
+  Future<void> deleteLiveTranscript(String userId, String id) async {
+    final db = await _database;
+    await db.delete(
+      'live_transcripts',
+      where: 'user_id = ? AND id = ?',
+      whereArgs: [userId, id],
     );
   }
 

@@ -1,0 +1,3 @@
+# Optional NVIDIA runtime DLLs installed only inside this Python environment.
+nvidia-cublas-cu12==12.6.4.1
+nvidia-cudnn-cu12==9.5.1.17

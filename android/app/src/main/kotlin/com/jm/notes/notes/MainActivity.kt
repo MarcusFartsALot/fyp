@@ -14,6 +14,8 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var glassesCaptureBridge: GlassesCaptureBridge? = null
+    private var glassesAudioBridge: GlassesAudioBridge? = null
+    private var audioRouteBridge: AudioRouteBridge? = null
     private var pickerReply: MethodChannel.Result? = null
     private val pickerRequestCode = 4827
 
@@ -21,6 +23,9 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         NotificationBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         glassesCaptureBridge = GlassesCaptureBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        glassesAudioBridge = GlassesAudioBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        glassesAudioBridge?.handleIntent(intent)
+        audioRouteBridge = AudioRouteBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jm_notes/google_drive")
             .setMethodCallHandler { call, reply ->
                 when (call.method) {
@@ -103,6 +108,7 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Used for Google authorization resolution")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (glassesAudioBridge?.onActivityResult(requestCode, resultCode, data) == true) return
         if (requestCode != pickerRequestCode) return
         if (resultCode != Activity.RESULT_OK) {
             pickerReply?.success(null)
@@ -117,9 +123,21 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        glassesAudioBridge?.dispose()
+        audioRouteBridge?.dispose()
         glassesCaptureBridge?.dispose()
         pickerReply?.error("cancelled", "Google Drive picker closed; please retry", null)
         pickerReply = null
         super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        glassesAudioBridge?.onRequestPermissionsResult(requestCode, grantResults)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        glassesAudioBridge?.handleIntent(intent)
     }
 }
