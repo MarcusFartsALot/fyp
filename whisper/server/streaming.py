@@ -65,6 +65,15 @@ class RollingTranscript:
         # Match an already committed suffix only within its timestamp region.
         # Never globally deduplicate words: "very very" is legitimate speech.
         words = [w for w in words if w.end > self.watermark + 0.03]
+        # A shifted window can retokenize a committed compound: "datasets"
+        # becomes "data sets". The first fragment falls behind the watermark,
+        # but its suffix may extend slightly past it. Suppress that overlapping
+        # suffix only; a genuinely subsequent "sets" must remain.
+        if self.recent and words:
+            previous, suffix = token(self.recent[-1].text), token(words[0].text)
+            if (words[0].start < self.watermark - 0.03 and
+                    3 <= len(suffix) < len(previous) and previous.endswith(suffix)):
+                words = words[1:]
         for count in range(min(len(self.recent), len(words), 12), 0, -1):
             if ([token(w.text) for w in self.recent[-count:]] ==
                     [token(w.text) for w in words[:count]] and

@@ -6,7 +6,11 @@ import 'package:intl/intl.dart';
 
 import '../../data/notebook_audio_recording.dart';
 import '../../services/audio_transcription_service.dart';
-import '../../services/local_whisper_service.dart';
+import '../../services/audio_input_service.dart';
+import '../../data/audio_source.dart';
+import '../../services/transcription_session_service.dart';
+import '../../services/remote_whisper_service.dart';
+import '../../services/source_notebook_audio_recorder.dart';
 import '../../services/notebook_audio_player.dart';
 import '../../services/notebook_audio_service.dart';
 import '../../services/notebook_audio_storage.dart';
@@ -70,7 +74,10 @@ class NotebookAudioSheet extends StatefulWidget {
   State<NotebookAudioSheet> createState() => _NotebookAudioSheetState();
 }
 
-class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
+class _NotebookAudioSheetState extends State<NotebookAudioSheet>
+    with WidgetsBindingObserver {
+  final _sourceRecorder = SourceNotebookAudioRecorder();
+  final _transcriptScroll = ScrollController();
   late final NotebookAudioStore _store;
   late final JMAudioTranscriptionService _transcriptionService;
   late final NotebookAudioRepository _repository;
@@ -83,7 +90,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
   NotebookAudioRecording? _selectedRecording;
   _AudioDetailTab _detailTab = _AudioDetailTab.summary;
   Timer? _recordingTicker;
-  DateTime? _recordingStartedAt;
   JMLiveAudioTranscriptionSession? _liveTranscriptionSession;
   StreamSubscription<Uint8List>? _liveAudioSubscription;
   StreamSubscription<String>? _livePartialSubscription;
@@ -103,29 +109,30 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
   bool get _isRecording => _captureService.isRecording;
 
   Duration get _recordingElapsed {
-    final startedAt = _recordingStartedAt;
-    return startedAt == null
-        ? Duration.zero
-        : DateTime.now().difference(startedAt);
+    return _captureService.elapsed;
   }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _transcriptionLanguage = _TranscriptionLanguage.fromCode(
       widget.initialTranscriptionLanguage,
     );
     _store = widget.store ?? LocalNotebookAudioStore();
     _ownsTranscriptionService = widget.transcriptionService == null;
     _transcriptionService =
-        widget.transcriptionService ?? LocalWhisperTranscriptionService();
+        widget.transcriptionService ??
+        RemoteWhisperTranscriptionService(
+          configuration: TranscriptionSessionService().create,
+        );
     _repository = NotebookAudioRepository(
       store: _store,
       transcriptionService: _transcriptionService,
     );
     _captureService = NotebookAudioCaptureService(
       store: _store,
-      recorder: widget.recorder ?? RecordNotebookAudioRecorder(),
+      recorder: widget.recorder ?? _sourceRecorder,
     );
     _ownsPlayer = widget.player == null;
     _player = widget.player ?? JustAudioNotebookAudioPlayerController();
@@ -139,6 +146,8 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
   @override
   void dispose() {
     _isDisposing = true;
+    WidgetsBinding.instance.removeObserver(this);
+    _transcriptScroll.dispose();
     _recordingTicker?.cancel();
     unawaited(_disposeCaptureAndTranscription());
     if (_ownsPlayer) {
@@ -229,7 +238,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
         _recordingTicker?.cancel();
         if (!mounted) return;
         setState(() {
-          _recordingStartedAt = null;
           _recordings = <NotebookAudioRecording>[
             recording,
             ..._recordings.where((item) => item.id != recording.id),
@@ -239,7 +247,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
       } else {
         await _startRecording();
         if (!mounted) return;
-        setState(() => _recordingStartedAt = DateTime.now());
+        setState(() {});
         _recordingTicker?.cancel();
         _recordingTicker = Timer.periodic(const Duration(seconds: 1), (_) {
           if (mounted) setState(() {});
@@ -247,6 +255,10 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
       }
     } on NotebookAudioPermissionException catch (error) {
       _showMessage(error.toString());
+    } on AudioTranscriptionException catch (error) {
+      _showMessage(error.message);
+    } on FormatException catch (error) {
+      _showMessage(error.message);
     } catch (_) {
       _showMessage(
         wasRecording
@@ -256,7 +268,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
     } finally {
       if (wasRecording && !_isRecording) {
         _recordingTicker?.cancel();
-        _recordingStartedAt = null;
       }
       if (mounted) setState(() => _isRecordBusy = false);
     }
@@ -264,6 +275,65 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
 
   void _beginRecordingToggle() {
     final operation = _toggleRecording();
+    _recordingOperation = operation;
+    unawaited(operation);
+  }
+
+  Future<void> _togglePause() async {
+    if (_isRecordBusy || !_isRecording) return;
+    setState(() => _isRecordBusy = true);
+    try {
+      if (_captureService.isPaused) {
+        await _captureService.resume();
+      } else {
+        await _captureService.pause();
+      }
+    } catch (_) {
+      _showMessage(
+        'Could not change recording state. Stop and save this clip before retrying.',
+      );
+    } finally {
+      if (mounted) setState(() => _isRecordBusy = false);
+    }
+  }
+
+  Future<void> _registerGlasses() async {
+    try {
+      await GlassesAudioService.register();
+      _showMessage(await GlassesAudioService.status());
+    } catch (_) {
+      _showMessage(
+        'Glasses setup is unavailable. Use a DAT-enabled debug build and enable developer mode in the Meta app.',
+      );
+    }
+  }
+
+  void _beginPause() {
+    final operation = _togglePause();
+    _recordingOperation = operation;
+    unawaited(operation);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused &&
+        _isRecording &&
+        !_captureService.isPaused &&
+        _captureService.supportsPause) {
+      _beginPause();
+    }
+  }
+
+  void _saveAndView() {
+    final operation = () async {
+      await _toggleRecording();
+      if (mounted && !_isRecording && _recordings.isNotEmpty) {
+        setState(() {
+          _selectedRecording = _recordings.first;
+          _detailTab = _AudioDetailTab.transcript;
+        });
+      }
+    }();
     _recordingOperation = operation;
     unawaited(operation);
   }
@@ -288,8 +358,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
 
     JMLiveAudioTranscriptionSession? session;
     try {
-      // Model preparation happens before opening the microphone so no speech
-      // is lost while Tiny is loaded (or downloaded on first use).
+      // Establish the computer connection before opening the microphone.
       await liveTranscriptionService.prepareLiveTranscription();
       if (_isDisposing) return;
       final startedSession = await liveTranscriptionService
@@ -303,9 +372,21 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
       _livePartialSubscription = startedSession.partials.listen(
         (text) {
           final normalized = text.trim();
-          if (normalized.isEmpty || normalized == _liveTranscript) return;
+          if (normalized.isEmpty) return;
           _liveTranscript = normalized;
           if (mounted) setState(() {});
+          if (_transcriptScroll.hasClients &&
+              _transcriptScroll.position.extentAfter < 100) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _transcriptScroll.hasClients) {
+                _transcriptScroll.animateTo(
+                  _transcriptScroll.position.maxScrollExtent,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                );
+              }
+            });
+          }
         },
         onError: (Object error, StackTrace stackTrace) {
           _handleLiveTranscriptionError();
@@ -337,6 +418,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
       if (_captureService.isRecording) await _captureService.cancel();
       await _discardLiveSession(session);
       if (_isDisposing) return;
+      if (_transcriptionService is RemoteWhisperTranscriptionService) rethrow;
       _recordingWithoutLiveTranscript = true;
       _liveTranscriptionWarning =
           'Live transcription is unavailable for this recording';
@@ -391,7 +473,9 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
 
     final message =
         savedRecording.hasTranscript
-            ? 'Audio and live transcript saved'
+            ? _liveTranscriptionWarning != null
+                ? 'Audio saved with the received transcript; transcription was interrupted'
+                : 'Audio and live transcript saved'
             : _recordingWithoutLiveTranscript ||
                 _liveTranscriptionWarning != null
             ? 'Audio saved; you can transcribe it from the Transcript tab'
@@ -409,7 +493,11 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
     await _livePartialSubscription?.cancel();
     if (session != null) {
       try {
-        await session.stop();
+        if (session is RemoteWhisperSession) {
+          await session.abort();
+        } else {
+          await session.stop();
+        }
       } on Object {
         // The caller is already falling back to ordinary WAV recording.
       }
@@ -607,8 +695,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
   Widget build(BuildContext context) => SafeArea(
     top: false,
     child: FractionallySizedBox(
-      heightFactor:
-          widget.isTextDocument && _selectedRecording == null ? .60 : .82,
+      heightFactor: _isRecording ? .92 : .82,
       alignment: Alignment.bottomCenter,
       child: JMSurfaceCard(
         key: const ValueKey('notebook_audio_sheet'),
@@ -723,6 +810,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
   );
 
   Widget _buildRecordingList() {
+    if (_isRecording) return _buildLiveRecordingCard();
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -840,7 +928,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
   Widget _buildRecordBar() => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      if (_isRecording) _buildLiveTranscriptPreview(),
       Container(
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
@@ -852,6 +939,41 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (!_isRecording) ...[
+              if (widget.recorder == null) ...[
+                DropdownButtonFormField<AudioSourceType>(
+                  isExpanded: true,
+                  initialValue: _sourceRecorder.source,
+                  decoration: const InputDecoration(labelText: 'Audio source'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: AudioSourceType.phone,
+                      child: Text('Phone microphone'),
+                    ),
+                    DropdownMenuItem(
+                      value: AudioSourceType.glasses,
+                      child: Text(
+                        'Ray-Ban Meta (experimental)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  onChanged:
+                      _isRecordBusy
+                          ? null
+                          : (source) {
+                            if (source != null) {
+                              setState(() => _sourceRecorder.source = source);
+                            }
+                          },
+                ),
+                if (_sourceRecorder.source == AudioSourceType.glasses)
+                  TextButton.icon(
+                    onPressed: _isRecordBusy ? null : _registerGlasses,
+                    icon: const Icon(Icons.link),
+                    label: const Text('Register glasses'),
+                  ),
+                const SizedBox(height: 12),
+              ],
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
@@ -903,61 +1025,216 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet> {
     ],
   );
 
-  Widget _buildLiveTranscriptPreview() {
+  Widget _buildLiveRecordingCard() {
     final warning = _liveTranscriptionWarning;
     final hasLiveSession = _liveTranscriptionSession != null;
-    final previewText =
-        warning ??
-        (_liveTranscript.isNotEmpty
-            ? _liveTranscript
-            : hasLiveSession
-            ? 'Listening… Start speaking to see text here'
-            : 'Recording audio; A transcript can be created after saving');
+    final remote = _liveTranscriptionSession;
+    final paused = _captureService.isPaused;
+    final green =
+        Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF50D890)
+            : const Color(0xFF16834A);
+    final stable =
+        remote is RemoteWhisperSession ? remote.stableText : _liveTranscript;
+    final provisional =
+        remote is RemoteWhisperSession ? remote.provisional : '';
+    final controlStyle = ButtonStyle(
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+      ),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      textStyle: const WidgetStatePropertyAll(
+        TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+    );
+    Widget badge(String label, Color color) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontWeight: FontWeight.w600,
+          fontSize: 12,
+        ),
+      ),
+    );
     return Container(
       key: const ValueKey('notebook_live_transcript_preview'),
-      width: double.infinity,
-      constraints: const BoxConstraints(maxHeight: 132),
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.subtleSurfaceOf(context),
-        border: Border(top: BorderSide(color: AppColors.borderOf(context))),
+        color: AppColors.surfaceOf(context),
+        border: Border.all(color: AppColors.borderOf(context)),
+        borderRadius: BorderRadius.circular(22),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(
-            warning == null
-                ? Icons.graphic_eq_rounded
-                : Icons.info_outline_rounded,
-            color:
-                warning == null
-                    ? Theme.of(context).colorScheme.primary
-                    : Theme.of(context).colorScheme.error,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  hasLiveSession
-                      ? 'Live transcript · ${_transcriptionLanguage.label}'
-                      : 'Recording',
-                  style: Theme.of(context).textTheme.labelLarge,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Live Recording',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  previewText,
-                  key: const ValueKey('notebook_live_transcript_text'),
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.secondaryTextOf(context),
+              ),
+              badge(
+                paused ? 'PAUSED' : '● REC',
+                paused ? AppColors.secondaryTextOf(context) : AppColors.error,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _sourceRecorder.source == AudioSourceType.glasses
+                ? 'Ray-Ban Meta microphone'
+                : 'Phone microphone',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const Divider(height: 28),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _transcriptScroll,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Live transcript · ${_transcriptionLanguage.label}',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 16),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: stable),
+                        TextSpan(
+                          text: provisional,
+                          style: TextStyle(color: green),
+                        ),
+                        if (stable.isEmpty && provisional.isEmpty)
+                          TextSpan(
+                            text:
+                                hasLiveSession
+                                    ? 'Listening… Start speaking to see text here'
+                                    : 'Recording audio; A transcript can be created after saving',
+                          ),
+                      ],
+                    ),
+                    key: const ValueKey('notebook_live_transcript_text'),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodyLarge?.copyWith(fontSize: 19, height: 1.55),
+                  ),
+                  if (warning != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        warning,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  hasLiveSession ? 'Computer Whisper' : 'Audio capture',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              badge(
+                warning != null
+                    ? 'Interrupted'
+                    : paused
+                    ? 'Paused'
+                    : hasLiveSession
+                    ? 'Streaming'
+                    : 'Recording',
+                warning != null ? AppColors.error : green,
+              ),
+            ],
+          ),
+          const Divider(height: 24),
+          Row(
+            children: [
+              const Expanded(child: Text('Recording duration')),
+              Text(
+                _formatDuration(_recordingElapsed),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: controlStyle,
+                  onPressed:
+                      _isRecordBusy || !_captureService.supportsPause
+                          ? null
+                          : _beginPause,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        paused
+                            ? Icons.play_arrow_rounded
+                            : Icons.pause_circle_outline,
+                      ),
+                      Text(paused ? 'Resume' : 'Pause'),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  key: const ValueKey('notebook_record_button'),
+                  style: controlStyle,
+                  onPressed: _isRecordBusy ? null : _beginRecordingToggle,
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [Icon(Icons.stop_rounded), Text('Stop')],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _isRecordBusy ? null : _saveAndView,
+                  style: controlStyle,
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [Icon(Icons.save_outlined), Text('Save')],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _isRecordBusy
+                ? 'Please wait…'
+                : 'Stop saves your clip. Save also opens its transcript.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
       ),

@@ -3,3 +3,8 @@
 # before login. This gateway check is not user authentication: the handler must
 # also verify Google's signed ID token before reading account membership.
 verify_jwt = true
+
+[functions.transcription-session]
+# The handler verifies the caller against Supabase Auth. This supports both
+# legacy and asymmetric Supabase session JWTs without trusting an anon API key.
+verify_jwt = false

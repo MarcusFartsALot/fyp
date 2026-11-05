@@ -1,149 +1,74 @@
-# Live transcription implementation
+# Document audio transcription
 
-The pre-existing Notebook recorder uses on-device `whisper_ggml`. That flow is
-preserved. The new standalone Live Transcription page uses a computer server and
-can be opened from **Documents → Create New → Live Transcription**. Saved
-transcripts are available from its history button. Setup is in
-[whisper/README.md](../whisper/README.md).
+**Audio → Record** captures 16 kHz mono PCM16, saves a local WAV, and streams it
+to computer-hosted faster-whisper. The default is multilingual **large-v3-turbo / CUDA /
+int8_float16**. Inference runs on the PC, not the phone or Supabase.
 
-## Integration and storage
+## Connection and security
 
-The project uses Riverpod, GoRouter, account-aware repositories and local SQLite.
-The new feature follows those boundaries: interchangeable audio sources feed one
-WebSocket service and controller; both share the page and transcript repository.
-The existing `AudioTranscriptionException` is reused for user-facing failures.
-The Notebook on-device engine and photo/OCR mock integration remain independent.
+The signed-in app calls the Supabase `transcription-session` Edge Function. It
+verifies the caller with Supabase Auth and returns the configured WSS address and
+a signed, 60-second admission ticket. The PC checks HS256 signature, issuer,
+audience, expiry, subject, scope and ticket ID. Each ticket is admitted once per
+running server process. A recording already admitted can continue past expiry;
+every new recording/retry obtains a fresh ticket. The app opens the microphone
+only after the server sends `ready`.
 
-SQLite version 9 adds `live_transcripts` to the existing database. Its composite
-primary key is `(user_id, id)`; all reads/deletes are owner scoped. Records include
-title, source, UTC creation time, duration, language, transcript, optional summary
-and optional note ID. A repository checks the active account before access and
-after asynchronous reads/writes. Account changes invalidate the live session and
-hide its text. No existing tables or authentication behavior are changed.
+`WHISPER_WS_URL` is configured in Supabase secrets. `WHISPER_TICKET_SECRET` exists
+only in Supabase secrets and the ignored PC `whisper/.env`. No shared secret is
+embedded in Flutter, stored in preferences or passed in query strings. The Audio
+panel no longer has address/token fields. Authorized clients necessarily receive
+the address; TLS and ticket verification provide security, not hiding the URL.
 
-This table intentionally has no sync queue and is not included in backupSnapshot.
-Saving a transcript does not create a remotely synchronized note or enable cloud
-sync. Existing synchronization preferences and existing Notebook recordings are
-untouched. Associating transcripts with regular library documents or opting them
-into cloud backup is a future explicit integration.
+The selected Tailscale Serve hostname avoids router DHCP changes. The launcher
+binds to loopback by default. Both devices must join the private Tailscale network. Radmin has no Android client.
+See [setup instructions](../whisper/README.md). The live deployment requires a
+real WSS hostname and Supabase access; source changes alone do not deploy it.
 
-## Phone and glasses
+## Recording and storage
 
-Phone capture uses installed `record 6.2.1` / `record_android 1.5.2`, PCM16 mono at
-16 kHz. The native bridge selects `TYPE_BUILTIN_MIC`. Bluetooth management is
-disabled for this flow. Because record only warns when `setPreferredDevice`
-fails, each chunk's actual recording configuration is checked before forwarding.
-Silenced/unavailable/ambiguous/external routes fail with an actionable message.
-The strict route checks still require validation on the actual target phones.
+The card shows finalized text, a green provisional tail, streaming state, timer,
+Pause/Resume, Stop and Save. Stop saves to the document; Save also opens its
+Transcript tab. Pause excludes idle time from duration. Backgrounding pauses
+capture. Server failure preserves local audio and received text; saved PCM WAV
+clips can be retranscribed through the PC.
 
-`meta_wearables_dat_flutter` was investigated but is not installed. Its documented
-1.0.0 release is unofficial, pins DAT 1.0.0 and asks for Android API 31. This project
-already uses the official native DAT 1.0.1 with API 29, so the implementation
-extends the native platform-channel approach without adding a competing bridge.
+`SourceNotebookAudioRecorder` tees microphone audio into WAV storage and the
+transport. `RemoteWhisperTranscriptionService` adapts WebSocket events to the
+document repository. Phone capture verifies built-in microphone routing. The
+experimental Ray-Ban Meta DAT source remains debug-only, requires registration
+and developer mode, and runs a camera/audio session. Physical hardware and
+recognition accuracy need separate evaluation.
 
-The cached DAT 1.0.1 AAR signatures were inspected with javap. They expose
-`Permission.MICROPHONE`, `AudioCodec.PCM`, `AudioSampleRate.RATE_16000`,
-`camera.stream.audioStream`, registration and camera sessions. The debug-only
-adapter uses those APIs, checks registration/compatibility/connection, requests
-Android and DAT permissions, selects a specific connected device, configures
-16 kHz mono, and tears down collectors/camera/session on stop/error. Pause releases
-the DAT session; resume creates a fresh one while keeping the backend connection.
-The `jmnotesdat` callback scheme is separate from the app's authentication scheme.
+## Removed duplicates
 
-DAT audio requires a camera stream and is experimental. This debug build uses
-developer-mode application/client IDs of zero; enable Developer Mode in Meta AI,
-register the app, and obtain Camera and Audio Streaming access as required by
-Wearables Developer Center. Video is not displayed, transmitted to Whisper or
-saved, but the glasses camera session is active. Tell participants when recording.
-Release/profile adapters report unavailable; they do not attempt Bluetooth audio
-as a substitute. There is no claim of physical Ray-Ban microphone validation.
-MockDeviceKit photo success does not validate microphone frames.
+Removed the unreachable standalone transcription/history screens, their
+controller/provider/repository, the unused on-device Whisper engine and tests,
+`whisper_ggml` and its Gradle workaround/transitive dependencies, the duplicate
+recorder, manual address/token settings and unused summary API/endpoint.
 
-Official references:
-[DAT audio streaming](https://github.com/facebook/meta-wearables-dat-android/blob/main/plugins/mwdat-android/skills/audio-streaming/SKILL.md),
-[DAT registration and permissions](https://github.com/facebook/meta-wearables-dat-android/blob/main/plugins/mwdat-android/skills/permissions-registration/SKILL.md),
-[Flutter bridge package](https://pub.dev/packages/meta_wearables_dat_flutter).
+Document clips/playback/transcripts and unrelated features remain. The v9 SQLite
+table-creation migration is retained for upgrade compatibility without deleting
+existing rows; its unused runtime CRUD/model code is gone. Model caches and the
+virtual environment are ignored local assets. The unused Small cache was removed
+after Medium downloaded and passed local GPU inference validation.
 
-## UI and lifecycle
+## Verification
 
-The page offers phone/glasses selection, connection checks, language selection,
-start/pause/resume/stop, captured-audio duration, finalized and provisional text,
-editing, local save, discard and explicit summary generation. Auto-scroll follows
-only when already near the latest content. Backgrounding pauses capture; the user
-resumes manually. Unexpected loss of frames or transport stops capture and keeps
-visible text marked as interrupted. Retrying creates a fresh session, avoiding
-duplicated automatic replay. Navigation asks before discarding unsaved work.
+Backend tests cover bounded streaming, failures, scoring and signed tickets.
+Edge Function tests cover verified identity, secure configuration, denied users
+and authentication outages. Flutter tests cover document recording, playback,
+pause/resume/save, narrow layouts and backend-session validation. GPU timing and
+recognition accuracy must be measured separately: larger weights do not guarantee
+real-time speed or improved word error rate for a particular speaker.
 
-The custom summarisation model was absent from the existing app (Notebook had a
-placeholder). A separate configurable `SUMMARY_URL` adapter is implemented; no
-model is fabricated or automatically called during recording. Configure and test
-that endpoint to enable actual summaries.
+Historical Medium benchmark: on this PC, the generated 11.25-second English sample processed in 3.56 seconds,
+with median window inference around 0.55 seconds (Medium, CUDA int8_float16).
+An overlapping compound-word suffix bug found during that check was fixed and
+regression-tested. The resulting generated sample matched its reference; this
+does not measure real microphone accuracy or a representative word error rate.
 
-## Verification on the development computer
-
-- Backend: 27 automated tests pass, including a simulated hour of bounded audio,
-  short-window flushing, overload, error handling and WER/CER calculations.
-- Flutter: 8 controller/transport/repository tests and a 360-pixel-wide screen
-  test pass. The screen test exercises recording presentation and local save.
-  30 relevant existing Notebook audio, authentication and library tests also pass.
-- GPU: real Whisper Small/CUDA/FP16 recognized a generated 7.08-second English
-  speech fixture through the WebSocket endpoint. It returned the expected full
-  sentence, with three inference windows measured at approximately 677, 277 and
-  235 ms. These are a single synthetic smoke test, not representative accuracy
-  or end-to-end microphone latency benchmarks.
-- The debug Android APK compiled. Physical phone routing, live glasses PCM,
-  Malay/Mandarin quality, noisy rooms and actual long lectures remain unverified.
-- `flutter analyze --no-pub lib test` reports no issues. A whole-root analysis
-  also picks up a pre-existing visible-for-testing warning in the ignored
-  `build/cloud_backup_preview_test.dart`; that unrelated preview file was not edited.
-- The configured custom summarisation model is not supplied in this repository.
-  Its adapter exists, but real summary output has not been verified.
-
-## Changed/created files
-
-Modified existing files:
-
-- `pubspec.yaml`, `pubspec.lock`: promote installed web_socket_channel 3.0.3 to a direct dependency.
-- `lib/local/local_database.dart`: version 9 migration and local transcript queries.
-- `lib/router/app_router.dart`: protected transcription route.
-- `lib/screens/home/home_screen.dart`: Create New entry.
-- `android/app/src/debug/AndroidManifest.xml`: trusted-LAN cleartext, DAT developer metadata and callback.
-- `android/app/src/main/kotlin/com/jm/notes/notes/MainActivity.kt`: bridge setup, activity/permission callbacks and cleanup.
-
-New Flutter files:
-
-- `lib/config/transcription_config.dart`
-- `lib/data/live_transcript.dart`
-- `lib/providers/transcription_provider.dart`
-- `lib/repositories/live_transcript_repository.dart`
-- `lib/services/audio_input_service.dart`
-- `lib/services/live_transcription_controller.dart`
-- `lib/services/transcription_websocket_service.dart`
-- `lib/screens/transcription/live_transcription_screen.dart`
-- `lib/screens/transcription/saved_transcripts_screen.dart`
-
-New Android files:
-
-- `android/app/src/main/kotlin/com/jm/notes/notes/AudioRouteBridge.kt`
-- `android/app/src/debug/kotlin/com/jm/notes/GlassesAudioBridge.kt`
-- `android/app/src/profile/kotlin/com/jm/notes/GlassesAudioBridge.kt`
-- `android/app/src/release/kotlin/com/jm/notes/GlassesAudioBridge.kt`
-
-New server/tooling files:
-
-- `whisper/.gitignore`, `whisper/.env.example`
-- `whisper/requirements.txt`, `whisper/requirements-dev.txt`, `whisper/requirements-cuda-windows.txt`
-- `whisper/run.ps1`, `whisper/README.md`, `whisper/evaluate.py`
-- `whisper/server/__init__.py`, `whisper/server/config.py`, `whisper/server/cuda_runtime.py`
-- `whisper/server/engine.py`, `whisper/server/streaming.py`, `whisper/server/app.py`
-- `whisper/tests/test_streaming.py`, `whisper/tests/test_protocol.py`, `whisper/tests/test_evaluation.py`
-
-New Flutter tests/documentation:
-
-- `test/live_transcription_test.dart`
-- `test/transcription_websocket_test.dart`
-- `test/live_transcription_screen_test.dart`
-- `docs/live-transcription.md` (this file)
-
-Local `.venv`, downloaded model weights and synthetic speech fixtures under
-`.build` are ignored development artifacts, not source files to commit.
+Turbo validation on the same generated 11.25-second English sample: 2.94 seconds
+of processing, median window inference 0.43 seconds, CUDA int8_float16. The
+output used "data sets" instead of "datasets" (WER 7.69%, normalized CER 0%).
+This is a synthetic speed/smoke check, not a multilingual accuracy benchmark.

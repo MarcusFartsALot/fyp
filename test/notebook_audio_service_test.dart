@@ -9,6 +9,41 @@ import 'package:jm_notes/services/notebook_audio_storage.dart';
 import 'package:jm_notes/services/audio_transcription_service.dart';
 
 void main() {
+  test('pause excludes idle time from the timer and saved duration', () async {
+    final root = await Directory.systemTemp.createTemp('jm_pause_');
+    addTearDown(() => root.delete(recursive: true));
+    final store = _MemoryNotebookAudioStore(
+      recordingPath: '${root.path}/clip.wav',
+    );
+    var now = DateTime.utc(2026, 11, 5);
+    final service = NotebookAudioCaptureService(
+      store: store,
+      recorder: _PausableRecorder(),
+      clock: () => now,
+    );
+    await service.start('notebook');
+    now = now.add(const Duration(seconds: 3));
+    await service.pause();
+    now = now.add(const Duration(seconds: 20));
+    expect(service.elapsed, const Duration(seconds: 3));
+    await service.resume();
+    now = now.add(const Duration(seconds: 2));
+    final saved = await service.stop();
+    expect(saved.duration, const Duration(seconds: 5));
+    expect(service.isPaused, isFalse);
+    await service.dispose();
+  });
+
+  test(
+    'failed startup can discard a WAV before a consumer subscribes',
+    () async {
+      final root = await Directory.systemTemp.createTemp('jm_abort_wav_');
+      addTearDown(() => root.delete(recursive: true));
+      final capture = await Pcm16WavCapture.create('${root.path}/clip.wav');
+      await capture.abort(deleteFile: true).timeout(const Duration(seconds: 2));
+      expect(await File(capture.path).exists(), isFalse);
+    },
+  );
   test(
     'repository persists the transcript returned by the injected service',
     () async {
@@ -253,6 +288,14 @@ class _MemoryNotebookAudioStore implements NotebookAudioStore {
           recording.notebookId == notebookId && recording.id == recordingId,
     );
   }
+}
+
+class _PausableRecorder extends _FakeRecorder
+    implements NotebookAudioPausableRecorderDriver {
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> resume() async {}
 }
 
 class _FakeRecorder implements NotebookAudioRecorderDriver {

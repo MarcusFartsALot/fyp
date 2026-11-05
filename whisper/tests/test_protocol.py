@@ -1,10 +1,34 @@
 import threading
 import time
 import pytest
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient as BaseTestClient
+from functools import partial
+from uuid import uuid4
+import jwt
 from server.app import create_app
-from server.config import Settings
+from server.config import Settings as ServerSettings
 from server.engine import Prediction, Word
+
+SECRET = 'test-only-secret-with-at-least-32-characters'
+Settings = partial(ServerSettings, ticket_secret=SECRET)
+
+
+def ticket(**changes):
+    now = int(time.time())
+    claims = dict(sub='user-1', iss='jm-transcription-session', aud='jm-whisper',
+                  scope='transcribe', iat=now, exp=now + 60, jti=str(uuid4()))
+    claims.update(changes)
+    return jwt.encode(claims, SECRET, algorithm='HS256')
+
+
+class TestClient(BaseTestClient):
+    __test__ = False
+
+    def websocket_connect(self, url, **kwargs):
+        headers = kwargs.setdefault('headers', {})
+        headers.setdefault('Authorization', 'Bearer ' + ticket())
+        return super().websocket_connect(url, **kwargs)
+
 
 START = dict(type='start', sample_rate=16000, channels=1, format='pcm_s16le', language='en')
 
@@ -73,19 +97,25 @@ def test_empty_recording_and_retry_after_disconnect():
             assert finish(ws)[-1]['transcript'] == ''
 
 
-def test_token_busy_and_unconfigured_summary():
-    with TestClient(create_app(Settings(token='test'), FakeEngine())) as client:
-        with client.websocket_connect('/ws/transcribe') as ws:
+def test_ticket_required_and_busy():
+    with TestClient(create_app(Settings(), FakeEngine())) as client:
+        with client.websocket_connect('/ws/transcribe', headers={'Authorization': ''}) as ws:
             assert ws.receive_json()['code'] == 'unauthorized'
-        with client.websocket_connect('/ws/transcribe', headers={'Authorization': 'Bearer test'}) as first:
+        with client.websocket_connect('/ws/transcribe') as first:
             first.send_json(START)
             assert first.receive_json()['type'] == 'ready'
-            with client.websocket_connect('/ws/transcribe', headers={'Authorization': 'Bearer test'}) as second:
+            with client.websocket_connect('/ws/transcribe') as second:
                 assert second.receive_json()['code'] == 'busy'
             first.send_json({'type': 'stop'})
             finish(first)
-        assert client.post('/summarize', json={'text': 'private'}).status_code == 401
-        assert client.post('/summarize', json={'text': 'private'}, headers={'Authorization': 'Bearer test'}).status_code == 503
+
+
+def test_missing_server_secret_fails_closed():
+    with TestClient(create_app(ServerSettings(), FakeEngine())) as client:
+        assert not client.get('/health').json()['authentication_configured']
+        with client.websocket_connect('/ws/transcribe') as ws:
+            assert ws.receive_json()['code'] == 'unauthorized'
+
 
 
 def test_inference_failure_is_explicit():

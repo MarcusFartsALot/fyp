@@ -7,16 +7,15 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @dataclass(frozen=True)
 class Settings:
-    model: str = 'small'
+    model: str = 'large-v3-turbo'
     device: str = 'cuda'
-    compute_type: str = 'float16'
+    compute_type: str = 'int8_float16'
     model_dir: str = str(ROOT / 'models')
     window: float = 5.0
     interval: float = 1.5
     overlap: float = 1.5
     max_queued_seconds: float = 15.0
-    token: str = ''
-    summary_url: str = ''
+    ticket_secret: str = ''
 
     def __post_init__(self):
         if not (0.25 <= self.interval <= 2 and 0.5 <= self.overlap < self.window <= 15):
@@ -30,13 +29,12 @@ class Settings:
         if not model_dir.is_absolute():
             model_dir = ROOT / model_dir
         return cls(
-            model=os.getenv('WHISPER_MODEL', 'small'),
+            model=os.getenv('WHISPER_MODEL', 'large-v3-turbo'),
             device=os.getenv('WHISPER_DEVICE', 'cuda'),
-            compute_type=os.getenv('WHISPER_COMPUTE_TYPE', 'float16'),
+            compute_type=os.getenv('WHISPER_COMPUTE_TYPE', 'int8_float16'),
             model_dir=str(model_dir),
             window=float(os.getenv('WHISPER_WINDOW_SECONDS', '5')),
             interval=float(os.getenv('WHISPER_INTERVAL_SECONDS', '1.5')),
             overlap=float(os.getenv('WHISPER_OVERLAP_SECONDS', '1.5')),
-            token=os.getenv('WHISPER_API_TOKEN', ''),
-            summary_url=os.getenv('SUMMARY_URL', ''),
+            ticket_secret=os.getenv('WHISPER_TICKET_SECRET', ''),
         )

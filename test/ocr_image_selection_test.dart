@@ -49,11 +49,22 @@ void main() {
             ),
           ),
         );
-        await tester.runAsync(() async {
-          await tester.tap(find.text('Import'));
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        });
+        await tester.runAsync(() => tester.tap(find.text('Import')));
+        // File IO and image decoding use real time, while pumpAndSettle advances
+        // the fake test clock. Wait for the actual editor instead of assuming
+        // decoding always finishes within 50 ms on a loaded Windows runner.
+        for (
+          var attempt = 0;
+          attempt < 500 && find.text('Extract text').evaluate().isEmpty;
+          attempt++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
         await tester.pumpAndSettle();
+        expect(find.text('Extract text'), findsOneWidget);
         if (crop) {
           await tester.drag(
             find.byKey(const ValueKey('ocr_corner_0')),
@@ -63,11 +74,14 @@ void main() {
         }
         await tester.tap(find.text('Extract text'));
         await tester.pumpAndSettle();
+        for (var attempt = 0; attempt < 500 && result == null; attempt++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        expect(result, isNotNull);
         await tester.runAsync(() async {
-          for (var i = 0; i < 100 && result == null; i++) {
-            await Future<void>.delayed(const Duration(milliseconds: 10));
-          }
-          expect(result, isNotNull);
           final source = File('${root!.path}/source.png');
           expect(result!.parent.path, isNot(source.parent.path));
           final sourceBytes = await source.readAsBytes();

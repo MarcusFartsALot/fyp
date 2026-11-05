@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:record/record.dart';
-
 import '../config/app_config.dart';
 import '../data/notebook_audio_recording.dart';
 import 'audio_transcription_service.dart';
@@ -161,99 +159,9 @@ abstract interface class NotebookAudioStreamingRecorderDriver {
   Future<Stream<Uint8List>> startPcm16Stream({required String path});
 }
 
-class RecordNotebookAudioRecorder
-    implements
-        NotebookAudioRecorderDriver,
-        NotebookAudioStreamingRecorderDriver {
-  RecordNotebookAudioRecorder({AudioRecorder? recorder})
-    : _recorder = recorder ?? AudioRecorder();
-
-  final AudioRecorder _recorder;
-  Pcm16WavCapture? _streamCapture;
-
-  @override
-  Future<bool> hasPermission() => _recorder.hasPermission();
-
-  @override
-  Future<void> start({required String path}) {
-    if (_streamCapture != null) {
-      throw StateError('An audio stream is already being recorded');
-    }
-    return _recorder.start(
-      const RecordConfig(
-        // Whisper consumes 16 kHz mono PCM. Recording it directly avoids an
-        // FFmpeg AAC-to-WAV conversion before every new transcription.
-        encoder: AudioEncoder.wav,
-        sampleRate: AppConfig.audioSampleRate,
-        numChannels: 1,
-      ),
-      path: path,
-    );
-  }
-
-  @override
-  Future<Stream<Uint8List>> startPcm16Stream({required String path}) async {
-    if (_streamCapture != null) {
-      throw StateError('An audio stream is already being recorded');
-    }
-
-    final capture = await Pcm16WavCapture.create(path);
-    _streamCapture = capture;
-    try {
-      final source = await _recorder.startStream(
-        const RecordConfig(
-          encoder: AudioEncoder.pcm16bits,
-          sampleRate: AppConfig.audioSampleRate,
-          numChannels: 1,
-        ),
-      );
-      capture.bind(source);
-      return capture.stream;
-    } catch (_) {
-      await capture.abort(deleteFile: true);
-      _streamCapture = null;
-      rethrow;
-    }
-  }
-
-  @override
-  Future<String?> stop() async {
-    final capture = _streamCapture;
-    if (capture == null) return _recorder.stop();
-
-    try {
-      await _recorder.stop();
-      await capture.completed.timeout(
-        const Duration(seconds: 5),
-        onTimeout: capture.forceFinish,
-      );
-      return capture.path;
-    } catch (_) {
-      await capture.abort(deleteFile: false);
-      rethrow;
-    } finally {
-      _streamCapture = null;
-    }
-  }
-
-  @override
-  Future<void> cancel() async {
-    final capture = _streamCapture;
-    if (capture == null) return _recorder.cancel();
-
-    try {
-      await _recorder.cancel();
-    } finally {
-      await capture.abort(deleteFile: true);
-      _streamCapture = null;
-    }
-  }
-
-  @override
-  Future<void> dispose() async {
-    if (_streamCapture != null) await cancel();
-    await _recorder.dispose();
-  }
+abstract interface class NotebookAudioPausableRecorderDriver {
+  Future<void> pause();
+  Future<void> resume();
 }
 
 /// Tees microphone PCM into Whisper and a standard playable WAV file.
@@ -353,7 +261,11 @@ class Pcm16WavCapture {
       await _file.writeFrom(_pcm16WavHeader(dataLength: _dataLength));
       await _file.flush();
       await _file.close();
-      if (!_output.isClosed) await _output.close();
+      if (!_output.isClosed) {
+        final listening = _output.hasListener;
+        final closed = _output.close();
+        if (listening) await closed;
+      }
       if (!_completed.isCompleted) _completed.complete();
     } catch (error, stackTrace) {
       try {
@@ -363,7 +275,9 @@ class Pcm16WavCapture {
       }
       if (!_output.isClosed) {
         _output.addError(error, stackTrace);
-        await _output.close();
+        final listening = _output.hasListener;
+        final closed = _output.close();
+        if (listening) await closed;
       }
       if (!_completed.isCompleted) {
         _completed.completeError(error, stackTrace);
@@ -411,6 +325,27 @@ class NotebookAudioCaptureService {
   String? _activeNotebookId;
   String? _activePath;
   DateTime? _startedAt;
+  DateTime? _pausedAt;
+  Duration _pausedDuration = Duration.zero;
+  bool get isPaused => _pausedAt != null;
+  bool get supportsPause => _recorder is NotebookAudioPausableRecorderDriver;
+  Duration get elapsed =>
+      _startedAt == null
+          ? Duration.zero
+          : (_pausedAt ?? _clock().toUtc()).difference(_startedAt!) -
+              _pausedDuration;
+  Future<void> pause() async {
+    if (!isRecording || isPaused || !supportsPause) return;
+    await (_recorder as NotebookAudioPausableRecorderDriver).pause();
+    _pausedAt = _clock().toUtc();
+  }
+
+  Future<void> resume() async {
+    if (!isPaused || !supportsPause) return;
+    await (_recorder as NotebookAudioPausableRecorderDriver).resume();
+    _pausedDuration += _clock().toUtc().difference(_pausedAt!);
+    _pausedAt = null;
+  }
 
   bool get isRecording => _activeNotebookId != null;
 
@@ -479,7 +414,7 @@ class NotebookAudioCaptureService {
 
     try {
       final actualPath = await _recorder.stop() ?? expectedPath;
-      final duration = _clock().toUtc().difference(startedAt);
+      final duration = elapsed;
       return await _store.registerRecording(
         notebookId: notebookId,
         localPath: actualPath,
@@ -518,6 +453,8 @@ class NotebookAudioCaptureService {
     _activeNotebookId = null;
     _activePath = null;
     _startedAt = null;
+    _pausedAt = null;
+    _pausedDuration = Duration.zero;
   }
 }
 

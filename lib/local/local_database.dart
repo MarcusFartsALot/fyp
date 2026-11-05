@@ -23,7 +23,6 @@ import '../data/quicknote_model.dart';
 import '../data/text_document_model.dart';
 import '../data/annotation_model.dart';
 import '../data/sync_status.dart';
-import '../data/live_transcript.dart';
 
 class LocalDatabase {
   LocalDatabase._();
@@ -114,6 +113,7 @@ class LocalDatabase {
     );
   }
 
+  // Keep the v9 schema for upgrade compatibility; never delete existing user data.
   Future<void> _createLiveTranscripts(Database db) => db.execute('''
     CREATE TABLE IF NOT EXISTS live_transcripts (
       id TEXT NOT NULL, user_id TEXT NOT NULL, title TEXT NOT NULL,
@@ -123,35 +123,6 @@ class LocalDatabase {
       PRIMARY KEY (user_id, id)
     )
   ''');
-
-  Future<void> saveLiveTranscript(LiveTranscript transcript) async {
-    final db = await _database;
-    await db.insert(
-      'live_transcripts',
-      transcript.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-
-  Future<List<LiveTranscript>> getLiveTranscripts(String userId) async {
-    final db = await _database;
-    final rows = await db.query(
-      'live_transcripts',
-      where: 'user_id = ?',
-      whereArgs: [userId],
-      orderBy: 'created_at DESC',
-    );
-    return rows.map(LiveTranscript.fromMap).toList();
-  }
-
-  Future<void> deleteLiveTranscript(String userId, String id) async {
-    final db = await _database;
-    await db.delete(
-      'live_transcripts',
-      where: 'user_id = ? AND id = ?',
-      whereArgs: [userId, id],
-    );
-  }
 
   Future<void> _migrateFavourites(Database db) async {
     for (final table in ['pages', 'folders']) {

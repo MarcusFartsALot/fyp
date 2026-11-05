@@ -34,10 +34,6 @@ dependencies:
   # Device-local, in-app playback for Notebook recordings.
   just_audio: ^0.10.6
 
-  # Free, on-device Whisper transcription. The model downloads once and is
-  # cached locally; recorded audio is never sent to a paid cloud API.
-  whisper_ggml: ^2.6.0
-
   # HTTP client for Claude API
   dio: ^5.4.3+1
 

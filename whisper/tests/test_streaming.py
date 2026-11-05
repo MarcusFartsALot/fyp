@@ -47,6 +47,20 @@ def test_genuine_repeated_word_across_commit_boundary_is_not_removed():
     assert stream.transcript == 'very very'
 
 
+@pytest.mark.parametrize('suffix_start,expected', [
+    (1.8, 'datasets. Neural'),
+    (1.95, 'datasets. sets. Neural'),
+])
+def test_compound_suffix_is_removed_only_when_overlapping(suffix_start, expected):
+    stream = RollingTranscript(Settings(), 'en')
+    stream.append(audio(4))
+    stream.apply(Prediction([Word(' datasets.', 2, 2.4)], 'en'))
+    stream.append(audio(1.5))
+    stream.apply(Prediction([Word(' data', 1.5, 1.8),
+        Word(' sets.', suffix_start, 2.08), Word(' Neural', 2.8, 3.3)], 'en'), final=True)
+    assert stream.transcript == expected
+
+
 def test_long_recording_audio_memory_stays_bounded():
     stream = RollingTranscript(Settings(), 'auto')
     for _ in range(7200):

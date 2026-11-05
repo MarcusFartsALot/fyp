@@ -12,6 +12,90 @@ import 'package:jm_notes/theme/app_theme.dart';
 import 'package:jm_notes/widgets/notebook/notebook_audio_sheet.dart';
 
 void main() {
+  testWidgets('audio source setup fits a small text document panel', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: NotebookAudioSheet(
+            notebookId: 'notebook',
+            isTextDocument: true,
+            onPagesPressed: () {},
+            store: _MemoryAudioStore([]),
+            player: _FakeAudioPlayer(),
+            transcriptionService: _FakeTranscriptionService(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Phone microphone'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Phone microphone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ray-Ban Meta (experimental)').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Register glasses'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+  testWidgets(
+    'small recording card pauses, resumes and saves into transcript details',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final store = _MemoryAudioStore([]);
+      final recorder = _FakeStreamingRecorder();
+      final transcriber = _FakeLiveTranscriptionService();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: NotebookAudioSheet(
+              notebookId: 'notebook',
+              onPagesPressed: () {},
+              store: store,
+              recorder: recorder,
+              player: _FakeAudioPlayer(),
+              transcriptionService: transcriber,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notebook_record_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Live Recording'), findsOneWidget);
+      await tester.tap(find.text('Pause'));
+      await tester.pumpAndSettle();
+      expect(recorder.paused, isTrue);
+      expect(find.text('PAUSED'), findsOneWidget);
+      await tester.tap(find.text('Resume'));
+      await tester.pumpAndSettle();
+      expect(recorder.paused, isFalse);
+      transcriber.session.emit(List.filled(40, 'Lecture notes.').join(' '));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      transcriber.session.finalText = 'Saved lecture transcript.';
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(store.recordings.single.transcript, 'Saved lecture transcript.');
+      expect(find.text('Saved lecture transcript.'), findsOneWidget);
+      expect(find.text('Live Recording'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
   testWidgets(
     'TextDoc audio opens clips, searches, skips and changes speed on a small phone',
     (tester) async {
@@ -97,7 +181,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('Stop'), findsOneWidget);
+      expect(find.text('Stop'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('notebook_record_button')));
       await tester.pumpAndSettle();
       final saved = await store.load('textdoc_doc');
@@ -579,7 +663,19 @@ class _FakeRecorder implements NotebookAudioRecorderDriver {
 class _FakeStreamingRecorder
     implements
         NotebookAudioRecorderDriver,
-        NotebookAudioStreamingRecorderDriver {
+        NotebookAudioStreamingRecorderDriver,
+        NotebookAudioPausableRecorderDriver {
+  bool paused = false;
+  @override
+  Future<void> pause() async {
+    paused = true;
+  }
+
+  @override
+  Future<void> resume() async {
+    paused = false;
+  }
+
   final StreamController<Uint8List> _audio = StreamController<Uint8List>();
   String? path;
 

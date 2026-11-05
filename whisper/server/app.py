@@ -2,11 +2,10 @@ import asyncio
 from contextlib import asynccontextmanager, suppress
 import json
 import logging
-import secrets
-from urllib.request import Request, urlopen
 
-from fastapi import FastAPI, HTTPException, Request as HttpRequest, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
+from .auth import TicketVerifier
 from .config import Settings
 from .engine import WhisperEngine
 from .streaming import BYTES_PER_SECOND, RollingTranscript
@@ -39,9 +38,7 @@ def create_app(settings=None, engine=None):
 
     app = FastAPI(title='J&M local Whisper', lifespan=lifespan)
 
-    def authorized(headers):
-        return not settings.token or secrets.compare_digest(
-            headers.get('authorization', ''), 'Bearer ' + settings.token)
+    tickets = TicketVerifier(settings.ticket_secret)
 
     @app.get('/health')
     async def health():
@@ -49,39 +46,7 @@ def create_app(settings=None, engine=None):
                     model_available=engine.model is not None, model=settings.model,
                     device=settings.device, compute_type=settings.compute_type,
                     busy=busy, error=engine.error,
-                    summary_available=bool(settings.summary_url))
-
-    @app.post('/summarize')
-    async def summarize(request: HttpRequest):
-        if not authorized(request.headers):
-            raise HTTPException(401, 'Invalid server token')
-        if not settings.summary_url:
-            raise HTTPException(503, 'Custom summarisation service is not configured')
-        body = bytearray()
-        async for chunk in request.stream():
-            body.extend(chunk)
-            if len(body) > 1_000_000:
-                raise HTTPException(413, 'Transcript is too large')
-        try:
-            text = json.loads(body).get('text', '')
-            if not isinstance(text, str) or not text.strip():
-                raise ValueError()
-        except (ValueError, AttributeError):
-            raise HTTPException(400, 'A nonempty text field is required') from None
-
-        def generate():
-            req = Request(settings.summary_url, json.dumps({'text': text}).encode(),
-                          {'Content-Type': 'application/json'}, method='POST')
-            with urlopen(req, timeout=90) as response:
-                result = json.loads(response.read(1_000_000))
-            if not isinstance(result.get('summary'), str):
-                raise ValueError('Expected summary field')
-            return {'summary': result['summary']}
-
-        try:
-            return await asyncio.to_thread(generate)
-        except Exception:
-            raise HTTPException(502, 'Custom summarisation service failed') from None
+                    authentication_configured=len(settings.ticket_secret) >= 32)
 
     @app.websocket('/ws/transcribe')
     async def transcribe(ws: WebSocket):
@@ -95,8 +60,8 @@ def create_app(settings=None, engine=None):
             await asyncio.wait_for(ws.send_json(event), 15)
 
         try:
-            if not authorized(ws.headers):
-                await send(dict(type='error', code='unauthorized', message='Invalid server token'))
+            if not tickets.authorize(ws.headers):
+                await send(dict(type='error', code='unauthorized', message='A fresh transcription session is required'))
                 return
             if engine.model is None:
                 await send(dict(type='error', code='model_unavailable', message=engine.error))

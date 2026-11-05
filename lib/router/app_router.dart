@@ -13,7 +13,6 @@ import '../screens/auth/forgot_password_screen.dart';
 import '../screens/auth/update_password_screen.dart';
 import '../screens/auth/auth_callback_error_screen.dart';
 import '../screens/home/home_screen.dart';
-import '../screens/transcription/live_transcription_screen.dart';
 import '../screens/search/library_search_screen.dart';
 import '../screens/home/home_shell.dart';
 import '../screens/settings/settings_screen.dart';
@@ -113,12 +112,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           );
         },
         routes: [
-          GoRoute(
-            path: '/transcription',
-            builder:
-                (context, state) =>
-                    LiveTranscriptionScreen(userId: auth.auth.currentUser!.id),
-          ),
           GoRoute(
             path: '/search',
             name: 'search',

@@ -4,7 +4,6 @@ class TranscriptionConfig {
   const TranscriptionConfig({required this.url, this.token = ''});
   final String url;
   final String token;
-  static const defaultUrl = String.fromEnvironment('WHISPER_URL');
 
   Uri get websocketUri {
     final uri = Uri.tryParse(url.trim());
@@ -16,7 +15,7 @@ class TranscriptionConfig {
         uri.hasFragment ||
         uri.path != '/ws/transcribe') {
       throw const FormatException(
-        'Enter ws://COMPUTER_IP:8000/ws/transcribe (or wss://).',
+        'The transcription backend returned an invalid server address.',
       );
     }
     if (kReleaseMode && uri.scheme != 'wss') {
@@ -27,10 +26,6 @@ class TranscriptionConfig {
     return uri;
   }
 
-  Uri endpoint(String path) => websocketUri.replace(
-    scheme: websocketUri.scheme == 'wss' ? 'https' : 'http',
-    path: path,
-  );
   Map<String, String> get headers =>
       token.isEmpty ? {} : {'Authorization': 'Bearer $token'};
 }

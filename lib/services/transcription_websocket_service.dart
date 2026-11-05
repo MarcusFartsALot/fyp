@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:dio/dio.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../config/transcription_config.dart';
@@ -165,36 +164,4 @@ class TranscriptionWebSocketService implements LiveTranscriptionConnection {
     await _channel?.sink.close();
     await _events.close();
   }
-}
-
-class TranscriptionServerApi {
-  TranscriptionServerApi({Dio? dio})
-    : _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(seconds: 8),
-              receiveTimeout: const Duration(seconds: 100),
-            ),
-          );
-  final Dio _dio;
-
-  Future<Map<String, dynamic>> health(TranscriptionConfig config) async {
-    final response = await _dio.getUri<Map<String, dynamic>>(
-      config.endpoint('/health'),
-      options: Options(headers: config.headers),
-    );
-    return response.data!;
-  }
-
-  Future<String> summarize(TranscriptionConfig config, String text) async {
-    final response = await _dio.postUri<Map<String, dynamic>>(
-      config.endpoint('/summarize'),
-      data: {'text': text},
-      options: Options(headers: config.headers),
-    );
-    return response.data!['summary'] as String;
-  }
-
-  void dispose() => _dio.close(force: true);
 }
