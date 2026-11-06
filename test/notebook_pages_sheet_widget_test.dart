@@ -33,7 +33,6 @@ void main() {
     WidgetTester tester, {
     Future<void> Function(String)? onPageSelected,
     VoidCallback? onAddPage,
-    VoidCallback? onAudioPressed,
     ValueChanged<String>? onEditPage,
     ValueChanged<String>? onDeletePage,
     ValueChanged<String>? onChangeTemplate,
@@ -56,20 +55,17 @@ void main() {
             onDeletePage: onDeletePage ?? (_) {},
             onChangeTemplate: onChangeTemplate ?? (_) {},
             onEditPage: onEditPage ?? (_) {},
-            onAudioPressed: onAudioPressed,
           ),
         ),
       ),
     );
   }
 
-  testWidgets('shows only Pages and Audio destinations with page thumbnails', (
-    tester,
-  ) async {
-    await pumpSheet(tester, onAudioPressed: () {});
+  testWidgets('shows page thumbnails without an audio tab', (tester) async {
+    await pumpSheet(tester);
 
-    expect(find.byTooltip('Pages'), findsOneWidget);
-    expect(find.byTooltip('Recorded audio'), findsOneWidget);
+    expect(find.text('Pages'), findsOneWidget);
+    expect(find.byTooltip('Recorded audio'), findsNothing);
     expect(find.text('Outline'), findsNothing);
     expect(find.byKey(const ValueKey('notebook_page_page-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('notebook_page_page-2')), findsOneWidget);

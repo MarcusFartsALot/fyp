@@ -27,7 +27,6 @@ class NotebookPagesSheet extends StatefulWidget {
     required this.onDeletePage,
     required this.onChangeTemplate,
     required this.onEditPage,
-    this.onAudioPressed,
   });
 
   final Notebook notebook;
@@ -39,7 +38,6 @@ class NotebookPagesSheet extends StatefulWidget {
   final ValueChanged<String> onDeletePage;
   final ValueChanged<String> onChangeTemplate;
   final ValueChanged<String> onEditPage;
-  final VoidCallback? onAudioPressed;
 
   @override
   State<NotebookPagesSheet> createState() => _NotebookPagesSheetState();
@@ -233,15 +231,6 @@ class _NotebookPagesSheetState extends State<NotebookPagesSheet> {
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: _PagesModeSelector(
-                  onAudioPressed:
-                      widget.onAudioPressed == null
-                          ? null
-                          : () => _closeThen(widget.onAudioPressed!),
-                ),
-              ),
               Divider(height: 1, color: AppColors.borderOf(context)),
               Expanded(
                 child: GridView.builder(
@@ -280,51 +269,6 @@ class _NotebookPagesSheetState extends State<NotebookPagesSheet> {
       ),
     );
   }
-}
-
-class _PagesModeSelector extends StatelessWidget {
-  const _PagesModeSelector({this.onAudioPressed});
-
-  final VoidCallback? onAudioPressed;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    height: 44,
-    padding: const EdgeInsets.all(3),
-    decoration: BoxDecoration(
-      color: AppColors.subtleSurfaceOf(context),
-      border: Border.all(color: AppColors.borderOf(context)),
-      borderRadius: BorderRadius.circular(AppRadii.control),
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: Material(
-            color: AppColors.surfaceOf(context),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadii.small),
-              side: BorderSide(color: AppColors.borderOf(context)),
-            ),
-            child: const SizedBox.expand(
-              child: Tooltip(
-                message: 'Pages',
-                child: Icon(Icons.description_outlined),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Expanded(
-          child: IconButton(
-            key: const ValueKey('notebook_audio_tab'),
-            tooltip: 'Recorded audio',
-            onPressed: onAudioPressed,
-            icon: const Icon(Icons.mic_none_rounded),
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 class _NotebookPageTile extends StatelessWidget {

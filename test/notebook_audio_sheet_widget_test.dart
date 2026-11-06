@@ -137,6 +137,9 @@ void main() {
       expect(find.byTooltip('Outlines'), findsOneWidget);
       await tester.tap(find.text('Audio Clip 1'));
       await tester.pumpAndSettle();
+      expect(find.text('Marcus discussed the project.'), findsOneWidget);
+      expect(find.text('Summary'), findsNothing);
+      expect(find.text('Generate Notes'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('notebook_audio_play')));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Forward 10 seconds'));
@@ -152,7 +155,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Marcus');
       await tester.pumpAndSettle();
-      expect(find.text('Marcus discussed the project.'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Marcus discussed the project.'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
@@ -230,24 +239,19 @@ void main() {
         find.byKey(const ValueKey('notebook_audio_sheet')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('notebook_pages_tab')), findsOneWidget);
-      expect(find.byKey(const ValueKey('notebook_audio_tab')), findsOneWidget);
+      expect(find.byKey(const ValueKey('notebook_pages_tab')), findsNothing);
+      expect(find.byKey(const ValueKey('notebook_audio_tab')), findsNothing);
       expect(find.text('Audio Clip 1'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('notebook_audio_clip-1')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Summary'), findsOneWidget);
-      expect(find.text('Transcript'), findsOneWidget);
+      expect(find.text('Summary'), findsNothing);
+      expect(find.text('Generate Notes'), findsNothing);
       expect(
-        find.byKey(const ValueKey('notebook_generate_notes_placeholder')),
-        findsOneWidget,
-      );
-
-      await tester.tap(
         find.byKey(const ValueKey('notebook_audio_transcript_tab')),
+        findsNothing,
       );
-      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('notebook_transcribe_button')),
         findsOneWidget,

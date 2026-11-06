@@ -46,6 +46,7 @@ import '../../../widgets/pages/document_workspace.dart';
 import '../../../services/quicknote_attachment_storage.dart';
 import '../../../widgets/pages/quicknote_original_sheet.dart';
 import '../../../providers/ocr_provider.dart';
+import '../../../widgets/notebook/notebook_ai_sheet.dart';
 import '../../../services/ocr_canvas_text.dart';
 
 class NotebooksEditorScreen extends ConsumerStatefulWidget {
@@ -1007,21 +1008,8 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
               await _switchPage(pageId);
               if (mounted) setState(() => _readingMode = false);
             },
-            onAudioPressed: _showAudioAfterPanelClose,
           ),
     );
-  }
-
-  void _showAudioAfterPanelClose() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_showAudio());
-    });
-  }
-
-  void _showPagesAfterPanelClose() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_showPages());
-    });
   }
 
   Future<void> _showAudio() async {
@@ -1036,7 +1024,6 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       builder:
           (sheetContext) => NotebookAudioSheet(
             notebookId: notebook.pageId,
-            onPagesPressed: _showPagesAfterPanelClose,
             initialTranscriptionLanguage: widget.page.language,
           ),
     );
@@ -1254,6 +1241,44 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       },
     ),
   );
+  Future<void> _showAskAi() async {
+    final notebook = _notebook;
+    final page = _currentPage;
+    if (notebook == null || page == null) return;
+    _finishTextEditing();
+    final sources = <NotebookNoteSource>[];
+    for (final (index, p) in _pages.indexed) {
+      final elements =
+          p.id == page.id ? _elements : _saves.pendingFor(p.id) ?? p.elements;
+      for (final box in elements.whereType<TextElement>()) {
+        if (box.text.trim().isEmpty) continue;
+        final kind = box.id.startsWith('ocr-') ? 'Image text' : 'Page text';
+        sources.add((
+          title: '$kind · Page ${index + 1}',
+          text: box.text.trim(),
+        ));
+      }
+    }
+    final notes = await showNotebookSheet<String>(
+      context,
+      NotebookAiSheet(notebookId: notebook.pageId, pageText: sources),
+    );
+    if (!mounted || notes == null || page.id != _currentPageId) return;
+    final element = ocrCanvasTextBox(
+      [
+        {'insert': notes},
+      ],
+      id: _uuid.v4(),
+      zIndex: _nextZIndex,
+      pageAspectRatio: notebookDisplayRatio(notebook, page),
+    );
+    if (element == null) return;
+    _recordHistory();
+    setState(() => _elements = [..._elements, element]);
+    _scheduleSave();
+    _documentMessage('Generated notes added to this page');
+  }
+
   Future<void> _imageToText() async {
     if (_ocrBusy || _currentPage == null || _notebook == null) return;
     final targetId = _currentPageId;
@@ -1273,7 +1298,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       }
       final element = ocrCanvasTextBox(
         delta,
-        id: _uuid.v4(),
+        id: 'ocr-${_uuid.v4()}',
         zIndex: _nextZIndex,
         pageAspectRatio: notebookDisplayRatio(_notebook!, _currentPage!),
       );
@@ -2222,11 +2247,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                         onPages: _showPages,
                         onShare: _showShareExport,
                         onMore: _showMore,
-                        onAskAi:
-                            () => showNotebookSheet<void>(
-                              context,
-                              const NotebookAiSheet(),
-                            ),
+                        onAskAi: _showAskAi,
                         onToggleReadOnly: () => _setReadOnly(!_readingMode),
                         onTools: _showTools,
                         onSelect: () => _setTool(NotebookTool.select),

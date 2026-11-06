@@ -480,7 +480,7 @@ void main() {
           expect(
             tester.getTopLeft(action).dy,
             greaterThan(
-              tester.getTopLeft(find.text('Recordings & transcripts')).dy,
+              tester.getTopLeft(find.text('Recordings & Transcripts')).dy,
             ),
           );
           await tester.tap(action);
@@ -1726,8 +1726,9 @@ void main() {
       expect(canvas(tester).elements, hasLength(3));
       await capturePreview(tester, 'notebook-read-only');
       await tester.tap(find.byTooltip('Ask AI'));
-      await tester.pumpAndSettle();
-      expect(find.text('Not connected yet'), findsOneWidget);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Generate Notes'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('notebook_sheet_close')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('notebook_read_only')));

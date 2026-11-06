@@ -538,7 +538,7 @@ class NotebookToolsSheet extends StatelessWidget {
             ),
           ListTile(
             leading: const Icon(Icons.mic_none_rounded),
-            title: const Text('Recordings & transcripts'),
+            title: const Text('Recordings & Transcripts'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () {
               Navigator.pop(context);
@@ -790,36 +790,6 @@ String _hexOf(Color color) =>
         .padLeft(8, '0')
         .substring(2)
         .toUpperCase();
-
-class NotebookAiSheet extends StatelessWidget {
-  const NotebookAiSheet({super.key});
-  @override
-  Widget build(BuildContext context) => const NotebookSettingsSheet(
-    title: 'Ask AI',
-    children: [
-      Padding(
-        padding: EdgeInsets.symmetric(vertical: 20),
-        child: Icon(
-          Icons.auto_awesome_outlined,
-          size: 48,
-          color: Color(0xFF58B8E8),
-        ),
-      ),
-      Text(
-        'Not connected yet',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
-      ),
-      SizedBox(height: 12),
-      Text(
-        'Your notebook’s AI assistant will live here; An AI service needs to be connected before it can answer questions about your notes',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: Colors.white70, height: 1.5),
-      ),
-      SizedBox(height: 24),
-    ],
-  );
-}
 
 class _Group extends StatelessWidget {
   const _Group({required this.children});

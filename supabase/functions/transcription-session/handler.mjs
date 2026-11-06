@@ -24,11 +24,20 @@ export function createHandler({getUser, issueTicket, serverUrl, signingSecret, n
           url.search || url.hash || url.pathname !== '/ws/transcribe' || signingSecret.length < 32) {
         throw new Error('Invalid backend configuration');
       }
+      let purpose;
+      if (request.body) {
+        try { purpose = (await request.json())?.purpose; } catch { return reply(400, {code: 'invalid_request'}); }
+      }
+      const notes = purpose === 'notes';
+      if (notes) {
+        url.protocol = 'https:';
+        url.pathname = '/bart/summarize';
+      }
       const issuedAt = now();
       const expiresAt = issuedAt + 60;
       const token = await issueTicket({
-        sub: user.id, iss: 'jm-transcription-session', aud: 'jm-whisper',
-        scope: 'transcribe', iat: issuedAt, exp: expiresAt, jti: crypto.randomUUID(),
+        sub: user.id, iss: 'jm-transcription-session', aud: notes ? 'jm-bart' : 'jm-whisper',
+        scope: notes ? 'summarize' : 'transcribe', iat: issuedAt, exp: expiresAt, jti: crypto.randomUUID(),
       });
       return reply(200, {url: url.toString(), token, expires_at: expiresAt});
     } catch { return reply(503, {code: 'transcription_not_configured'}); }

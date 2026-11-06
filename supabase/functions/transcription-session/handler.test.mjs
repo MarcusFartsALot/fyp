@@ -54,3 +54,16 @@ test('GET cannot issue a ticket', async () => {
   const response = await createHandler(config)(new Request('https://backend/transcription-session'));
   assert.equal(response.status, 405);
 });
+
+test('notes receive the private BART URL and a BART-only ticket', async () => {
+  let claims;
+  const handler = createHandler({...config, issueTicket: async value => { claims = value; return 'ticket'; }});
+  const response = await handler(new Request('https://backend/transcription-session', {
+    method: 'POST', headers: {Authorization: 'Bearer user-session'},
+    body: JSON.stringify({purpose: 'notes', url: 'https://other.example'}),
+  }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).url, 'https://computer.example.ts.net/bart/summarize');
+  assert.equal(claims.aud, 'jm-bart');
+  assert.equal(claims.scope, 'summarize');
+});

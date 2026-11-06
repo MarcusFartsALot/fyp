@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transcript summarization</title>
+<style>
+body{font:1rem/1.5 system-ui;color:#18243b;background:#f7f8fc;margin:0}
+main{max-width:46rem;margin:5vh auto;padding:1.5rem}
+label{display:block;font-weight:600;margin:1em 0 .3em}
+textarea,select,button{font:inherit;padding:.6em;border-radius:.45em;border:1px solid #8994a8}
+textarea{width:100%;box-sizing:border-box}button{color:white;background:#214295;cursor:pointer}
+button:disabled{opacity:.6}output{display:block;margin-top:1.5em;white-space:pre-wrap}
+</style><main><h1>Summarize a transcript</h1><form id="form">
+<label for="transcript">English transcript</label>
+<textarea id="transcript" rows="12" maxlength="120000" required></textarea>
+<button id="submit">Summarize</button></form><output id="result" aria-live="polite"></output></main>
+<script>
+const byId = id => document.getElementById(id);
+byId('form').onsubmit = async event => {
+  event.preventDefault();
+  byId('submit').disabled = true;
+  byId('result').textContent = 'Preparing summary…';
+  try {
+    const response = await fetch('/summarize', {
+      method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + new URLSearchParams(location.hash.slice(1)).get('key')},
+      body: JSON.stringify({transcript: byId('transcript').value})
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(typeof error.detail === 'string' ? error.detail : 'Could not summarize. Check the server terminal.');
+    }
+    byId('result').textContent = (await response.json()).summary;
+  } catch (error) {
+    byId('result').textContent = error.message;
+  } finally {
+    byId('submit').disabled = false;
+  }
+};
+</script></html>

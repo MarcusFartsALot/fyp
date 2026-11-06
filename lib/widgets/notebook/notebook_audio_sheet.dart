@@ -17,8 +17,6 @@ import '../../services/notebook_audio_storage.dart';
 import '../../theme/app_theme.dart';
 import '../common/jm_surface_card.dart';
 
-enum _AudioDetailTab { summary, transcript }
-
 enum _AudioClipAction { rename, delete }
 
 enum _TranscriptionLanguage {
@@ -48,7 +46,7 @@ class NotebookAudioSheet extends StatefulWidget {
   const NotebookAudioSheet({
     super.key,
     required this.notebookId,
-    required this.onPagesPressed,
+    this.onPagesPressed,
     this.initialTranscriptionLanguage = 'en',
     this.isTextDocument = false,
     this.startRecording = false,
@@ -61,7 +59,7 @@ class NotebookAudioSheet extends StatefulWidget {
   final String notebookId;
   final bool isTextDocument;
   final bool startRecording;
-  final VoidCallback onPagesPressed;
+  final VoidCallback? onPagesPressed;
   final String initialTranscriptionLanguage;
 
   /// Optional dependencies keep the widget deterministic in tests.
@@ -88,7 +86,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
 
   List<NotebookAudioRecording> _recordings = const [];
   NotebookAudioRecording? _selectedRecording;
-  _AudioDetailTab _detailTab = _AudioDetailTab.summary;
   Timer? _recordingTicker;
   JMLiveAudioTranscriptionSession? _liveTranscriptionSession;
   StreamSubscription<Uint8List>? _liveAudioSubscription;
@@ -330,7 +327,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
       if (mounted && !_isRecording && _recordings.isNotEmpty) {
         setState(() {
           _selectedRecording = _recordings.first;
-          _detailTab = _AudioDetailTab.transcript;
         });
       }
     }();
@@ -578,7 +574,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
         _recordings = _recordings
             .map((item) => item.id == updated.id ? updated : item)
             .toList(growable: false);
-        _detailTab = _AudioDetailTab.transcript;
       });
     } on NotebookAudioTranscriptionFailure catch (error) {
       if (!mounted) return;
@@ -739,7 +734,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
             const SizedBox(width: 48),
             Expanded(
               child: Text(
-                'Audio',
+                widget.isTextDocument ? 'Audio' : 'Recordings & Transcripts',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
@@ -753,13 +748,13 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
           ],
         ),
       ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-        child: _AudioModeSelector(
-          onPagesPressed: () => _closeThen(widget.onPagesPressed),
-          isTextDocument: widget.isTextDocument,
+      if (widget.isTextDocument && widget.onPagesPressed != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          child: _AudioModeSelector(
+            onPagesPressed: () => _closeThen(widget.onPagesPressed!),
+          ),
         ),
-      ),
     ],
   );
 
@@ -872,7 +867,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
                         onTap:
                             () => setState(() {
                               _selectedRecording = recording;
-                              _detailTab = _AudioDetailTab.summary;
                             }),
                       );
                     },
@@ -1276,62 +1270,10 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
 
   Widget _buildRecordingDetail(NotebookAudioRecording recording) => Column(
     children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-        child: _DetailTabSelector(
-          selected: _detailTab,
-          onChanged: (tab) => setState(() => _detailTab = tab),
-        ),
-      ),
-      Expanded(
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          child:
-              _detailTab == _AudioDetailTab.summary
-                  ? _buildSummary(recording)
-                  : _buildTranscript(recording),
-        ),
-      ),
+      Expanded(child: _buildTranscript(recording)),
       _buildPlaybackFooter(recording),
     ],
   );
-
-  Widget _buildSummary(NotebookAudioRecording recording) =>
-      SingleChildScrollView(
-        key: const ValueKey('notebook_audio_summary'),
-        padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              recording.hasTranscript
-                  ? 'The transcript is ready; Summary generation will be '
-                      'connected in a future update'
-                  : 'To generate a summary, transcribe this recording first',
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-            const SizedBox(height: 18),
-            OutlinedButton.icon(
-              key: const ValueKey('notebook_generate_notes_placeholder'),
-              onPressed:
-                  widget.isTextDocument
-                      ? null
-                      : () => _showMessage('Generate Notes is coming soon'),
-              icon: const Icon(Icons.auto_awesome_outlined),
-              label: const Text('Generate Notes'),
-            ),
-            if (!recording.hasTranscript) ...[
-              const SizedBox(height: 10),
-              TextButton(
-                onPressed:
-                    () =>
-                        setState(() => _detailTab = _AudioDetailTab.transcript),
-                child: const Text('Open Transcript'),
-              ),
-            ],
-          ],
-        ),
-      );
 
   Widget _buildTranscript(NotebookAudioRecording recording) {
     if (_isTranscribing ||
@@ -1749,12 +1691,7 @@ class _CompletedAudioCapture {
 }
 
 class _AudioModeSelector extends StatelessWidget {
-  const _AudioModeSelector({
-    required this.onPagesPressed,
-    this.isTextDocument = false,
-  });
-
-  final bool isTextDocument;
+  const _AudioModeSelector({required this.onPagesPressed});
 
   final VoidCallback onPagesPressed;
 
@@ -1772,13 +1709,9 @@ class _AudioModeSelector extends StatelessWidget {
         Expanded(
           child: IconButton(
             key: const ValueKey('notebook_pages_tab'),
-            tooltip: isTextDocument ? 'Outlines' : 'Pages',
+            tooltip: 'Outlines',
             onPressed: onPagesPressed,
-            icon: Icon(
-              isTextDocument
-                  ? Icons.format_list_bulleted
-                  : Icons.description_outlined,
-            ),
+            icon: const Icon(Icons.format_list_bulleted),
           ),
         ),
         const SizedBox(width: 4),
@@ -1799,66 +1732,6 @@ class _AudioModeSelector extends StatelessWidget {
           ),
         ),
       ],
-    ),
-  );
-}
-
-class _DetailTabSelector extends StatelessWidget {
-  const _DetailTabSelector({required this.selected, required this.onChanged});
-
-  final _AudioDetailTab selected;
-  final ValueChanged<_AudioDetailTab> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    height: 44,
-    padding: const EdgeInsets.all(3),
-    decoration: BoxDecoration(
-      color: AppColors.subtleSurfaceOf(context),
-      border: Border.all(color: AppColors.borderOf(context)),
-      borderRadius: BorderRadius.circular(AppRadii.control),
-    ),
-    child: Row(
-      children: _AudioDetailTab.values
-          .map(
-            (tab) => Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Material(
-                  color:
-                      selected == tab
-                          ? AppColors.surfaceOf(context)
-                          : Colors.transparent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadii.small),
-                    side:
-                        selected == tab
-                            ? BorderSide(color: AppColors.borderOf(context))
-                            : BorderSide.none,
-                  ),
-                  child: InkWell(
-                    key: ValueKey('notebook_audio_${tab.name}_tab'),
-                    onTap: () => onChanged(tab),
-                    borderRadius: BorderRadius.circular(AppRadii.small),
-                    child: Center(
-                      child: Text(
-                        tab == _AudioDetailTab.summary
-                            ? 'Summary'
-                            : 'Transcript',
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color:
-                              selected == tab
-                                  ? Theme.of(context).colorScheme.primary
-                                  : AppColors.secondaryTextOf(context),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          )
-          .toList(growable: false),
     ),
   );
 }
