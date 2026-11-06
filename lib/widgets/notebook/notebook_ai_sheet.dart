@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/notebook_audio_storage.dart';
 import '../../services/notebook_notes_service.dart';
+import '../../data/notebook_audio_recording.dart';
 import 'notebook_tool_sheets.dart';
 
 typedef NotebookNoteSource = ({String title, String text});
@@ -10,9 +11,15 @@ class NotebookAiSheet extends StatefulWidget {
     super.key,
     required this.notebookId,
     required this.pageText,
+    this.store,
+    this.generateNotes = generateNotebookNotes,
+    this.onAcceptedSources,
   });
   final String notebookId;
   final List<NotebookNoteSource> pageText;
+  final NotebookAudioStore? store;
+  final Future<String> Function(String) generateNotes;
+  final void Function(List<NotebookAudioRecording>)? onAcceptedSources;
 
   @override
   State<NotebookAiSheet> createState() => _NotebookAiSheetState();
@@ -25,6 +32,7 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
   bool busy = false;
   String? error;
   String? notes;
+  final recordings = <int, NotebookAudioRecording>{};
 
   @override
   void initState() {
@@ -34,27 +42,33 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
 
   Future<void> loadClips() async {
     try {
-      final clips = await LocalNotebookAudioStore().load(widget.notebookId);
+      final clips = await (widget.store ?? LocalNotebookAudioStore()).load(
+        widget.notebookId,
+      );
       if (!mounted) return;
+      for (final clip in clips.where((clip) => clip.hasTranscript)) {
+        recordings[sources.length + recordings.length] = clip;
+      }
       sources.addAll(
         clips
             .where((clip) => clip.hasTranscript)
             .map((clip) => (title: clip.title, text: clip.transcript!.trim())),
       );
     } catch (_) {
-      error = 'Could not load the audio clips. Reopen Ask AI to retry.';
+      error = 'Could not load your recordings\nClose this panel and try again';
     } finally {
       if (mounted) setState(() => loading = false);
     }
   }
 
   Future<void> generate() async {
+    if (busy || selected.isEmpty) return;
     final input = [
       for (var i = 0; i < sources.length; i++)
         if (selected.contains(i)) sources[i].text,
     ].join('\n\n');
     if (input.length > 120000) {
-      setState(() => error = 'Select fewer sources (120,000 character limit).');
+      setState(() => error = 'Choose fewer recordings for this note');
       return;
     }
     setState(() {
@@ -63,7 +77,7 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
       notes = null;
     });
     try {
-      final result = await generateNotebookNotes(input);
+      final result = await widget.generateNotes(input);
       if (mounted) setState(() => notes = result);
     } catch (e) {
       if (mounted) {
@@ -72,7 +86,7 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
               error =
                   e is FormatException
                       ? e.message
-                      : 'Could not reach BART. Check your sign-in, Tailscale connection and computer, then retry.',
+                      : 'Could not create your audio notes\nPlease try again',
         );
       }
     } finally {
@@ -82,12 +96,12 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
 
   @override
   Widget build(BuildContext context) => NotebookSettingsSheet(
-    title: 'Ask AI',
+    title: 'Audio notes',
     children: [
       if (loading) const LinearProgressIndicator(),
       if (!loading && sources.isEmpty)
         const Text(
-          'Transcribe an audio clip or extract image text in this notebook first.',
+          'Your transcribed recordings will appear here\nAdd one in Recordings & transcripts to get started',
         ),
       for (var i = 0; i < sources.length; i++)
         CheckboxListTile(
@@ -119,7 +133,14 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
       if (notes != null) ...[
         SelectableText(notes!),
         TextButton(
-          onPressed: () => Navigator.pop(context, notes),
+          onPressed: () {
+            widget.onAcceptedSources?.call([
+              for (var i = 0; i < sources.length; i++)
+                if (selected.contains(i) && recordings[i] != null)
+                  recordings[i]!,
+            ]);
+            Navigator.pop(context, notes);
+          },
           child: const Text('Add notes to page'),
         ),
       ],

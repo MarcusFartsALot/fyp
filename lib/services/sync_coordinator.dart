@@ -5,6 +5,7 @@ import '../repositories/annotation_repository.dart';
 import '../repositories/folder_repository.dart';
 import '../repositories/notebook_repository.dart';
 import '../repositories/textdoc_repository.dart';
+import '../repositories/capture_history_repository.dart';
 import 'connectivity_service.dart';
 import 'manual_sync_selection.dart';
 import 'sync_preference_service.dart';
@@ -70,6 +71,13 @@ class SyncCoordinator {
         manual: manual,
         selection: selection,
       );
+      if (!await CaptureHistoryRepository().synchronize(
+        userId,
+        manual: manual,
+        selection: selection,
+      )) {
+        result = ManualSyncResult.failed;
+      }
       if (failures.isNotEmpty) result = ManualSyncResult.failed;
     } catch (_) {
       result = ManualSyncResult.failed;

@@ -1,3 +1,7 @@
+import 'package:jm_notes/data/ai_notes.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:jm_notes/providers/ai_notes_provider.dart';
+import 'support/fake_ai_notes_flow.dart';
 import 'package:jm_notes/theme/app_theme.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -28,6 +32,7 @@ class MemoryTextDocRepo implements TextDocRepository {
     required String userId,
     required List<dynamic> contentDelta,
     required String plainText,
+    AiNotesResult? aiResult,
   }) async {
     document = document.copyWith(
       contentDelta: contentDelta,
@@ -58,6 +63,7 @@ void main() {
     MemoryTextDocRepo repo, {
     double width = 390,
     ThemeData? theme,
+    FakeAiNotesFlow? aiFlow,
   }) async {
     tester.view.physicalSize = Size(width, 844);
     tester.view.devicePixelRatio = 1;
@@ -72,7 +78,20 @@ void main() {
     }
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [textDocRepositoryProvider.overrideWithValue(repo)],
+        overrides: [
+          textDocRepositoryProvider.overrideWithValue(repo),
+          if (aiFlow != null) aiNotesFlowProvider.overrideWithValue(aiFlow),
+          if (aiFlow != null)
+            currentUserProvider.overrideWithValue(
+              const User(
+                id: 'user',
+                appMetadata: {},
+                userMetadata: {},
+                aud: 'authenticated',
+                createdAt: '2026-01-01T00:00:00Z',
+              ),
+            ),
+        ],
         child: RepaintBoundary(
           key: boundary,
           child: MaterialApp(
@@ -103,6 +122,31 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'Text Doc sparkle appends once and saves without replacing selected content',
+    (tester) async {
+      final repo = MemoryTextDocRepo();
+      repo.document = repo.document.copyWith(
+        contentDelta: [
+          {'insert': 'My original notes\n'},
+        ],
+        plainText: 'My original notes\n',
+      );
+      final flow = FakeAiNotesFlow(repeatDelivery: true);
+      await mount(tester, repo, aiFlow: flow, width: 320);
+      await tester.tap(find.byTooltip('AI study notes'));
+      await tester.pumpAndSettle();
+      expect(flow.documents, ['doc']);
+      expect(repo.document.plainText, startsWith('My original notes'));
+      expect(
+        'Workshop notes'.allMatches(repo.document.plainText),
+        hasLength(1),
+      );
+      expect(repo.document.plainText, contains('Keep important ideas'));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final dark in [false, true]) {
     testWidgets(

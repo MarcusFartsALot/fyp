@@ -6,6 +6,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/page_model.dart';
+import '../data/ai_notes.dart';
+import 'capture_history_repository.dart';
 import '../data/quicknote_model.dart';
 import '../data/sync_status.dart';
 import '../data/text_document_model.dart';
@@ -189,13 +191,16 @@ class TextDocRepository {
     required String userId,
     required List<dynamic> contentDelta,
     required String plainText,
+    AiNotesResult? aiResult,
   }) async {
     await _requireOwnedPage(pageId: pageId, userId: userId);
     final current = await getOrCreateTextDocument(pageId);
     final unchanged =
         jsonEncode(current.contentDelta) == jsonEncode(contentDelta) &&
         current.plainText == plainText;
-    if (unchanged) {
+    final historyRepository = CaptureHistoryRepository(local: _local);
+    final capture = await historyRepository.stage(userId, aiResult);
+    if (unchanged && capture == null) {
       if (current.syncStatus != SyncStatus.synced) {
         final page = await _local.getPageById(pageId);
         if (page != null) unawaited(_queueLatestContentPush(page));
@@ -213,7 +218,12 @@ class TextDocRepository {
               ? SyncStatus.pendingCreate
               : SyncStatus.pendingUpdate,
     );
-    await _local.upsertTextDocument(updated);
+    try {
+      await _local.upsertTextDocument(updated, capture: capture);
+    } catch (_) {
+      await historyRepository.discardUncommitted(capture);
+      rethrow;
+    }
     await recordContentEdit(
       pageId: pageId,
       userId: userId,

@@ -46,7 +46,9 @@ import '../../../widgets/pages/document_workspace.dart';
 import '../../../services/quicknote_attachment_storage.dart';
 import '../../../widgets/pages/quicknote_original_sheet.dart';
 import '../../../providers/ocr_provider.dart';
-import '../../../widgets/notebook/notebook_ai_sheet.dart';
+import '../../../providers/ai_notes_provider.dart';
+import '../../../data/ai_notes.dart';
+import '../../../services/ai_notes_canvas_layout.dart';
 import '../../../services/ocr_canvas_text.dart';
 
 class NotebooksEditorScreen extends ConsumerStatefulWidget {
@@ -81,6 +83,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
   bool _exportHandoff = false;
   NotebookExportControl? _exportControl;
   bool _ocrBusy = false;
+  bool _aiBusy = false;
   String _exportProgress = '';
   List<NotebookElement> _elements = [];
   final Map<String, List<List<NotebookElement>>> _pageUndo = {};
@@ -1244,39 +1247,104 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
   Future<void> _showAskAi() async {
     final notebook = _notebook;
     final page = _currentPage;
-    if (notebook == null || page == null) return;
+    if (notebook == null || page == null || _aiBusy || _ocrBusy) return;
     _finishTextEditing();
-    final sources = <NotebookNoteSource>[];
-    for (final (index, p) in _pages.indexed) {
-      final elements =
-          p.id == page.id ? _elements : _saves.pendingFor(p.id) ?? p.elements;
-      for (final box in elements.whereType<TextElement>()) {
-        if (box.text.trim().isEmpty) continue;
-        final kind = box.id.startsWith('ocr-') ? 'Image text' : 'Page text';
-        sources.add((
-          title: '$kind · Page ${index + 1}',
-          text: box.text.trim(),
-        ));
+    _endInteraction();
+    setState(() => _aiBusy = true);
+    try {
+      await ref
+          .read(aiNotesFlowProvider)
+          .run(
+            context,
+            documentId: widget.page.id,
+            userId: widget.page.userId,
+            title: widget.page.pageTitle ?? 'this document',
+            onSave: (result) async {
+              if (!mounted ||
+                  ref.read(currentUserProvider)?.id != widget.page.userId ||
+                  result.documentId != widget.page.id) {
+                throw const AiNotesException(
+                  'This document or account is no longer open',
+                );
+              }
+              if (!await _flushSave()) {
+                throw const AiNotesException(
+                  'Save your current page before adding the AI notes',
+                );
+              }
+              final now = DateTime.now().toUtc();
+              final prototype = NotebookPage.paper(
+                id: 'layout',
+                notebookId: widget.page.id,
+                pageNumber: 1,
+                paperTemplate: notebook.defaultPaperTemplate,
+                now: now,
+              );
+              final content = layoutAiNotes(
+                result,
+                pageAspectRatio: notebookDisplayRatio(notebook, prototype),
+              );
+              if (content.isEmpty) {
+                throw const AiNotesException('The AI returned no notes to add');
+              }
+              final generated = [
+                for (var i = 0; i < content.length; i++)
+                  NotebookPage.paper(
+                    id: _uuid.v5(
+                      Namespace.url.value,
+                      'jm-ai:${widget.page.id}:${result.jobId}:$i',
+                    ),
+                    notebookId: widget.page.id,
+                    pageNumber: 0,
+                    paperTemplate: notebook.defaultPaperTemplate,
+                    now: now,
+                  ).copyWith(elements: content[i]),
+              ];
+              final saved = await ref
+                  .read(notebookRepositoryProvider)
+                  .appendAiPages(
+                    page: widget.page,
+                    generated: generated,
+                    aiResult: result,
+                  );
+              if (result.sources.isNotEmpty) {
+                unawaited(
+                  ref
+                      .read(syncCoordinatorProvider)
+                      .synchronizeNow(widget.page.userId, manual: false),
+                );
+              }
+              if (!mounted) return;
+              setState(() {
+                final ids = saved.map((p) => p.id).toSet();
+                _pages = [..._pages.where((p) => !ids.contains(p.id)), ...saved]
+                  ..sort((a, b) => a.pageNumber.compareTo(b.pageNumber));
+                _currentPageId = saved.first.id;
+                _elements = List.of(saved.first.elements);
+                _selectedElementId = saved.first.elements.firstOrNull?.id;
+                _readingMode = false;
+                _tool = NotebookTool.select;
+              });
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) {
+                  unawaited(
+                    _pageNavigationController.animateToPage(saved.first.id),
+                  );
+                }
+              });
+            },
+          );
+    } catch (error) {
+      if (mounted) {
+        _documentMessage(
+          error is AiNotesException
+              ? error.message
+              : 'Could not open AI study notes',
+        );
       }
+    } finally {
+      if (mounted) setState(() => _aiBusy = false);
     }
-    final notes = await showNotebookSheet<String>(
-      context,
-      NotebookAiSheet(notebookId: notebook.pageId, pageText: sources),
-    );
-    if (!mounted || notes == null || page.id != _currentPageId) return;
-    final element = ocrCanvasTextBox(
-      [
-        {'insert': notes},
-      ],
-      id: _uuid.v4(),
-      zIndex: _nextZIndex,
-      pageAspectRatio: notebookDisplayRatio(notebook, page),
-    );
-    if (element == null) return;
-    _recordHistory();
-    setState(() => _elements = [..._elements, element]);
-    _scheduleSave();
-    _documentMessage('Generated notes added to this page');
   }
 
   Future<void> _imageToText() async {

@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../data/ai_notes.dart';
+import 'capture_history_repository.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -250,6 +252,34 @@ class NotebookRepository {
     await _emit(page.id, contentChanged: true);
     unawaited(_queueLatestPagePush(notebookPage.id, page.userId));
     return notebookPage;
+  }
+
+  Future<List<NotebookPage>> appendAiPages({
+    required NotePage page,
+    required List<NotebookPage> generated,
+    AiNotesResult? aiResult,
+  }) async {
+    if (page.pageType != PageType.notebook &&
+        page.pageType != PageType.quicknote) {
+      throw StateError('This document is not a canvas notebook');
+    }
+    final historyRepository = CaptureHistoryRepository(local: _local);
+    final capture = await historyRepository.stage(page.userId, aiResult);
+    final ({List<NotebookPage> pages, bool inserted}) saved;
+    try {
+      saved = await _local.appendOwnedNotebookPages(
+        notebookId: page.id,
+        userId: page.userId,
+        pages: generated,
+        capture: capture,
+      );
+    } catch (_) {
+      await historyRepository.discardUncommitted(capture);
+      rethrow;
+    }
+    await _emit(page.id, contentChanged: saved.inserted);
+    unawaited(syncNotebook(pageId: page.id, userId: page.userId));
+    return saved.pages;
   }
 
   Future<NotebookPage> copyNotebookPage({

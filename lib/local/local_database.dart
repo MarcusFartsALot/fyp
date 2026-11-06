@@ -10,6 +10,7 @@
 //   path_provider: ^2.1.0
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
@@ -23,9 +24,28 @@ import '../data/quicknote_model.dart';
 import '../data/text_document_model.dart';
 import '../data/annotation_model.dart';
 import '../data/sync_status.dart';
+import '../data/capture_history.dart';
+import '../services/capture_archive_store.dart';
 
 class LocalDatabase {
-  LocalDatabase._();
+  LocalDatabase._()
+    : _documents = getApplicationDocumentsDirectory,
+      _factory = null;
+
+  /// Opens the production schema with an isolated directory and SQLite driver.
+  LocalDatabase.forTesting({
+    required Future<Directory> Function() documents,
+    required DatabaseFactory factory,
+  }) : _documents = documents,
+       _factory = factory;
+  final Future<Directory> Function() _documents;
+  final DatabaseFactory? _factory;
+
+  Future<void> close() async {
+    await _db?.close();
+    _db = null;
+  }
+
   static final LocalDatabase instance = LocalDatabase._();
 
   static const _dbName = 'jm_notes_local.db';
@@ -37,7 +57,7 @@ class LocalDatabase {
   // v7: account-scoped, rebuildable search text and thumbnail cache.
   // v8: repair missing favourite columns in databases already marked v7.
   // v9: explicitly saved, account-scoped local live transcripts (not synced).
-  static const _dbVersion = 9;
+  static const _dbVersion = 10;
 
   Database? _db;
 
@@ -80,40 +100,111 @@ class LocalDatabase {
   }
 
   Future<Database> _open() async {
-    final dir = await getApplicationDocumentsDirectory();
+    final dir = await _documents();
     final path = p.join(dir.path, _dbName);
-    return openDatabase(
+    return (_factory ?? databaseFactory).openDatabase(
       path,
-      version: _dbVersion,
-      onCreate: (db, version) async {
-        await _createFoldersTable(db);
-        await _createPagesTables(db);
-        await _createNotebookTables(db);
-        await _createSearchCache(db);
-        await _createLiveTranscripts(db);
-      },
-      onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
+      options: OpenDatabaseOptions(
+        version: _dbVersion,
+        onCreate: (db, version) async {
+          await _createFoldersTable(db);
           await _createPagesTables(db);
-        } else if (oldVersion < 3) {
-          await _migrateV2ToV3(db);
-        }
-        if (oldVersion < 4) {
           await _createNotebookTables(db);
-        }
-        if (oldVersion >= 4 && oldVersion < 5) {
-          await _migrateV4ToV5(db);
-        }
-        if (oldVersion < 8) {
-          await _migrateFavourites(db);
           await _createSearchCache(db);
-        }
-        if (oldVersion < 9) await _createLiveTranscripts(db);
-      },
+          await _createLiveTranscripts(db);
+          await _createCaptureHistory(db);
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await _createPagesTables(db);
+          } else if (oldVersion < 3) {
+            await _migrateV2ToV3(db);
+          }
+          if (oldVersion < 4) {
+            await _createNotebookTables(db);
+          }
+          if (oldVersion >= 4 && oldVersion < 5) {
+            await _migrateV4ToV5(db);
+          }
+          if (oldVersion < 8) {
+            await _migrateFavourites(db);
+            await _createSearchCache(db);
+          }
+          if (oldVersion < 9) await _createLiveTranscripts(db);
+          if (oldVersion < 10) await _createCaptureHistory(db);
+        },
+      ),
     );
   }
 
   // Keep the v9 schema for upgrade compatibility; never delete existing user data.
+  Future<void> _createCaptureHistory(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS capture_history (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, page_id TEXT NOT NULL,
+      payload TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0
+    )''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS capture_history_pending ON capture_history(user_id, synced)',
+    );
+  }
+
+  Future<void> _queueCapture(
+    DatabaseExecutor txn,
+    CaptureHistory? history,
+    String pageId,
+  ) async {
+    if (history == null) return;
+    final owner = await txn.query(
+      'pages',
+      columns: ['id'],
+      where: 'id = ? AND user_id = ? AND deleted_at IS NULL',
+      whereArgs: [pageId, history.userId],
+    );
+    if (history.pageId != pageId || owner.isEmpty) {
+      throw StateError('Invalid capture document');
+    }
+    await txn.insert('capture_history', {
+      'id': history.id,
+      'user_id': history.userId,
+      'page_id': pageId,
+      'payload': jsonEncode(history.payload),
+      'synced': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
+  CaptureHistory _captureFromRow(Map<String, Object?> row) => CaptureHistory(
+    id: row['id'] as String,
+    userId: row['user_id'] as String,
+    pageId: row['page_id'] as String,
+    payload: jsonDecode(row['payload'] as String) as Map<String, dynamic>,
+  );
+
+  Future<CaptureHistory?> getCaptureHistory(String userId, String id) async {
+    final rows = await (await _database).query(
+      'capture_history',
+      where: 'id = ? AND user_id = ?',
+      whereArgs: [id, userId],
+    );
+    return rows.isEmpty ? null : _captureFromRow(rows.single);
+  }
+
+  Future<List<CaptureHistory>> pendingCaptureHistory(String userId) async =>
+      (await (await _database).query(
+        'capture_history',
+        where: 'user_id = ? AND synced = 0',
+        whereArgs: [userId],
+        orderBy: 'rowid',
+      )).map(_captureFromRow).toList();
+
+  Future<void> markCaptureHistorySynced(String userId, String id) async {
+    await (await _database).update(
+      'capture_history',
+      {'synced': 1},
+      where: 'id = ? AND user_id = ?',
+      whereArgs: [id, userId],
+    );
+  }
+
   Future<void> _createLiveTranscripts(Database db) => db.execute('''
     CREATE TABLE IF NOT EXISTS live_transcripts (
       id TEXT NOT NULL, user_id TEXT NOT NULL, title TEXT NOT NULL,
@@ -717,13 +808,19 @@ class LocalDatabase {
 
   // ── NotePage Drafts ───────────────────────────────────────────────────────
 
-  Future<void> upsertTextDocument(TextDocument document) async {
+  Future<void> upsertTextDocument(
+    TextDocument document, {
+    CaptureHistory? capture,
+  }) async {
     final db = await _database;
-    await db.insert(
-      'text_documents',
-      document.toLocalMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.transaction((txn) async {
+      await _queueCapture(txn, capture, document.pageId);
+      await txn.insert(
+        'text_documents',
+        document.toLocalMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
   }
 
   Future<TextDocument?> getTextDocument(String pageId) async {
@@ -854,6 +951,69 @@ class LocalDatabase {
     );
   }
 
+  /// All generated sheets commit together. Deterministic IDs make a save retry
+  /// idempotent without overwriting a sheet the user has subsequently edited.
+  Future<({List<NotebookPage> pages, bool inserted})> appendOwnedNotebookPages({
+    required String notebookId,
+    required String userId,
+    required List<NotebookPage> pages,
+    CaptureHistory? capture,
+  }) async {
+    if (pages.isEmpty ||
+        pages.length > 60 ||
+        pages.any((p) => p.notebookId != notebookId) ||
+        pages.map((p) => p.id).toSet().length != pages.length) {
+      throw StateError('Invalid generated pages');
+    }
+    final db = await _database;
+    return db.transaction((txn) async {
+      final owner = await txn.query(
+        'pages',
+        where: 'id = ? AND user_id = ? AND deleted_at IS NULL',
+        whereArgs: [notebookId, userId],
+        limit: 1,
+      );
+      if (owner.isEmpty) {
+        throw StateError('This document is no longer available');
+      }
+      await _queueCapture(txn, capture, notebookId);
+      final existing = <NotebookPage>[];
+      for (final page in pages) {
+        final rows = await txn.query(
+          'notebook_pages',
+          where: 'id = ?',
+          whereArgs: [page.id],
+          limit: 1,
+        );
+        if (rows.isNotEmpty) {
+          final saved = NotebookPage.fromLocalMap(rows.single);
+          if (saved.notebookId != notebookId || saved.deletedAt != null) {
+            throw StateError('The generated pages are no longer available');
+          }
+          existing.add(saved);
+        }
+      }
+      if (existing.isNotEmpty) {
+        if (existing.length != pages.length) {
+          throw StateError('Could not verify all generated pages');
+        }
+        return (pages: existing, inserted: false);
+      }
+      final maximum = await txn.rawQuery(
+        'SELECT MAX(page_number) AS last_number FROM notebook_pages WHERE notebook_id = ?',
+        [notebookId],
+      );
+      final start = (maximum.single['last_number'] as num?)?.toInt() ?? 0;
+      final saved = <NotebookPage>[];
+      for (var i = 0; i < pages.length; i++) {
+        final page = pages[i].copyWith(pageNumber: start + i + 1);
+        await txn.insert('notebook_pages', page.toLocalMap());
+        saved.add(page);
+      }
+      return (pages: saved, inserted: true);
+    });
+  }
+
   Future<NotebookPage?> getNotebookPage(String id) async {
     final db = await _database;
     final rows = await db.query(
@@ -925,7 +1085,23 @@ class LocalDatabase {
 
   Future<void> deletePageContentRows(String pageId) async {
     final db = await _database;
+    final captures = await db.query(
+      'capture_history',
+      where: 'page_id = ?',
+      whereArgs: [pageId],
+    );
+    for (final row in captures) {
+      await CaptureArchiveStore().remove(
+        row['user_id'] as String,
+        row['id'] as String,
+      );
+    }
     await db.transaction((txn) async {
+      await txn.delete(
+        'capture_history',
+        where: 'page_id = ?',
+        whereArgs: [pageId],
+      );
       await txn.delete(
         'text_documents',
         where: 'page_id = ?',

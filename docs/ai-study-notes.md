@@ -1,0 +1,125 @@
+# AI study notes
+
+The sparkle menu is shared by Text Docs, Notebooks and Quick Notes. **From images** runs the automatic image-to-summary pipeline. **From audio** opens the restored BART transcript summarization path for the audio team. Ordinary **Image to text** remains a separate crop-and-review tool.
+
+## Using images
+
+1. Run `C:\Users\junqu\Desktop\FYP LLM Lab\api\Start_AI_Server.ps1` and keep the PC awake
+2. Connect the phone and PC to the same Tailscale tailnet
+3. Open a document, tap sparkle, then **From images**
+4. Add images using **Camera**, **Gallery** or **Glasses**
+5. Keep them in reading order and tap **Create study notes**
+
+The normal generation screen shows one looping writing animation and **Creating your notes**. It does not display infrastructure names, model/OCR stages or fake percentages. Cancel stays available. Reduced motion is respected. The animation introduces no minimum wait and remains visible during the outgoing fade so the selection screen does not flash after saving.
+
+Text Docs append formatted headings, lists and text below existing content. Notebooks and Quick Notes append new sheets with editable, movable text boxes. Existing content remains in place. Job IDs protect retries from duplicate insertion.
+
+Start with 1–3 clear English images. The model produces English notes. Unclear handwriting, other languages, equations and diagrams need separate evaluation. Good OCR and source checks do not guarantee a correct summary.
+
+## Pipeline
+
+```text
+Gallery / phone camera / glasses images
+  -> private temporary copies on phone
+  -> whole-image ML Kit detection and recognition
+  -> extracted text in image order
+  -> authenticated REST/JSON over private Tailscale HTTPS
+  -> existing trained Qwen3-4B adapter and source checker on PC
+  -> formatted notes
+  -> local save in originating document
+  -> existing Supabase synchronization
+```
+
+ML Kit detects text regions and recognizes their words in one pass. This path does not add YOLO or Paddle. A general object detector would not recover OCR words, and another model would add processing and image transfer. See [ML Kit text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2).
+
+Long inputs are partitioned without silent truncation. Small image texts are packed together to reduce model calls. When several batches are required, checked notes are assembled in source order, without a second generative synthesis pass. Overlapping topics can therefore repeat between batches. Charts and non-text visual meaning are not inferred.
+
+## Wireless setup
+
+The real model addresses are held only in the Git-ignored `.local/ai-notes.json` developer file and supplied at build time. The app has no address-entry menu. Before a job starts, it chooses an available approved host and keeps that host for the entire request.
+
+Use `tools/ai-notes.ps1` to configure, validate, check, run or build. See [ai-demo-setup.md](ai-demo-setup.md) for exact PC/laptop migration steps, required services, free-plan details and security boundaries. No real private hostname belongs in the committable guide or example.
+
+## Audio handoff for teammates
+
+**From audio** uses the originating document ID and its saved transcripts. The existing integration is restored:
+
+| File | Responsibility |
+| --- | --- |
+| `lib/widgets/notebook/notebook_ai_sheet.dart` | Choose transcripts, generate audio notes and return accepted text |
+| `lib/services/notebook_notes_service.dart` | `generateNotebookNotes`: request `transcription-session` with `purpose: notes`, then call `/bart/summarize` |
+| `lib/services/notebook_audio_storage.dart` | Document-scoped recording and transcript storage |
+
+The accepted result passes through the same owner-checked document insertion callbacks as image notes. The BART server and Edge Function remain the audio team's responsibility. The image API does not replace them. Tests inject saved transcripts and a generator; they do not claim a live BART-server test.
+
+## Flutter code map
+
+| File | Responsibility |
+| --- | --- |
+| `lib/widgets/pages/ai_notes_flow.dart` | Shared source menu, photo acquisition, audio handoff, cancellation and automatic save orchestration |
+| `lib/widgets/pages/ai_notes_presentation.dart` | Source controls, image previews and vector writing animation |
+| `lib/services/ai_image_batch.dart` | Owned image cache, limits and whole-image ML Kit OCR |
+| `lib/services/ai_notes_client.dart` | Account-bound jobs, polling, retry identity, cancellation and user-facing errors |
+| `lib/config/ai_notes_config.dart` | Validated compile-time private host list |
+| `lib/services/ai_notes_connection.dart` | Bounded selection before submitting a job |
+| `lib/data/ai_notes.dart` | Markdown parsing and Quill formatting |
+| `lib/services/ai_notes_canvas_layout.dart` | Paginated movable canvas text boxes |
+| `lib/providers/ai_notes_provider.dart` | Current account/session wiring |
+| `lib/screens/pages/textdoc/textdoc_editor_screen.dart` | Text Doc append and serialized autosave |
+| `lib/screens/pages/notebooks/notebooks_editor_screen.dart` | Notebook and Quick Note insertion |
+| `lib/local/local_database.dart` | Owner-checked atomic canvas-page append |
+
+## Desktop backend
+
+Backend files and weights remain outside this Git repository in `C:\Users\junqu\Desktop\FYP LLM Lab`:
+
+| Lab path | Responsibility |
+| --- | --- |
+| `api/Start_AI_Server.ps1` | Start the existing virtual environment with its offline cache |
+| `api/app.py` | Validated REST endpoints |
+| `api/auth.py` | Verify bearer sessions through Supabase Auth |
+| `api/jobs.py` | Queue, ownership, idempotency, expiry and cancellation |
+| `api/engine.py` | Input partitioning, model calls and checked output |
+| `training/study_notes/notes_runtime.py` | Existing model runtime with cooperative generation cancellation |
+| `api/test_api.py` | API security, retry and cancellation tests |
+| `api/smoke_model.py` | Run Desktop `INPUT.txt` through the real model |
+
+Server-local configuration contains the existing Supabase URL/public client key. Every request requires a verified session. No service-role key is embedded in Flutter. Source images are not uploaded to the PC.
+
+All REST endpoints require `Authorization: Bearer <current Supabase access token>`:
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/v1/health` | Compatibility and authentication check |
+| POST | `/v1/jobs` | Ordered OCR texts, document UUID and request UUID |
+| GET | `/v1/jobs/{job_id}` | Stage/counts and completed result |
+| DELETE | `/v1/jobs/{job_id}` | Cancel/release an owned job |
+| DELETE | `/v1/requests/{request_id}` | Cancel even if the create response was lost |
+
+Returned job/document IDs and source count must match before insertion. The server derives account ownership from verified Auth. It does not write documents directly; the phone rechecks its account and saves through the existing repositories.
+
+## Limits and recovery
+
+- Up to 20 images, 25 MB each and 200 MB overall
+- At least 8 readable words per image, 40,000 characters per image and 180,000 overall
+- One GPU worker, four active jobs overall and two per account
+- Short HTTP requests with background model jobs, rather than one long HTTP response
+- Completed/cancelled results expire after 20 minutes; abandoned active work is cancelled after 30 minutes
+- Cancellation prevents late insertion and asks the PC to stop; native OCR/model loading/source checking may finish their current operation first
+- Phone-owned copies are removed after reads finish; gallery originals remain untouched
+- Abandoned workspaces older than one day are reclaimed when a new batch is created
+- Killed app/server processes do not durably resume jobs or insert results automatically on restart
+- Retry polls the same known job; a lost create response reuses its request UUID
+- Save failures allow saving again without regenerating or duplicating notes
+
+Keep the generation screen open for this foreground prototype. The first request loads the models. One saved OCR smoke sample took approximately 43 seconds including cold startup; this is a single measurement, not a latency or accuracy guarantee.
+
+## Validation
+
+```powershell
+flutter analyze --no-pub
+flutter test --no-pub test/ai_notes_test.dart test/ai_notes_presentation_test.dart test/textdoc_redesign_test.dart test/notebook_editor_regression_test.dart
+& 'C:\Users\junqu\Desktop\FYP LLM Lab\training\study_notes\.venv\Scripts\python.exe' -m unittest discover -s 'C:\Users\junqu\Desktop\FYP LLM Lab\api' -p test_api.py -v
+```
+
+Use a test document for live generation because successful image results save automatically. Check cancellation during OCR/generation, save retry, reopening and subsequent requests.

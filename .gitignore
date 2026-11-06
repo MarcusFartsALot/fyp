@@ -46,3 +46,6 @@ app.*.map.json
 
 # Allow the shared team debug keystore
 !debug.keystore
+
+# Developer-only endpoint configuration; commit the example, never this folder.
+/.local/

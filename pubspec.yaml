@@ -34,7 +34,7 @@ dependencies:
   # Device-local, in-app playback for Notebook recordings.
   just_audio: ^0.10.6
 
-  # HTTP client for Claude API
+  # HTTP client
   dio: ^5.4.3+1
 
   # Image Handling
@@ -88,6 +88,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^3.0.0
+  sqflite_common_ffi: 2.3.6
 
 flutter:
   uses-material-design: true

@@ -25,9 +25,8 @@ extension NotebookAudioTranscriptionStatusX
 
 /// Device-local metadata for one Notebook audio clip.
 ///
-/// Notebook audio currently has no matching Supabase table. Keeping this
-/// model local avoids silently changing the team's backend contract while
-/// still making recordings and completed Whisper transcripts durable.
+/// Recordings stay local until selected for accepted AI study notes. That
+/// workflow archives its sources separately in Supabase's audio_captures.
 class NotebookAudioRecording {
   const NotebookAudioRecording({
     required this.id,

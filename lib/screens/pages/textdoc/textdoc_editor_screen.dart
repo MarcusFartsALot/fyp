@@ -18,6 +18,8 @@ import '../../../data/table_embed_model.dart';
 import '../../../data/textdoc_attachment_embed.dart';
 import '../../../data/structured_ocr.dart';
 import '../../../providers/ocr_provider.dart';
+import '../../../providers/ai_notes_provider.dart';
+import '../../../data/ai_notes.dart';
 import '../../../data/text_document_model.dart';
 import '../../../providers/providers.dart';
 import '../../../providers/notification_provider.dart';
@@ -102,6 +104,8 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   bool _tableRepairScheduled = false;
   bool _isHandlingAttachment = false;
   bool _loaded = false;
+  bool _aiBusy = false;
+  final Set<String> _insertedAiJobs = {};
 
   void _dismissKeyboard() {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -225,11 +229,15 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
     });
   }
 
-  Future<void> _saveCurrentContent() => _enqueueSave(_currentSnapshot);
+  Future<void> _saveCurrentContent({AiNotesResult? aiResult}) =>
+      _enqueueSave(_currentSnapshot, aiResult: aiResult);
 
-  Future<void> _enqueueSave(_TextDocSnapshot snapshot) {
+  Future<void> _enqueueSave(
+    _TextDocSnapshot snapshot, {
+    AiNotesResult? aiResult,
+  }) {
     final cacheKey = snapshot.cacheKey;
-    if (!_loaded || cacheKey == _lastRequestedContent) {
+    if (!_loaded || (cacheKey == _lastRequestedContent && aiResult == null)) {
       return _saveQueue;
     }
     // Compare against the most recently requested snapshot, rather than every
@@ -238,7 +246,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
     _lastRequestedContent = cacheKey;
     final queued = _saveQueue.catchError((Object _) {}).then<void>((_) async {
       try {
-        await _persistSnapshot(snapshot);
+        await _persistSnapshot(snapshot, aiResult: aiResult);
         _lastPersistedContent = cacheKey;
         _saveError = null;
       } catch (error) {
@@ -255,7 +263,10 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
     return queued;
   }
 
-  Future<void> _persistSnapshot(_TextDocSnapshot snapshot) async {
+  Future<void> _persistSnapshot(
+    _TextDocSnapshot snapshot, {
+    AiNotesResult? aiResult,
+  }) async {
     if ((_currentPage.pageTitle ?? '') != snapshot.title) {
       _currentPage = await _repository.editPage(
         _currentPage,
@@ -267,6 +278,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
       userId: widget.page.userId,
       contentDelta: snapshot.delta,
       plainText: snapshot.plainText,
+      aiResult: aiResult,
     );
     // Home can stay mounted behind the workspace; its autoDispose cache may
     // otherwise survive content-only edits with unchanged page metadata.
@@ -514,6 +526,71 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   }
 
   Future<void> _recordAudio() => _showAudio(startRecording: true);
+
+  Future<void> _showAiNotes() async {
+    if (_aiBusy || !_loaded || _isHandlingAttachment) return;
+    _dismissKeyboard();
+    setState(() => _aiBusy = true);
+    try {
+      await ref
+          .read(aiNotesFlowProvider)
+          .run(
+            context,
+            documentId: widget.page.id,
+            userId: widget.page.userId,
+            title: _documentTitle,
+            onSave: (result) async {
+              if (!mounted ||
+                  ref.read(currentUserProvider)?.id != widget.page.userId ||
+                  result.documentId != widget.page.id) {
+                throw const AiNotesException(
+                  'This document or account is no longer open',
+                );
+              }
+              if (!_insertedAiJobs.contains(result.jobId)) {
+                final added = appendRecognizedDocument(
+                  _controller,
+                  quill.Document.fromJson(result.delta),
+                );
+                if (!added) {
+                  throw const AiNotesException(
+                    'The AI returned no notes to add',
+                  );
+                }
+                _insertedAiJobs.add(result.jobId);
+              }
+              _debounce?.cancel();
+              await _saveCurrentContent(aiResult: result);
+              if (result.sources.isNotEmpty) {
+                unawaited(
+                  ref
+                      .read(syncCoordinatorProvider)
+                      .synchronizeNow(widget.page.userId, manual: false),
+                );
+              }
+              if (mounted && _editorScrollController.hasClients) {
+                unawaited(
+                  _editorScrollController.animateTo(
+                    _editorScrollController.position.maxScrollExtent,
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOut,
+                  ),
+                );
+              }
+            },
+          );
+    } catch (error) {
+      if (mounted) {
+        _showEditorMessage(
+          error is AiNotesException
+              ? error.message
+              : 'Could not open AI study notes',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _aiBusy = false);
+    }
+  }
 
   Future<void> _attachFile() async {
     await _runAttachmentTask(() async {
@@ -1068,6 +1145,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
               onTable: _insertTable,
               onAudio: _recordAudio,
               onImageToText: () => _scanText(documentMode: true),
+              onAskAi: _showAiNotes,
               onShare: _showShare,
               enabled: _loaded && !_isExiting,
             ),

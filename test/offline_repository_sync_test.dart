@@ -1,3 +1,4 @@
+import 'package:jm_notes/data/capture_history.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -31,7 +32,10 @@ class _Local extends MemoryLibrary {
   @override
   Future<TextDocument?> getTextDocument(String id) async => documents[id];
   @override
-  Future<void> upsertTextDocument(TextDocument document) async {
+  Future<void> upsertTextDocument(
+    TextDocument document, {
+    CaptureHistory? capture,
+  }) async {
     documents[document.pageId] = document;
   }
 

@@ -1,3 +1,4 @@
+import 'package:jm_notes/data/capture_history.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jm_notes/data/library_item.dart';
@@ -45,7 +46,10 @@ class _EditLocal extends MemoryLibrary {
   @override
   Future<TextDocument?> getTextDocument(String id) async => documents[id];
   @override
-  Future<void> upsertTextDocument(TextDocument doc) async {
+  Future<void> upsertTextDocument(
+    TextDocument doc, {
+    CaptureHistory? capture,
+  }) async {
     documents[doc.pageId] = doc;
   }
 

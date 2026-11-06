@@ -19,6 +19,7 @@ class TextDocNavigation extends StatelessWidget {
     required this.onAudio,
     required this.onShare,
     this.onImageToText,
+    this.onAskAi,
     this.enabled = true,
   });
   final String title;
@@ -32,6 +33,7 @@ class TextDocNavigation extends StatelessWidget {
       onShare;
   final bool enabled;
   final VoidCallback? onImageToText;
+  final VoidCallback? onAskAi;
 
   Widget button(String tip, IconData icon, VoidCallback action) => IconButton(
     key: ValueKey('textdoc_${tip.toLowerCase().replaceAll(' ', '_')}'),
@@ -62,41 +64,58 @@ class TextDocNavigation extends StatelessWidget {
             height: 48,
             child: Row(
               children: [
-                button(
-                  'Outlines and audio',
-                  Icons.vertical_split_outlined,
-                  onOutlines,
-                ),
-                const Spacer(),
-                Tooltip(
-                  message: 'Format and styles',
-                  child: TextButton(
-                    key: const ValueKey('textdoc_format'),
-                    onPressed: enabled ? onFormat : null,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                      padding: EdgeInsets.zero,
-                    ),
-                    child: const Text(
-                      'Aa',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 23,
-                        decoration: TextDecoration.underline,
-                        decorationColor: Colors.white,
-                      ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        button(
+                          'Outlines and audio',
+                          Icons.vertical_split_outlined,
+                          onOutlines,
+                        ),
+                        if (onAskAi != null)
+                          button(
+                            'AI study notes',
+                            Icons.auto_awesome_outlined,
+                            onAskAi!,
+                          ),
+                        Tooltip(
+                          message: 'Format and styles',
+                          child: TextButton(
+                            key: const ValueKey('textdoc_format'),
+                            onPressed: enabled ? onFormat : null,
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(44, 44),
+                              padding: EdgeInsets.zero,
+                            ),
+                            child: const Text(
+                              'Aa',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 23,
+                                decoration: TextDecoration.underline,
+                                decorationColor: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                        button(
+                          'Insert table',
+                          Icons.table_chart_outlined,
+                          onTable,
+                        ),
+                        button('Record audio', Icons.mic_none_rounded, onAudio),
+                        if (onImageToText != null)
+                          button(
+                            'Image to text',
+                            Icons.document_scanner_outlined,
+                            onImageToText!,
+                          ),
+                      ],
                     ),
                   ),
                 ),
-                button('Insert table', Icons.table_chart_outlined, onTable),
-                button('Record audio', Icons.mic_none_rounded, onAudio),
-                if (onImageToText != null)
-                  button(
-                    'Image to text',
-                    Icons.document_scanner_outlined,
-                    onImageToText!,
-                  ),
-                const Spacer(),
                 button('Share and export', Icons.ios_share, onShare),
                 const IconButton(
                   key: ValueKey('textdoc_more'),

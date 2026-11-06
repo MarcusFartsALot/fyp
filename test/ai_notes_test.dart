@@ -1,0 +1,403 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart' as quill;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:jm_notes/config/ai_notes_config.dart';
+import 'package:jm_notes/data/ai_notes.dart';
+import 'package:jm_notes/data/structured_ocr.dart';
+import 'package:jm_notes/services/ai_image_batch.dart';
+import 'package:jm_notes/services/ai_notes_canvas_layout.dart';
+import 'package:jm_notes/services/ai_notes_client.dart';
+import 'package:jm_notes/widgets/pages/ai_notes_flow.dart';
+
+const doc = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const job = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const identity = AiNotesSession('owner', 'test-token');
+const result = AiNotesResult(
+  jobId: job,
+  documentId: doc,
+  sourceCount: 1,
+  markdown:
+      '# Security\n\n## Steps\n1. **Identify** risks\n2. Reduce risks\n\n- Review the result\n',
+);
+
+class Adapter implements HttpClientAdapter {
+  Adapter(this.handle);
+  final Future<ResponseBody> Function(RequestOptions) handle;
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? stream,
+    Future<void>? cancelFuture,
+  ) => handle(options);
+  @override
+  void close({bool force = false}) {}
+}
+
+class Batch extends AiImageBatch {
+  Batch() {
+    paths.add('missing-test-thumbnail');
+  }
+  bool disposed = false;
+  int reads = 0;
+  @override
+  Future<List<String>> recognize({
+    required bool Function() cancelled,
+    required void Function(int, int) onProgress,
+  }) async {
+    reads++;
+    onProgress(1, 1);
+    return [
+      'Software security protects software against attacks throughout its development lifecycle',
+    ];
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+    paths.clear();
+  }
+}
+
+class Client extends AiNotesClient {
+  Client()
+    : super(
+        endpoint: Uri.parse('https://pc.test.ts.net'),
+        ownerId: 'owner',
+        session: () => identity,
+      );
+  final ready = Completer<AiNotesResult>();
+  bool closed = false;
+  @override
+  Future<void> checkConnection() async {}
+  @override
+  Future<AiNotesResult> summarize({
+    required String documentId,
+    required String title,
+    required List<String> sources,
+    required void Function(AiNotesProgress) onProgress,
+  }) => ready.future;
+  @override
+  Future<void> close() async {
+    closed = true;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test(
+    'formatted notes append after content regardless of cursor selection',
+    () {
+      final controller = quill.QuillController(
+        document: quill.Document.fromJson([
+          {'insert': 'Keep my original notes\n'},
+        ]),
+        selection: const TextSelection(baseOffset: 0, extentOffset: 4),
+      );
+      expect(
+        appendRecognizedDocument(
+          controller,
+          quill.Document.fromJson(result.delta),
+        ),
+        isTrue,
+      );
+      expect(
+        controller.document.toPlainText(),
+        startsWith('Keep my original notes\n\nSecurity'),
+      );
+      final operations = controller.document.toDelta().toJson();
+      expect(
+        operations.where((o) => o['attributes']?['list'] == 'ordered').length,
+        2,
+      );
+      expect(operations.any((o) => o['attributes']?['bold'] == true), isTrue);
+      controller.dispose();
+    },
+  );
+
+  test('long notes paginate without losing text or leaving the page', () {
+    final text = List.generate(700, (i) => 'token$i 中文').join(' ');
+    final notes = AiNotesResult(
+      jobId: job,
+      documentId: doc,
+      sourceCount: 1,
+      markdown: text,
+    );
+    final pages = layoutAiNotes(notes, pageAspectRatio: .707);
+    expect(pages.length, greaterThan(1));
+    final elements = pages.expand((p) => p).toList();
+    expect(
+      elements.map((e) => e.text).join(' ').replaceAll(RegExp(r'\s+'), ' '),
+      text,
+    );
+    for (final element in elements) {
+      expect(element.y, greaterThanOrEqualTo(.08));
+      expect(element.y + element.height, lessThanOrEqualTo(.891));
+      expect(element.text.contains('\uFFFD'), isFalse);
+    }
+  });
+
+  test('server URL allows private HTTPS and rejects embedded credentials', () {
+    expect(AiNotesConfig.parseUrl('https://pc.tail123.ts.net').path, '/');
+    for (final value in [
+      'http://100.64.1.1',
+      'https://pc.ts.net.evil.com',
+      'https://user:secret@pc.ts.net',
+      'https://pc.ts.net/path',
+    ]) {
+      expect(() => AiNotesConfig.parseUrl(value), throwsFormatException);
+    }
+  });
+
+  test(
+    'batch cleanup removes owned copies and preserves gallery originals',
+    () async {
+      final root = await Directory.systemTemp.createTemp('jm-ai-cache-test-');
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        await root.delete(recursive: true);
+      });
+      final original = await File(
+        '${root.path}/original.jpg',
+      ).writeAsBytes([1, 2, 3]);
+      final unrelated = await Directory('${root.path}/other-feature').create();
+      final batch = AiImageBatch();
+      await batch.add([original.path]);
+      final copy = File(batch.paths.single);
+      expect(copy.path, isNot(original.path));
+      expect(await copy.readAsBytes(), [1, 2, 3]);
+      await batch.dispose();
+      expect(await copy.exists(), isFalse);
+      expect(await original.exists(), isTrue);
+      expect(await unrelated.exists(), isTrue);
+    },
+  );
+
+  test('lost POST response retries the same request ID', () async {
+    final requests = <String>[];
+    final dio = Dio(BaseOptions(baseUrl: 'https://pc.test.ts.net/'));
+    dio.httpClientAdapter = Adapter((options) async {
+      requests.add((options.data as Map)['request_id'] as String);
+      if (requests.length == 1) {
+        throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+        );
+      }
+      return ResponseBody.fromString(
+        '{"job_id":"$job","document_id":"$doc","status":"completed","result":{"job_id":"$job","document_id":"$doc","source_count":1,"markdown":"# Checked notes"}}',
+        202,
+        headers: {
+          Headers.contentTypeHeader: ['application/json'],
+        },
+      );
+    });
+    final client = AiNotesClient(
+      endpoint: Uri.parse(dio.options.baseUrl),
+      ownerId: 'owner',
+      session: () => identity,
+      dio: dio,
+    );
+    Future<AiNotesResult> generate() => client.summarize(
+      documentId: doc,
+      title: 'Security',
+      sources: ['Eight readable words from a security workshop are here'],
+      onProgress: (_) {},
+    );
+    await expectLater(generate(), throwsA(isA<AiNotesException>()));
+    expect((await generate()).documentId, doc);
+    expect(requests[0], requests[1]);
+    await client.close();
+  });
+
+  test('response after account switch is rejected', () async {
+    AiNotesSession? active = identity;
+    final dio = Dio(BaseOptions(baseUrl: 'https://pc.test.ts.net/'));
+    dio.httpClientAdapter = Adapter((options) async {
+      active = const AiNotesSession('other-owner', 'another-token');
+      return ResponseBody.fromString(
+        '{"service":"jm-notes-summarizer","version":1}',
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['application/json'],
+        },
+      );
+    });
+    final client = AiNotesClient(
+      endpoint: Uri.parse(dio.options.baseUrl),
+      ownerId: 'owner',
+      session: () => active,
+      dio: dio,
+    );
+    await expectLater(
+      client.checkConnection(),
+      throwsA(isA<AiNotesException>()),
+    );
+    await client.close();
+  });
+
+  for (final invalid in ['document', 'count']) {
+    test('rejects a completed result with a mismatched $invalid', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'https://pc.test.ts.net/'));
+      dio.httpClientAdapter = Adapter(
+        (options) async => ResponseBody.fromString(
+          '{"job_id":"$job","document_id":"$doc","status":"completed","result":{"job_id":"$job","document_id":"${invalid == 'document' ? job : doc}","source_count":${invalid == 'count' ? 2 : 1},"markdown":"# Wrong result"}}',
+          202,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        ),
+      );
+      final client = AiNotesClient(
+        endpoint: Uri.parse(dio.options.baseUrl),
+        ownerId: 'owner',
+        session: () => identity,
+        dio: dio,
+      );
+      await expectLater(
+        client.summarize(
+          documentId: doc,
+          title: 'Workshop',
+          sources: ['One image of readable workshop text is given here'],
+          onProgress: (_) {},
+        ),
+        throwsA(isA<AiNotesException>()),
+      );
+      await client.close();
+    });
+  }
+
+  Future<void> mount(
+    WidgetTester tester,
+    Batch batch,
+    Client client,
+    Future<void> Function(AiNotesResult) save, {
+    Brightness brightness = Brightness.dark,
+  }) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(brightness: brightness),
+        home: Builder(
+          builder:
+              (context) => Scaffold(
+                body: TextButton(
+                  child: const Text('Open'),
+                  onPressed:
+                      () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder:
+                              (_) => AiNotesScreen(
+                                documentId: doc,
+                                userId: 'owner',
+                                title: 'Workshop',
+                                session: () => identity,
+                                onSave: save,
+                                batch: batch,
+                                endpoint: Uri.parse('https://pc.test.ts.net/'),
+                                clientFactory: (_) => client,
+                              ),
+                        ),
+                      ),
+                ),
+              ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Create study notes'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('automatic OCR to save uses no review step on small screens', (
+    tester,
+  ) async {
+    final batch = Batch();
+    final client = Client();
+    var saves = 0;
+    await mount(tester, batch, client, (_) async {
+      saves++;
+    }, brightness: Brightness.light);
+    await tester.tap(find.text('Create study notes'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(batch.reads, 1);
+    await tester.pump(const Duration(milliseconds: 300));
+    client.ready.complete(result);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.byKey(const ValueKey('ai_notes_selection')), findsNothing);
+    await tester.pumpAndSettle();
+    expect(saves, 1);
+    expect(find.text('Open'), findsOneWidget);
+    expect(batch.disposed, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'result waits for cancellation decision and cannot save after discard',
+    (tester) async {
+      final batch = Batch();
+      final client = Client();
+      var saves = 0;
+      await mount(tester, batch, client, (_) async {
+        saves++;
+      });
+      await tester.tap(find.text('Create study notes'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump(const Duration(milliseconds: 300));
+      client.ready.complete(result);
+      await tester.pump();
+      expect(saves, 0);
+      await tester.tap(find.text('Discard request'));
+      await tester.pumpAndSettle();
+      expect(saves, 0);
+      expect(client.closed, isTrue);
+      expect(batch.disposed, isTrue);
+      expect(find.text('Open'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'keeping the request resumes a result waiting behind the cancel dialog',
+    (tester) async {
+      final batch = Batch();
+      final client = Client();
+      var saves = 0;
+      await mount(tester, batch, client, (_) async {
+        saves++;
+      });
+      await tester.tap(find.text('Create study notes'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump(const Duration(milliseconds: 300));
+      client.ready.complete(result);
+      await tester.pump();
+      expect(saves, 0);
+      await tester.tap(find.text('Keep working'));
+      await tester.pumpAndSettle();
+      expect(saves, 1);
+      expect(find.text('Open'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

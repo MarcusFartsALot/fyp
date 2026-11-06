@@ -1,3 +1,8 @@
+import 'package:jm_notes/data/ai_notes.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:jm_notes/providers/ai_notes_provider.dart';
+import 'package:jm_notes/widgets/pages/ai_notes_flow.dart';
+import 'support/fake_ai_notes_flow.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jm_notes/providers/notification_provider.dart';
 import 'package:jm_notes/screens/pages/quicknote/quicknote_editor_screen.dart';
@@ -61,6 +66,29 @@ class MemoryNotebookRepository implements NotebookRepository {
   Stream<NotebookSnapshot> get snapshots async* {
     yield snapshot;
     yield* changes.stream;
+  }
+
+  @override
+  Future<List<NotebookPage>> appendAiPages({
+    required NotePage page,
+    required List<NotebookPage> generated,
+    AiNotesResult? aiResult,
+  }) async {
+    final existing =
+        snapshot.pages
+            .where((p) => generated.any((g) => p.id == g.id))
+            .toList();
+    if (existing.isNotEmpty) return existing;
+    final saved = [
+      for (var i = 0; i < generated.length; i++)
+        generated[i].copyWith(pageNumber: snapshot.pages.length + i + 1),
+    ];
+    snapshot = NotebookSnapshot(
+      notebook: snapshot.notebook,
+      pages: [...snapshot.pages, ...saved],
+    );
+    changes.add(snapshot);
+    return saved;
   }
 
   @override
@@ -252,6 +280,7 @@ void main() {
     Size size = const Size(400, 850),
     double textScale = 1,
     ImageToTextFlow? ocrFlow,
+    AiNotesFlow? aiFlow,
   }) async {
     final editorPage =
         quickNote
@@ -353,6 +382,22 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          aiNotesFlowProvider.overrideWithValue(
+            aiFlow ??
+                AiNotesFlow(
+                  session: () => AiNotesSession(page.userId, 'test-token'),
+                ),
+          ),
+          if (aiFlow != null)
+            currentUserProvider.overrideWithValue(
+              User(
+                id: page.userId,
+                appMetadata: {},
+                userMetadata: {},
+                aud: 'authenticated',
+                createdAt: now.toIso8601String(),
+              ),
+            ),
           if (ocrFlow != null)
             imageToTextFlowProvider.overrideWithValue(ocrFlow),
           if (searchDestination != null)
@@ -459,6 +504,48 @@ void main() {
 
   Future<void> closeSheet(WidgetTester tester) =>
       tapControl(tester, find.byKey(const ValueKey('notebook_sheet_close')));
+
+  for (final quickNote in [false, true]) {
+    testWidgets(
+      'AI notes append movable pages in the same document: quick=$quickNote',
+      (tester) async {
+        final flow = FakeAiNotesFlow(repeatDelivery: true);
+        await pumpEditor(
+          tester,
+          sample: true,
+          quickNote: quickNote,
+          aiFlow: flow,
+        );
+        final original =
+            repository.snapshot.pages.first.elements.first.toJson();
+        await tester.tap(find.byTooltip('Ask AI'));
+        await tester.pumpAndSettle();
+        expect(flow.documents, [page.id]);
+        expect(repository.snapshot.pages, hasLength(4));
+        expect(
+          repository.snapshot.pages.first.elements.first.toJson(),
+          original,
+        );
+        final generated = repository.snapshot.pages.last;
+        expect(generated.notebookId, page.id);
+        expect(
+          generated.elements.whereType<TextElement>().any(
+            (e) => e.text == 'Workshop notes',
+          ),
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<NotebookCanvas>(
+                find.byKey(ValueKey('notebook_page_canvas_${generated.id}')),
+              )
+              .readOnly,
+          isFalse,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   for (final quickNote in [false, true]) {
     for (final accepted in [false, true]) {
@@ -1728,8 +1815,8 @@ void main() {
       await tester.tap(find.byTooltip('Ask AI'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Generate Notes'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('notebook_sheet_close')));
+      expect(find.text('From images'), findsOneWidget);
+      Navigator.of(tester.element(find.text('From images'))).pop();
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('notebook_read_only')));
       await tester.pumpAndSettle();

@@ -22,7 +22,8 @@ than moving unrelated modules or introducing database migrations for UI changes.
 `widgets/library/` owns the current grid/list cards, artwork and favourite stars.
 The unused legacy folder/page cards, editor chrome, debug screen, text dialog
 and auth export shim have been removed. OCR ownership and extension points are
-listed in [image-to-text.md](image-to-text.md).
+listed in [image-to-text.md](image-to-text.md). Automated image-to-summary
+processing and its Desktop API are documented in [ai-study-notes.md](ai-study-notes.md).
 
 The preview path is `LibraryPreview` -> `libraryPreviewProvider` ->
 `LibraryPreviewRepository` -> `LocalDatabase`. The widget does not query SQLite
