@@ -151,6 +151,39 @@ merge: identities already attached to another Supabase user are rejected.
 Supabase may automatically link verified identities sharing an email address;
 explicit linking is supported while signed in, including different emails.
 
+## Offline sessions and synchronization
+
+Initial email/Google sign-in requires internet. Afterwards the app restores the
+account's session from secure device storage and opens its locally saved notes,
+even if the access token needs refreshing. Background Auth stream errors are
+logged; they never become account-link errors or reset password-recovery state.
+Only an actual link exchange can open the account-link error screen. Sign-out
+still removes the saved session; the next sign-in requires internet again.
+
+SQLite remains the source of truth for local editing. Pending changes survive
+offline use and are retried when a network becomes available, when an expired
+token is refreshed, or when automatic synchronization is enabled. The app-wide
+`automaticSyncProvider` uses `SyncCoordinator` to synchronize folders first,
+then document content/notebook canvases, then annotations. It honors the sync
+setting; explicit manual sync can still operate with automatic sync disabled.
+Network changes and token refreshes do not recreate the local library streams.
+
+Connectivity is network availability, not proof that Wi-Fi has internet. A cloud
+request may still fail; local content and pending sync flags are retained. Cloud
+authorization remains enforced by Supabase, and a rejected/revoked session is
+handled by the SDK's real authentication events. No service-role key or new
+database policy is needed for offline local access.
+
+Only files already stored on the device are available offline. Account changes,
+Google Drive transfers, cloud-only downloads and permanent cloud deletion still
+need internet. On-device image-to-text remains available with its bundled model.
+
+Regression tests include repeated offline Auth failures without a route change,
+recovery-state preservation, account-scoped reconnection with sync consent,
+connectivity query/event races, and real Supabase-client requests against a local
+test server to upload the latest offline edits. No production notes are changed
+by those tests.
+
 ## Verification
 
 Automated tests cover validation, duplicate-account errors, verification resend,

@@ -21,7 +21,6 @@ import com.meta.wearable.dat.core.types.LinkState
 import com.meta.wearable.dat.core.types.Permission
 import com.meta.wearable.dat.core.types.PermissionStatus
 import com.meta.wearable.dat.core.types.RegistrationState
-import com.meta.wearable.dat.mockdevice.MockDeviceKit
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
@@ -135,7 +134,6 @@ class GlassesAudioBridge(private val activity: Activity, messenger: BinaryMessen
 
     private suspend fun start() {
         check(sink != null) { "Subscribe to glasses audio before starting" }
-        check(!MockDeviceKit.getInstance(activity).isEnabled) { "Close the mock photo session before using real glasses" }
         check(requestAndroidPermissions()) { "Bluetooth, camera or microphone permission denied" }
         Wearables.initialize(activity).getOrThrow()
         check(Wearables.registrationState.value == RegistrationState.REGISTERED) { "Connect this app with Meta AI first" }

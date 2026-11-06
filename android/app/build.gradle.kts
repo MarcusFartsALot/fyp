@@ -1,4 +1,5 @@
 // android/app/build.gradle.kts
+import java.util.Properties
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -36,8 +37,15 @@ android {
     defaultConfig {
         applicationId = "com.jm.notes"
         manifestPlaceholders["appLabel"] = "fyp"
-        // Meta DAT requires Android 10, including its mock-device runtime.
+        // Meta DAT requires Android 10 or newer.
         minSdk = 29
+        // Developer Mode uses 0/0. Deployment credentials belong in untracked
+        // android/local.properties, never hard-coded into the repository.
+        val metaProperties = Properties().apply {
+            rootProject.file("local.properties").inputStream().use { load(it) }
+        }
+        manifestPlaceholders["mwdat_application_id"] = metaProperties.getProperty("mwdat_application_id", "0")
+        manifestPlaceholders["mwdat_client_token"] = metaProperties.getProperty("mwdat_client_token", "0")
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -45,12 +53,6 @@ android {
 
     buildTypes {
         getByName("debug") {
-            // Isolate the manual smoke check from the user's real notes.
-            if (providers.gradleProperty("GLASSESCAPTUREHARNESS").orNull == "true") {
-                // Keep the installed sample app's identifier stable across renames.
-                applicationIdSuffix = ".glassesdemo"
-                manifestPlaceholders["appLabel"] = "J&M Glasses Capture"
-            }
             signingConfig = signingConfigs.getByName("sharedDebug")
             isMinifyEnabled = false
             isShrinkResources = false
@@ -64,9 +66,11 @@ android {
 }
 
 dependencies {
-    debugImplementation("com.meta.wearable:mwdat-core:1.0.1")
-    debugImplementation("com.meta.wearable:mwdat-camera:1.0.1")
-    debugImplementation("com.meta.wearable:mwdat-mockdevice:1.0.1")
+    implementation("com.meta.wearable:mwdat-core:1.0.1")
+    implementation("com.meta.wearable:mwdat-camera:1.0.1")
+    implementation("com.meta.wearable:mwdat-inputs:1.0.1")
+    implementation("androidx.exifinterface:exifinterface:1.4.2")
+    testImplementation("junit:junit:4.13.2")
     // Bundled model: available offline immediately, including first use.
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("com.google.android.gms:play-services-auth:21.6.0")

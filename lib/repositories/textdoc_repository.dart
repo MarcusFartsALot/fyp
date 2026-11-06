@@ -63,7 +63,6 @@ class TextDocRepository {
 
   Future<void> loadInitial(String userId) async {
     await _emit(userId);
-    unawaited(syncAll(userId));
   }
 
   Future<NotePage> createPage({
@@ -135,6 +134,12 @@ class TextDocRepository {
   Future<TextDocument> getOrCreateTextDocument(String pageId) async {
     final existing = await _local.getTextDocument(pageId);
     if (existing != null) return existing;
+    final remote = await _downloadMissingContent(pageId, 'text_documents');
+    if (remote != null) {
+      final downloaded = TextDocument.fromSupabaseMap(remote);
+      await _local.upsertTextDocument(downloaded);
+      return downloaded;
+    }
     final document = TextDocument.empty(pageId, DateTime.now().toUtc());
     await _local.upsertTextDocument(document);
     final page = await _local.getPageById(pageId);
@@ -145,11 +150,38 @@ class TextDocRepository {
   Future<QuickNote> getOrCreateQuickNote(String pageId) async {
     final existing = await _local.getQuickNote(pageId);
     if (existing != null) return existing;
+    final remote = await _downloadMissingContent(pageId, 'quicknotes');
+    if (remote != null) {
+      final downloaded = QuickNote.fromSupabaseMap(remote);
+      await _local.upsertQuickNote(downloaded);
+      return downloaded;
+    }
     final quickNote = QuickNote.empty(pageId, DateTime.now().toUtc());
     await _local.upsertQuickNote(quickNote);
     final page = await _local.getPageById(pageId);
     if (page != null) unawaited(_queueLatestContentPush(page));
     return quickNote;
+  }
+
+  Future<Map<String, dynamic>?> _downloadMissingContent(
+    String pageId,
+    String table,
+  ) async {
+    final page = await _local.getPageById(pageId);
+    if (page == null || page.syncStatus != SyncStatus.synced) return null;
+    if (!SyncPreferenceService.instance.canSync() ||
+        !await ConnectivityService.instance.checkNow()) {
+      throw StateError(
+        'This document is not downloaded yet; connect to the internet and sync it first',
+      );
+    }
+    // A missing local row is not evidence of an empty remote document. Only
+    // create a legacy empty child after the server confirms it is absent.
+    return await _remote
+        .from(table)
+        .select()
+        .eq('page_id', pageId)
+        .maybeSingle();
   }
 
   Future<void> updateTextDocument({
@@ -313,7 +345,16 @@ class TextDocRepository {
     final inFlight = _syncInFlight;
     if (inFlight != null) return inFlight;
 
-    final sync = _syncAllInternal(userId, manual: manual, selection: selection);
+    final sync = _syncAllInternal(
+      userId,
+      manual: manual,
+      selection: selection,
+    ).catchError((Object error) {
+      debugPrint('[TextDocRepository] Background sync deferred: $error');
+      if (manual || error is PostgrestException) {
+        _reportError('Document sync could not complete');
+      }
+    });
     _syncInFlight = sync;
     sync.then(
       (_) {
@@ -429,7 +470,8 @@ class TextDocRepository {
         '${error.hint == null ? '' : ' — ${error.hint}'}',
       );
     } catch (error) {
-      _reportError('Page sync failed: $error');
+      debugPrint('[TextDocRepository] Page sync deferred: $error');
+      if (manual) _reportError('Document sync could not complete');
     }
   }
 
@@ -476,13 +518,13 @@ class TextDocRepository {
       case PageType.textdoc:
         final document = await _local.getTextDocument(pageId);
         if (document != null && document.syncStatus != SyncStatus.synced) {
-          await _pushTextDocument(document);
+          await _pushTextDocument(document, manual: manual);
         }
         break;
       case PageType.quicknote:
         final quickNote = await _local.getQuickNote(pageId);
         if (quickNote != null && quickNote.syncStatus != SyncStatus.synced) {
-          await _pushQuickNote(quickNote);
+          await _pushQuickNote(quickNote, manual: manual);
         }
         break;
       default:
@@ -490,7 +532,10 @@ class TextDocRepository {
     }
   }
 
-  Future<void> _pushTextDocument(TextDocument document) async {
+  Future<void> _pushTextDocument(
+    TextDocument document, {
+    bool manual = false,
+  }) async {
     try {
       await _remote
           .from('text_documents')
@@ -509,11 +554,15 @@ class TextDocRepository {
         '${error.hint == null ? '' : ' — ${error.hint}'}',
       );
     } catch (error) {
-      _reportError('Text document sync failed: $error');
+      debugPrint('[TextDocRepository] Text sync deferred: $error');
+      if (manual) _reportError('Document sync could not complete');
     }
   }
 
-  Future<void> _pushQuickNote(QuickNote quickNote) async {
+  Future<void> _pushQuickNote(
+    QuickNote quickNote, {
+    bool manual = false,
+  }) async {
     try {
       await _remote
           .from('quicknotes')
@@ -532,7 +581,8 @@ class TextDocRepository {
         '${error.hint == null ? '' : ' — ${error.hint}'}',
       );
     } catch (error) {
-      _reportError('Quicknote sync failed: $error');
+      debugPrint('[TextDocRepository] Quick Note sync deferred: $error');
+      if (manual) _reportError('Quick Note sync could not complete');
     }
   }
 

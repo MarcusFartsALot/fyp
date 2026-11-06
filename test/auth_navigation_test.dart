@@ -111,6 +111,15 @@ void main() {
     auth.emit(AuthChangeEvent.signedIn);
     await tester.pumpAndSettle();
     expect(router.routeInformationProvider.value.uri.path, '/home');
+    for (var attempt = 0; attempt < 3; attempt++) {
+      auth.events.addError(AuthRetryableFetchException(message: 'offline'));
+      await tester.pump(const Duration(seconds: 10));
+      expect(router.routeInformationProvider.value.uri.path, '/home');
+      expect(find.text('Could not open account link'), findsNothing);
+    }
+    auth.emit(AuthChangeEvent.tokenRefreshed);
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, '/home');
     auth.emit(AuthChangeEvent.passwordRecovery);
     await tester.pumpAndSettle();
     expect(

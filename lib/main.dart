@@ -18,39 +18,15 @@ import 'services/sync_preference_service.dart';
 import 'services/secure_auth_storage.dart';
 import 'services/auth_link_handler.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'widgets/pages/glasses_camera_host.dart';
+import 'widgets/common/app_startup.dart';
+
+@pragma('vm:entry-point')
+void glassesCameraMain(List<String> arguments) => runGlassesCamera(arguments);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    // Keep Android's native launch surface until the actual application is
-    // ready. There is no intermediate Flutter logo page or loading spinner.
-    runApp(await _initializeApp());
-  } catch (error, stack) {
-    FlutterError.reportError(
-      FlutterErrorDetails(
-        exception: error,
-        stack: stack,
-        library: 'app startup',
-      ),
-    );
-    runApp(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        home: const Scaffold(
-          body: Center(
-            child: Padding(
-              padding: EdgeInsets.all(32),
-              child: Text(
-                'Could not start J&M Notes; close the app and try again',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  runApp(const AppStartup(initialize: _initializeApp));
 }
 
 Future<Widget> _initializeApp() async {
@@ -117,11 +93,13 @@ class JMNotesApp extends ConsumerStatefulWidget {
 class _JMNotesAppState extends ConsumerState<JMNotesApp>
     with WidgetsBindingObserver {
   StreamSubscription<AuthState>? _authSubscription;
+  String? _preferenceUserId;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _preferenceUserId = ref.read(authServiceProvider).auth.currentUser?.id;
 
     _authSubscription = ref
         .read(authServiceProvider)
@@ -129,10 +107,13 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp>
         .onAuthStateChange
         .listen(
           (data) {
-            unawaited(_applyLocalPreferencesFor(data.session?.user.id));
+            final userId = data.session?.user.id;
+            if (userId == _preferenceUserId) return;
+            _preferenceUserId = userId;
+            unawaited(_applyLocalPreferencesFor(userId));
           },
           onError: (Object _) {
-            // AuthService exposes callback errors to the authentication screens.
+            // Refresh failures must not reload account preferences or the UI.
           },
         );
   }
@@ -140,6 +121,7 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(connectivityServiceProvider).checkNow());
       // Refresh before Settings is opened; the card retains the same account's
       // known status while this request is running or the device is offline.
       ref.invalidate(googleAccountStatusProvider);
@@ -168,6 +150,7 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp>
     // Provision a missing profile after any authenticated entry point,
     // including email verification and browser OAuth callbacks.
     ref.watch(notificationEventsProvider);
+    ref.watch(automaticSyncProvider);
     ref.watch(profileProvider);
     ref.watch(googleAccountStatusProvider);
     ref.watch(

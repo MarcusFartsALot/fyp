@@ -63,10 +63,9 @@ class FolderRepository {
   }
 
   /// Call once when the folder list first mounts: shows whatever is on disk
-  /// immediately, then kicks off a background sync. Safe to call repeatedly.
+  /// immediately. App-wide sync runs independently of library navigation.
   Future<void> loadInitial(String userId) async {
     await _emit(userId);
-    unawaited(syncAll(userId));
   }
 
   // ── Create ──────────────────────────────────────────────────────────────
@@ -226,7 +225,16 @@ class FolderRepository {
     final inFlight = _syncInFlight;
     if (inFlight != null) return inFlight;
 
-    final sync = _syncAllInternal(userId, manual: manual, selection: selection);
+    final sync = _syncAllInternal(
+      userId,
+      manual: manual,
+      selection: selection,
+    ).catchError((Object error) {
+      debugPrint('[FolderRepository] Background sync deferred: $error');
+      if (manual || error is PostgrestException) {
+        _errorController.add('Folder sync could not complete');
+      }
+    });
     _syncInFlight = sync;
     sync.then(
       (_) {
@@ -335,7 +343,7 @@ class FolderRepository {
     } catch (e) {
       final message = 'Sync failed: $e';
       debugPrint('[FolderRepository] $message');
-      _errorController.add(message);
+      if (manual) _errorController.add('Folder sync could not complete');
       // Left as pending in local storage — retried on the next syncAll().
     }
   }

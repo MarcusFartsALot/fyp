@@ -49,7 +49,6 @@ class AnnotationRepository {
 
   Future<void> loadInitial(String userId) async {
     await _emit(userId);
-    unawaited(syncAll(userId));
   }
 
   // ── Create ──────────────────────────────────────────────────────────────
@@ -211,7 +210,16 @@ class AnnotationRepository {
   }) {
     final inFlight = _syncInFlight;
     if (inFlight != null) return inFlight;
-    final sync = _syncAllInternal(userId, manual: manual, selection: selection);
+    final sync = _syncAllInternal(
+      userId,
+      manual: manual,
+      selection: selection,
+    ).catchError((Object error) {
+      debugPrint('[AnnotationRepository] Background sync deferred: $error');
+      if (manual || error is PostgrestException) {
+        _errorController.add('Annotation sync could not complete');
+      }
+    });
     _syncInFlight = sync;
     sync.then(
       (_) {
@@ -349,7 +357,7 @@ class AnnotationRepository {
     } catch (e) {
       final message = 'Annotation sync failed: $e';
       debugPrint('[AnnotationRepository] $message');
-      _errorController.add(message);
+      if (manual) _errorController.add('Annotation sync could not complete');
     }
   }
 

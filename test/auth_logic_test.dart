@@ -321,6 +321,28 @@ void main() {
       expect(service.callbackError, contains('expired'));
     },
   );
+  test('background refresh errors preserve an expired saved session', () {
+    auth.currentSession = testSession()..expiresAt = 1;
+    var notifications = 0;
+    service.addListener(() => notifications++);
+    for (var i = 0; i < 3; i++) {
+      auth.events.addError(AuthRetryableFetchException(message: 'offline'));
+    }
+    expect(service.hasSession, isTrue);
+    expect(service.callbackError, isNull);
+    expect(notifications, 0);
+  });
+  test('background errors do not revoke a confirmed recovery flow', () {
+    auth.currentSession = testSession();
+    auth.emit(AuthChangeEvent.passwordRecovery);
+    auth.events.addError(AuthRetryableFetchException(message: 'offline'));
+    expect(service.isRecovering, isTrue);
+    expect(service.callbackError, isNull);
+    auth.currentSession = null;
+    auth.emit(AuthChangeEvent.signedOut);
+    expect(service.hasSession, isFalse);
+    expect(service.isRecovering, isFalse);
+  });
   test(
     'offline logout still clears local state and persisted credentials',
     () async {

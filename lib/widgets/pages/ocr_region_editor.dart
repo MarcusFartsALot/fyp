@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as file_path;
 import '../../config/ocr_config.dart';
+import '../../services/ocr_image_file.dart';
 import 'ocr_crop_frame.dart';
 import 'ocr_language_sheet.dart';
 
@@ -14,41 +15,35 @@ Future<File?> selectOcrRegion(
   String path, {
   OcrLanguage language = OcrLanguage.english,
   ValueChanged<OcrLanguage>? onLanguageChanged,
+  VoidCallback? onRetakeRequested,
 }) async {
-  final bytes = await File(path).readAsBytes();
-  final codec = await ui.instantiateImageCodec(bytes);
-  final ui.FrameInfo frame;
-  try {
-    frame = await codec.getNextFrame();
-  } finally {
-    codec.dispose();
+  if (!context.mounted) return null;
+  // Enter the crop route before decoding, so returning from the camera cannot
+  // expose its old connection screen or the editor while the image opens.
+  final route = MaterialPageRoute<Rect>(
+    builder:
+        (_) => _OcrRegionPage(
+          path: path,
+          language: language,
+          onLanguageChanged: onLanguageChanged,
+          onRetakeRequested: onRetakeRequested,
+        ),
+  );
+  final region = await Navigator.of(context).push<Rect>(route);
+  await route.completed;
+  if (region == null || !context.mounted) return null;
+  final extension = file_path.extension(path).toLowerCase();
+  if (region == const Rect.fromLTWH(0, 0, 1, 1) &&
+      const ['.png', '.jpg', '.jpeg'].contains(extension)) {
+    // The crop UI still decodes the preview, but an unchanged image needs
+    // neither a second GPU render nor PNG encoding. Keep a separately owned
+    // temporary copy: caller cleanup must never delete the source directory.
+    return await _writeOcrFile((output) async {
+      await File(path).copy(output.path);
+    }, extension: extension);
   }
-  final image = frame.image;
+  final image = await decodeOcrFile(path);
   try {
-    if (!context.mounted) return null;
-    final route = MaterialPageRoute<Rect>(
-      builder:
-          (_) => OcrRegionEditor(
-            image: image,
-            language: language,
-            onLanguageChanged: onLanguageChanged,
-          ),
-    );
-    final region = await Navigator.of(context).push<Rect>(route);
-    // push() completes at pop, before the outgoing route stops painting.
-    // Keep its image alive through Android back and the reverse transition.
-    await route.completed;
-    if (region == null || !context.mounted) return null;
-    final extension = file_path.extension(path).toLowerCase();
-    if (region == const Rect.fromLTWH(0, 0, 1, 1) &&
-        const ['.png', '.jpg', '.jpeg'].contains(extension)) {
-      // The crop UI still decodes the preview, but an unchanged image needs
-      // neither a second GPU render nor PNG encoding. Keep a separately owned
-      // temporary copy: caller cleanup must never delete the source directory.
-      return await _writeOcrFile((output) async {
-        await File(path).copy(output.path);
-      }, extension: extension);
-    }
     final source = Rect.fromLTRB(
       region.left * image.width,
       region.top * image.height,
@@ -91,6 +86,84 @@ Future<File?> selectOcrRegion(
   }
 }
 
+class _OcrRegionPage extends StatefulWidget {
+  const _OcrRegionPage({
+    required this.path,
+    required this.language,
+    this.onLanguageChanged,
+    this.onRetakeRequested,
+  });
+  final String path;
+  final OcrLanguage language;
+  final ValueChanged<OcrLanguage>? onLanguageChanged;
+  final VoidCallback? onRetakeRequested;
+  @override
+  State<_OcrRegionPage> createState() => _OcrRegionPageState();
+}
+
+class _OcrRegionPageState extends State<_OcrRegionPage> {
+  ui.Image? _image;
+  bool _failed = false;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final image = await decodeOcrFile(widget.path, longestEdge: 1600);
+      if (!mounted) {
+        image.dispose();
+        return;
+      }
+      setState(() => _image = image);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _image?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final image = _image;
+    if (image != null) {
+      return OcrRegionEditor(
+        image: image,
+        language: widget.language,
+        onLanguageChanged: widget.onLanguageChanged,
+        onRetakeRequested: widget.onRetakeRequested,
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Select text region')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child:
+              _failed
+                  ? const Text(
+                    'Could not open this image; go back and try another photo',
+                  )
+                  : const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(strokeWidth: 2),
+                      SizedBox(height: 16),
+                      Text('Opening your photo'),
+                    ],
+                  ),
+        ),
+      ),
+    );
+  }
+}
+
 Future<File> _writeOcrFile(
   Future<void> Function(File) write, {
   String extension = '.png',
@@ -112,10 +185,12 @@ class OcrRegionEditor extends StatefulWidget {
     required this.image,
     this.language = OcrLanguage.english,
     this.onLanguageChanged,
+    this.onRetakeRequested,
   });
   final ui.Image image;
   final OcrLanguage language;
   final ValueChanged<OcrLanguage>? onLanguageChanged;
+  final VoidCallback? onRetakeRequested;
   @override
   State<OcrRegionEditor> createState() => OcrRegionEditorState();
 }
@@ -125,6 +200,37 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
   Rect get region => _region.value;
   late OcrLanguage language = widget.language;
   bool choosingLanguage = false;
+  bool _retaking = false;
+  bool _confirmingExit = false;
+  bool _allowExit = false;
+
+  Future<void> _requestExit() async {
+    if (_confirmingExit || !mounted) return;
+    _confirmingExit = true;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('Discard this scan?'),
+            content: const Text('Your note will stay unchanged'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Keep cropping'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Discard scan'),
+              ),
+            ],
+          ),
+    );
+    _confirmingExit = false;
+    if (discard == true && mounted) {
+      setState(() => _allowExit = true);
+      Navigator.of(context).pop<Rect>();
+    }
+  }
 
   @override
   void dispose() {
@@ -151,155 +257,176 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
         MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : const Duration(milliseconds: 180);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Select text region'),
-        actions: [
-          IconButton(
-            tooltip: 'Use full image',
-            icon: const Icon(Icons.restart_alt_rounded),
-            onPressed: () => _region.value = const Rect.fromLTWH(0, 0, 1, 1),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Drag corners to resize · Drag inside to move',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+    return PopScope<Rect>(
+      canPop: _allowExit,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _requestExit();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: BackButton(onPressed: _requestExit),
+          title: const Text('Select text region'),
+          actions: [
+            if (widget.onRetakeRequested != null)
+              IconButton(
+                tooltip: 'Retake photo',
+                icon: const Icon(Icons.camera_alt_outlined),
+                onPressed: () {
+                  if (_retaking || ModalRoute.of(context)?.isCurrent != true) {
+                    return;
+                  }
+                  _retaking = true;
+                  widget.onRetakeRequested!();
+                  Navigator.of(context).pop<Rect>();
+                },
+              ),
+            IconButton(
+              tooltip: 'Use full image',
+              icon: const Icon(Icons.restart_alt_rounded),
+              onPressed: () => _region.value = const Rect.fromLTWH(0, 0, 1, 1),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Drag corners to resize · Drag inside to move',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                  if (widget.onLanguageChanged != null) ...[
-                    const SizedBox(height: 16),
-                    Material(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(16),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: const ValueKey('ocr_language_picker'),
-                        onTap: chooseLanguage,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 13,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.translate_rounded,
-                                color: colors.primary,
-                                size: 22,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Text language',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.labelMedium?.copyWith(
-                                        color: colors.onSurfaceVariant,
+                    if (widget.onLanguageChanged != null) ...[
+                      const SizedBox(height: 16),
+                      Material(
+                        color: colors.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(16),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const ValueKey('ocr_language_picker'),
+                          onTap: chooseLanguage,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 13,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.translate_rounded,
+                                  color: colors.primary,
+                                  size: 22,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Text language',
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.labelMedium?.copyWith(
+                                          color: colors.onSurfaceVariant,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    AnimatedSwitcher(
-                                      duration: motion,
-                                      child: Align(
-                                        key: ValueKey(language),
-                                        alignment: Alignment.centerLeft,
-                                        child: Text(
-                                          language.label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.bodyLarge?.copyWith(
-                                            fontWeight: FontWeight.w600,
+                                      const SizedBox(height: 2),
+                                      AnimatedSwitcher(
+                                        duration: motion,
+                                        child: Align(
+                                          key: ValueKey(language),
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            language.label,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.bodyLarge?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              AnimatedRotation(
-                                turns: choosingLanguage ? .5 : 0,
-                                duration: motion,
-                                child: const Icon(
-                                  Icons.keyboard_arrow_down_rounded,
+                                AnimatedRotation(
+                                  turns: choosingLanguage ? .5 : 0,
+                                  duration: motion,
+                                  child: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Center(
-                  child: AspectRatio(
-                    aspectRatio: widget.image.width / widget.image.height,
-                    child: RepaintBoundary(
-                      child: ValueListenableBuilder<Rect>(
-                        valueListenable: _region,
-                        builder:
-                            (context, region, _) => OcrCropFrame(
-                              image: widget.image,
-                              region: region,
-                              onChanged: (value) => _region.value = value,
-                            ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 8, 28, 8),
+                  child: Center(
+                    child: AspectRatio(
+                      aspectRatio: widget.image.width / widget.image.height,
+                      child: RepaintBoundary(
+                        child: ValueListenableBuilder<Rect>(
+                          valueListenable: _region,
+                          builder:
+                              (context, region, _) => OcrCropFrame(
+                                image: widget.image,
+                                region: region,
+                                onChanged: (value) => _region.value = value,
+                              ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Edit before adding to your note',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 16,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Edit before adding to your note',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
-                    // The frame enforces a minimum crop size during gestures.
-                    onPressed: () => Navigator.pop(context, region),
-                    icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-                    label: const Text('Extract text'),
-                  ),
-                ],
+                    const SizedBox(height: 10),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 16,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      // The frame enforces a minimum crop size during gestures.
+                      onPressed: () => Navigator.pop(context, region),
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+                      label: const Text('Extract text'),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

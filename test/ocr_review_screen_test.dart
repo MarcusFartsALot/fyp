@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/widgets/pages/ocr_review_screen.dart';
+import 'package:jm_notes/widgets/pages/ocr_image_preview.dart';
 
 void main() {
   testWidgets('canvas review corrects text with the correct insertion action', (
@@ -68,20 +69,18 @@ void main() {
       );
       final before = editor.controller.document.toDelta().toJson();
       await tester.runAsync(() async {
-        await tester.tap(find.byTooltip('View original'));
+        await tester.tap(find.byTooltip('View scanned image'));
+        await tester.tap(find.byTooltip('View scanned image'));
         await Future<void>.delayed(const Duration(milliseconds: 20));
       });
       await tester.pumpAndSettle();
-      expect(find.text('Back to text'), findsOneWidget);
-      final dialog = tester.widget<Dialog>(
-        find.byKey(const ValueKey('ocr_original_image_dialog')),
-      );
-      expect(dialog.clipBehavior, Clip.antiAlias);
-      expect(
-        (dialog.shape as RoundedRectangleBorder).borderRadius,
-        BorderRadius.circular(24),
-      );
-      await tester.tap(find.text('Back to text'));
+      expect(find.byType(OcrImagePreview), findsOneWidget);
+      expect(find.text('Scanned image'), findsOneWidget);
+      expect(find.text('Pinch or double-tap to zoom'), findsOneWidget);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      final image = tester.widget<Image>(find.byType(Image));
+      expect(image.fit, BoxFit.contain);
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(editor.controller.document.toDelta().toJson(), before);
       editor.controller.updateSelection(

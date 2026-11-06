@@ -94,14 +94,15 @@ class NotebookRepository {
         throw StateError('This document is unavailable');
       }
       if (await _local.getNotebook(pageId) == null &&
-          page.syncStatus == SyncStatus.synced &&
-          SyncPreferenceService.instance.canSync() &&
-          await ConnectivityService.instance.checkNow()) {
-        try {
-          await _pullRemoteNotebook(pageId, userId);
-        } catch (error) {
-          _reportError('Could not download canvas: $error');
+          page.syncStatus == SyncStatus.synced) {
+        if (!SyncPreferenceService.instance.canSync() ||
+            !await ConnectivityService.instance.checkNow()) {
+          throw StateError(
+            'This document is not downloaded yet; connect to the internet and sync it first',
+          );
         }
+        // Do not create a blank canvas after a failed/offline download.
+        await _pullRemoteNotebook(pageId, userId);
       }
       await getOrCreateNotebook(page);
       await _emit(pageId);
@@ -514,21 +515,30 @@ class NotebookRepository {
     ManualSyncSelection? selection,
   }) {
     final previous = _syncQueues[pageId] ?? Future<void>.value();
-    final queued = previous.then<void>(
-      (_) => _syncNotebookInternal(
-        pageId: pageId,
-        userId: userId,
-        manual: manual,
-        selection: selection,
-      ),
-      onError:
-          (_, __) => _syncNotebookInternal(
+    final queued = previous
+        .then<void>(
+          (_) => _syncNotebookInternal(
             pageId: pageId,
             userId: userId,
             manual: manual,
             selection: selection,
           ),
-    );
+          onError:
+              (_, __) => _syncNotebookInternal(
+                pageId: pageId,
+                userId: userId,
+                manual: manual,
+                selection: selection,
+              ),
+        )
+        .catchError((Object error) {
+          debugPrint('[NotebookRepository] Canvas sync deferred: $error');
+          if (manual ||
+              error is PostgrestException ||
+              error is StorageException) {
+            _reportError('Notebook sync could not complete');
+          }
+        });
     _syncQueues[pageId] = queued;
     unawaited(
       queued.then<void>(
@@ -587,17 +597,17 @@ class NotebookRepository {
       return;
     }
     if (notebook.syncStatus != SyncStatus.synced) {
-      await _pushNotebook(notebook);
+      await _pushNotebook(notebook, manual: manual);
     }
     final latestNotebook = await _local.getNotebook(pageId);
     if (latestNotebook?.syncStatus != SyncStatus.synced) return;
 
-    await _pushPendingPages(pageId, userId);
+    await _pushPendingPages(pageId, userId, manual: manual);
     await _pullRemoteNotebook(pageId, userId);
     await _emit(pageId);
   }
 
-  Future<void> _pushNotebook(Notebook notebook) async {
+  Future<void> _pushNotebook(Notebook notebook, {bool manual = false}) async {
     try {
       if (notebook.localPdfPath != null && notebook.importedPdfPath != null) {
         final pdf = File(notebook.localPdfPath!);
@@ -619,11 +629,16 @@ class NotebookRepository {
     } on PostgrestException catch (error) {
       _reportPostgrest('Notebook sync failed', error);
     } catch (error) {
-      _reportError('Notebook sync failed: $error');
+      debugPrint('[NotebookRepository] Notebook sync deferred: $error');
+      if (manual) _reportError('Notebook sync could not complete');
     }
   }
 
-  Future<void> _pushPendingPages(String notebookId, String userId) async {
+  Future<void> _pushPendingPages(
+    String notebookId,
+    String userId, {
+    bool manual = false,
+  }) async {
     final pending =
         (await _local.getPendingNotebookPages(
           userId,
@@ -631,7 +646,7 @@ class NotebookRepository {
     for (final page in pending.where(
       (page) => page.syncStatus == SyncStatus.pendingDelete,
     )) {
-      await _pushNotebookPage(page);
+      await _pushNotebookPage(page, manual: manual);
     }
     final updates =
         pending
@@ -654,10 +669,10 @@ class NotebookRepository {
     for (final page in pending.where(
       (page) => page.syncStatus == SyncStatus.pendingCreate,
     )) {
-      await _pushNotebookPage(page);
+      await _pushNotebookPage(page, manual: manual);
     }
     for (final page in updates) {
-      await _pushNotebookPage(page);
+      await _pushNotebookPage(page, manual: manual);
     }
 
     final remaining = (await _local.getPendingNotebookPages(
@@ -697,7 +712,10 @@ class NotebookRepository {
     await _pushNotebookPage(page);
   }
 
-  Future<void> _pushNotebookPage(NotebookPage page) async {
+  Future<void> _pushNotebookPage(
+    NotebookPage page, {
+    bool manual = false,
+  }) async {
     try {
       if (page.syncStatus == SyncStatus.pendingDelete) {
         await _remote.from('notebook_pages').delete().eq('id', page.id);
@@ -738,7 +756,8 @@ class NotebookRepository {
     } on PostgrestException catch (error) {
       _reportPostgrest('Notebook page sync failed', error);
     } catch (error) {
-      _reportError('Notebook page sync failed: $error');
+      debugPrint('[NotebookRepository] Page sync deferred: $error');
+      if (manual) _reportError('Notebook page sync could not complete');
     }
   }
 

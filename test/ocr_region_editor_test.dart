@@ -1,3 +1,4 @@
+import 'support/pump_with_io.dart';
 import 'dart:ui' as ui;
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -170,11 +171,11 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await pumpWithIo(tester);
         expect(tester.takeException(), isNull);
         await snapshot('ocr-frame-$dark');
         await tester.tap(find.byKey(const ValueKey('ocr_language_picker')));
-        await tester.pumpAndSettle();
+        await pumpWithIo(tester);
         expect(
           find.byKey(const ValueKey('ocr_language_sheet_title')),
           findsOneWidget,
@@ -183,12 +184,12 @@ void main() {
         await snapshot('ocr-language-$dark');
         await tester.ensureVisible(find.text('Mixed languages'));
         await tester.tap(find.text('Mixed languages'));
-        await tester.pumpAndSettle();
+        await pumpWithIo(tester);
         expect(choice, OcrLanguage.mixed);
         await tester.tap(find.byKey(const ValueKey('ocr_language_picker')));
-        await tester.pumpAndSettle();
+        await pumpWithIo(tester);
         await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
+        await pumpWithIo(tester);
         expect(choice, OcrLanguage.mixed);
         expect(
           find.byKey(const ValueKey('ocr_language_sheet_title')),
@@ -247,9 +248,19 @@ void main() {
         await tester.tap(find.text('Import'));
         await Future<void>.delayed(const Duration(milliseconds: 100));
       });
-      await tester.pumpAndSettle();
+      await pumpWithIo(tester);
       final image = tester.widget<RawImage>(find.byType(RawImage)).image!;
       await tester.binding.handlePopRoute();
+      await pumpWithIo(tester);
+      expect(find.text('Discard this scan?'), findsOneWidget);
+      expect(finished, isFalse);
+      await tester.tap(find.text('Keep cropping'));
+      await pumpWithIo(tester);
+      expect(image.debugDisposed, isFalse);
+      expect(find.byType(OcrRegionEditor), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await pumpWithIo(tester);
+      await tester.tap(find.text('Discard scan'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
@@ -261,7 +272,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 16));
       expect(tester.takeException(), isNull);
-      await tester.pumpAndSettle();
+      await pumpWithIo(tester);
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
@@ -312,12 +323,12 @@ void main() {
       ),
     );
     await tester.tap(find.text('Import'));
-    await tester.pumpAndSettle();
+    await pumpWithIo(tester);
     expect(find.text('Select text region'), findsOneWidget);
     await tester.tap(find.text('English'));
-    await tester.pumpAndSettle();
+    await pumpWithIo(tester);
     await tester.tap(find.text('Mixed languages').last);
-    await tester.pumpAndSettle();
+    await pumpWithIo(tester);
     expect(chosenLanguage, OcrLanguage.mixed);
     await tester.drag(
       find.byKey(const ValueKey('ocr_corner_0')),
@@ -365,13 +376,16 @@ void main() {
     await tester.tap(find.byTooltip('Use full image'));
     await tester.pump();
     await tester.tap(find.text('Extract text'));
-    await tester.pumpAndSettle();
+    await pumpWithIo(tester);
     expect(result, const Rect.fromLTWH(0, 0, 1, 1));
     result = null;
     await tester.tap(find.text('Import'));
-    await tester.pumpAndSettle();
+    await pumpWithIo(tester);
     await tester.pageBack();
-    await tester.pumpAndSettle();
+    await pumpWithIo(tester);
+    expect(find.text('Discard this scan?'), findsOneWidget);
+    await tester.tap(find.text('Discard scan'));
+    await pumpWithIo(tester);
     expect(result, isNull);
   });
 }

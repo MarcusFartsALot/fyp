@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/models.dart';
@@ -157,6 +158,31 @@ final syncCoordinatorProvider = Provider<SyncCoordinator>((_) {
   return SyncCoordinator();
 });
 
+/// App-lifetime synchronization, independent of which library/editor is open.
+/// Refreshing a token must not recreate the local document streams.
+final automaticSyncProvider = Provider<void>((ref) {
+  final userId = ref.watch(currentUserProvider.select((user) => user?.id));
+  final enabled = ref.watch(syncEnabledProvider);
+  if (userId == null || !enabled) return;
+  final coordinator = ref.read(syncCoordinatorProvider);
+  void synchronize() {
+    unawaited(coordinator.synchronizeNow(userId, manual: false));
+  }
+
+  ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
+    if (next.valueOrNull == true && previous?.valueOrNull != true) {
+      synchronize();
+    }
+  });
+  ref.listen<AsyncValue<AuthState>>(authStateProvider, (_, next) {
+    if (next.valueOrNull?.event == AuthChangeEvent.tokenRefreshed &&
+        ref.read(isOnlineProvider).valueOrNull == true) {
+      synchronize();
+    }
+  });
+  if (ref.read(isOnlineProvider).valueOrNull == true) synchronize();
+});
+
 // ── Folders (Offline-first) ─────────────────────────────────────────────────
 //
 // Folders are read from local SQLite (instant, works offline) and synced to
@@ -185,24 +211,13 @@ final syncErrorProvider = StreamProvider<String>((ref) {
 });
 
 /// Streams the current user's folders straight from local SQLite.
-/// Watching this provider also kicks off an initial sync plus a follow-up
-/// sync every time connectivity comes back.
+/// Cloud synchronization is owned by automaticSyncProvider.
 final foldersProvider = StreamProvider<List<Folder>>((ref) {
-  final user = ref.watch(currentUserProvider);
+  final userId = ref.watch(currentUserProvider.select((user) => user?.id));
   final repo = ref.watch(folderRepositoryProvider);
 
-  if (user == null) return Stream.value(const <Folder>[]);
-
-  repo.loadInitial(user.id);
-  ref.read(notebookRepositoryProvider).syncAll(user.id);
-
-  ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
-    final cameOnline = next.value == true && previous?.value != true;
-    if (cameOnline) {
-      repo.syncAll(user.id);
-      ref.read(notebookRepositoryProvider).syncAll(user.id);
-    }
-  });
+  if (userId == null) return Stream.value(const <Folder>[]);
+  repo.loadInitial(userId);
 
   // Defensive second line of defense: FolderRepository's stream is a single
   // app-lifetime broadcast controller, so a slow in-flight push/pull from a
@@ -210,7 +225,7 @@ final foldersProvider = StreamProvider<List<Folder>>((ref) {
   // account switch. Filtering here guarantees the UI never shows another
   // user's folders even in that edge case.
   return repo.watchFolders().map(
-    (folders) => folders.where((f) => f.userId == user.id).toList(),
+    (folders) => folders.where((f) => f.userId == userId).toList(),
   );
 });
 
@@ -227,33 +242,21 @@ final textDocSyncErrorProvider = StreamProvider<String>((ref) {
   return ref.watch(textDocRepositoryProvider).syncErrors;
 });
 
-/// Streams pages for one specific folder. Watching this also kicks off an
-/// initial load + sync of the user's pages across *all* folders (mirrors
-/// FolderRepository — one sync pass, filtered downstream per screen).
+/// Streams local pages for one folder; cloud sync runs independently.
 final pagesForFolderProvider = StreamProvider.family<List<NotePage>, String>((
   ref,
   folderId,
 ) {
-  final user = ref.watch(currentUserProvider);
+  final userId = ref.watch(currentUserProvider.select((user) => user?.id));
   final repo = ref.watch(textDocRepositoryProvider);
 
-  if (user == null) return Stream.value(const <NotePage>[]);
-
-  repo.loadInitial(user.id);
-  ref.read(notebookRepositoryProvider).syncAll(user.id);
-
-  ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
-    final cameOnline = next.value == true && previous?.value != true;
-    if (cameOnline) {
-      repo.syncAll(user.id);
-      ref.read(notebookRepositoryProvider).syncAll(user.id);
-    }
-  });
+  if (userId == null) return Stream.value(const <NotePage>[]);
+  repo.loadInitial(userId);
 
   return repo.watchPages().map(
     (pages) =>
         pages
-            .where((p) => p.userId == user.id && p.folderId == folderId)
+            .where((p) => p.userId == userId && p.folderId == folderId)
             .toList(),
   );
 });
@@ -269,34 +272,28 @@ final libraryAvatarProvider = FutureProvider<String?>((ref) async {
 
 /// All owned documents, including pages inside folders, for Favourites.
 final libraryPagesProvider = StreamProvider<List<NotePage>>((ref) {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return Stream.value(const []);
+  final userId = ref.watch(currentUserProvider.select((user) => user?.id));
+  if (userId == null) return Stream.value(const []);
   final repo = ref.watch(textDocRepositoryProvider);
-  repo.loadInitial(user.id);
+  repo.loadInitial(userId);
   return repo.watchPages().map(
     (pages) =>
-        pages.where((p) => p.userId == user.id && p.deletedAt == null).toList(),
+        pages.where((p) => p.userId == userId && p.deletedAt == null).toList(),
   );
 });
 
 /// Pages that live directly on Home rather than inside a folder.
 final homePagesProvider = StreamProvider<List<NotePage>>((ref) {
-  final user = ref.watch(currentUserProvider);
+  final userId = ref.watch(currentUserProvider.select((user) => user?.id));
   final repo = ref.watch(textDocRepositoryProvider);
 
-  if (user == null) return Stream.value(const <NotePage>[]);
-
-  repo.loadInitial(user.id);
-
-  ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
-    final cameOnline = next.value == true && previous?.value != true;
-    if (cameOnline) repo.syncAll(user.id);
-  });
+  if (userId == null) return Stream.value(const <NotePage>[]);
+  repo.loadInitial(userId);
 
   return repo.watchPages().map(
     (pages) =>
         pages
-            .where((page) => page.userId == user.id && page.folderId == null)
+            .where((page) => page.userId == userId && page.folderId == null)
             .toList(),
   );
 });
@@ -334,12 +331,6 @@ final notebookProvider = StreamProvider.autoDispose
       final repository = ref.watch(notebookRepositoryProvider);
       repository.loadInitial(pageId: page.id, userId: page.userId);
 
-      ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
-        final cameOnline = next.value == true && previous?.value != true;
-        if (cameOnline) {
-          repository.syncNotebook(pageId: page.id, userId: page.userId);
-        }
-      });
       return repository.watchNotebook(page.id);
     });
 
@@ -356,22 +347,16 @@ final annotationSyncErrorProvider = StreamProvider<String>((ref) {
 /// Streams annotations for one specific page.
 final annotationsForPageProvider =
     StreamProvider.family<List<Annotation>, String>((ref, pageId) {
-      final user = ref.watch(currentUserProvider);
+      final userId = ref.watch(currentUserProvider.select((user) => user?.id));
       final repo = ref.watch(annotationRepositoryProvider);
 
-      if (user == null) return Stream.value(const <Annotation>[]);
-
-      repo.loadInitial(user.id);
-
-      ref.listen<AsyncValue<bool>>(isOnlineProvider, (previous, next) {
-        final cameOnline = next.value == true && previous?.value != true;
-        if (cameOnline) repo.syncAll(user.id);
-      });
+      if (userId == null) return Stream.value(const <Annotation>[]);
+      repo.loadInitial(userId);
 
       return repo.watchAnnotations().map(
         (annotations) =>
             annotations
-                .where((a) => a.userId == user.id && a.pageId == pageId)
+                .where((a) => a.userId == userId && a.pageId == pageId)
                 .toList(),
       );
     });

@@ -37,9 +37,12 @@ class AuthService extends ChangeNotifier {
         notifyListeners();
       },
       onError: (Object error) {
-        callbackError = authErrorMessage(error);
-        _recoveryUserId = null;
-        notifyListeners();
+        // This stream also reports background refresh failures while offline.
+        // Only AuthLinkHandler may report a failed account-link exchange.
+        // Keep local access and recovery state until an actual auth event.
+        debugPrint(
+          'Background authentication request failed: ${error.runtimeType}',
+        );
       },
     );
   }
