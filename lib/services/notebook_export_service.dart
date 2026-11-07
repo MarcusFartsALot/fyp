@@ -248,10 +248,7 @@ class NotebookExportService {
           final border = element.boxStyle.borderWidth * scale;
           final inset = padding + border;
           final text = TextPainter(
-            text: TextSpan(
-              text: notebookDisplayText(element),
-              style: notebookTextStyle(element, scale),
-            ),
+            text: notebookTextSpan(element, scale),
             textDirection: TextDirection.ltr,
             textAlign: notebookTextAlign(element),
           )..layout(

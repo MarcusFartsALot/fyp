@@ -5,6 +5,24 @@ import 'package:jm_notes/widgets/pages/ocr_review_screen.dart';
 import 'package:jm_notes/widgets/pages/ocr_image_preview.dart';
 
 void main() {
+  testWidgets('scan review preserves text and line breaks as read', (
+    tester,
+  ) async {
+    const text = '# Label\nChapter 3: Heading\n\nsplit wor\nd\n3. 中文';
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: [quill.FlutterQuillLocalizations.delegate],
+        home: OcrReviewScreen(text: text),
+      ),
+    );
+    final editor = tester.widget<quill.QuillEditor>(
+      find.byType(quill.QuillEditor),
+    );
+    expect(editor.controller.document.toDelta().toJson(), [
+      {'insert': '$text\n'},
+    ]);
+  });
+
   testWidgets('canvas review corrects text with the correct insertion action', (
     tester,
   ) async {
@@ -22,7 +40,7 @@ void main() {
     expect(find.text('Add text box'), findsOneWidget);
     expect(find.byTooltip('Bold'), findsNothing);
     expect(
-      find.text('Edit the text, then add it as a movable text box'),
+      find.text('Edit the text and headings, then add a movable text box'),
       findsOneWidget,
     );
     final editor = tester.widget<quill.QuillEditor>(
@@ -31,6 +49,18 @@ void main() {
     expect(
       editor.controller.document.toPlainText(),
       contains('Chinese 中文 and English'),
+    );
+    await tester.tap(find.byTooltip('Heading level'));
+    await tester.pumpAndSettle();
+    expect(find.text('Heading 1'), findsOneWidget);
+    expect(find.text('Heading 2'), findsOneWidget);
+    await tester.tap(find.text('Heading 3'));
+    await tester.pumpAndSettle();
+    expect(
+      editor.controller.document.toDelta().toJson().any(
+        (op) => (op['attributes'] as Map?)?['header'] == 3,
+      ),
+      isTrue,
     );
     expect(tester.takeException(), isNull);
   });

@@ -60,6 +60,7 @@ class AiNotesResult {
       result.insert('\n', switch (block.kind) {
         AiNoteKind.title => {'header': 1},
         AiNoteKind.heading => {'header': 2},
+        AiNoteKind.subheading => {'header': 3},
         AiNoteKind.bullet => {'list': 'bullet'},
         AiNoteKind.ordered => {'list': 'ordered'},
         AiNoteKind.code => {'code-block': true},
@@ -74,12 +75,18 @@ class AiNotesResult {
   }
 }
 
-enum AiNoteKind { title, heading, body, bullet, ordered, code }
+enum AiNoteKind { title, heading, subheading, body, bullet, ordered, code }
 
 class AiNoteBlock {
   const AiNoteBlock(this.kind, this.text);
   final AiNoteKind kind;
   final String text;
+  int get headingLevel => switch (kind) {
+    AiNoteKind.title => 1,
+    AiNoteKind.heading => 2,
+    AiNoteKind.subheading => 3,
+    _ => 0,
+  };
   String get plainText => text
       .replaceAllMapped(
         RegExp(r'\[([^\]]+)\]\((https?://[^)]+)\)'),
@@ -113,7 +120,11 @@ List<AiNoteBlock> parseAiNoteBlocks(String markdown) {
       flush();
       blocks.add(
         AiNoteBlock(
-          line.startsWith('# ') ? AiNoteKind.title : AiNoteKind.heading,
+          line.startsWith('# ')
+              ? AiNoteKind.title
+              : line.startsWith('## ')
+              ? AiNoteKind.heading
+              : AiNoteKind.subheading,
           line.replaceFirst(RegExp(r'^#+\s+'), ''),
         ),
       );

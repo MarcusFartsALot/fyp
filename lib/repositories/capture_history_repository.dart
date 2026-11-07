@@ -174,8 +174,9 @@ class CaptureHistoryRepository {
           final current = await _local.getPageById(history.pageId);
           if (current == null ||
               current.userId != userId ||
-              current.deletedAt != null)
+              current.deletedAt != null) {
             return;
+          }
           await (_remote ??
                   SupabaseCaptureHistoryRemote(Supabase.instance.client))
               .save(history, check);

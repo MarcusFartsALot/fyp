@@ -5,22 +5,6 @@ import 'package:jm_notes/data/structured_ocr.dart';
 
 void main() {
   test(
-    'OCR block gaps do not restart ordered lists and sections stay separate',
-    () {
-      final document = structuredOcrDocument(
-        'Method 1: First section\n\n'
-        '1. First\n\n2. Second\n\n3. Third\n\n'
-        'Method 2: Second section\n\n1. Start again\n\n2. Continue',
-      );
-      final plain = document.toPlainText();
-      expect(plain, contains('First\nSecond\nThird'));
-      expect(plain, contains('Third\n\nMethod 2:'));
-      final repaired = normalizeOrderedListSpacing(document.toDelta().toJson());
-      expect(quill.Document.fromJson(repaired).toPlainText(), plain);
-    },
-  );
-
-  test(
     'repair old saved list gaps preserves bold, body paragraphs and embeds',
     () {
       final old = [
@@ -51,38 +35,6 @@ void main() {
     },
   );
 
-  test(
-    'OCR joins wrapped paragraphs and produces editable headings and lists',
-    () {
-      final document = structuredOcrDocument(
-        'Introduction wraps\nonto another line.\n\n'
-        'Method 1: Delete a Page\n'
-        '1. Click anywhere inside\nthe page to delete.\n'
-        '2. Press Ctrl + G\n\n'
-        'Method 2: Navigation\n'
-        '1. Go to View\n2. Open Navigation',
-      );
-      final delta = document.toDelta().toJson();
-      expect(
-        document.toPlainText(),
-        contains('Introduction wraps onto another line.'),
-      );
-      expect(
-        document.toPlainText(),
-        contains('Click anywhere inside the page to delete.'),
-      );
-      expect(document.toPlainText(), isNot(contains('1. Click')));
-      expect(
-        delta.where((op) => (op['attributes'] as Map?)?['header'] == 2),
-        hasLength(2),
-      );
-      expect(
-        delta.where((op) => (op['attributes'] as Map?)?['list'] == 'ordered'),
-        hasLength(4),
-      );
-    },
-  );
-
   test('append preserves selected first words, existing styles and undo', () {
     final document = quill.Document.fromJson([
       {'insert': 'Keep this heading'},
@@ -98,9 +50,14 @@ void main() {
     );
     addTearDown(controller.dispose);
     final before = document.toDelta().toJson();
-    final reviewed = structuredOcrDocument(
-      'Method 1: New notes\n1. First\n2. Second',
-    );
+    final reviewed = quill.Document.fromJson([
+      {'insert': 'New notes'},
+      {
+        'insert': '\n',
+        'attributes': {'header': 2},
+      },
+      {'insert': 'First\nSecond\n'},
+    ]);
     expect(appendRecognizedDocument(controller, reviewed), isTrue);
     expect(
       controller.document.toPlainText(),
@@ -123,7 +80,14 @@ void main() {
       expect(
         appendRecognizedDocument(
           controller,
-          structuredOcrDocument('## A heading\n\n• First item'),
+          quill.Document.fromJson([
+            {'insert': 'A heading'},
+            {
+              'insert': '\n',
+              'attributes': {'header': 2},
+            },
+            {'insert': 'First item\n'},
+          ]),
         ),
         isTrue,
       );

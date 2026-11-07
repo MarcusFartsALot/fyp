@@ -2,69 +2,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:flutter_quill/quill_delta.dart';
 
-/// Conservative formatting suggestions. No words or facts are generated.
-/// The review editor lets the user correct headings, lists, and emphasis.
-quill.Document structuredOcrDocument(String text) {
-  final delta = Delta();
-  final paragraphs = <({String text, String? list, bool heading})>[];
-  final numbered = RegExp(r'^\s*\d+[.)]\s+(.+)$');
-  final bullet = RegExp(r'^\s*[•●\-]\s+(.+)$');
-  final heading = RegExp(
-    r'^(?:method|chapter|section|step)\s+\d+\s*[:.\-]',
-    caseSensitive: false,
-  );
-  for (final raw in text.split('\n')) {
-    final line = raw.trim();
-    if (line.isEmpty) {
-      paragraphs.add((text: '', list: null, heading: false));
-      continue;
-    }
-    final number = numbered.firstMatch(line);
-    final dot = bullet.firstMatch(line);
-    final isHeading = heading.hasMatch(line) || line.startsWith('## ');
-    final entry = (
-      text:
-          number?.group(1) ??
-          dot?.group(1) ??
-          (line.startsWith('## ') ? line.substring(3) : line),
-      list:
-          number != null
-              ? 'ordered'
-              : dot != null
-              ? 'bullet'
-              : null,
-      heading: isHeading,
-    );
-    if (paragraphs.isNotEmpty &&
-        !isHeading &&
-        entry.list == null &&
-        paragraphs.last.text.isNotEmpty) {
-      final previous = paragraphs.removeLast();
-      paragraphs.add((
-        text: '${previous.text} $line',
-        list: previous.list,
-        heading: previous.heading,
-      ));
-    } else {
-      paragraphs.add(entry);
-    }
-  }
-  for (final paragraph in paragraphs) {
-    delta.insert(paragraph.text, paragraph.heading ? {'bold': true} : null);
-    delta.insert(
-      '\n',
-      paragraph.heading
-          ? {'header': 2}
-          : paragraph.list != null
-          ? {'list': paragraph.list}
-          : null,
-    );
-  }
-  return delta.isEmpty
-      ? quill.Document()
-      : quill.Document.fromJson(normalizeOrderedListSpacing(delta.toJson()));
-}
-
 /// Append after all existing content, independent of the editor's old selection.
 /// One composed change preserves existing text/embeds and is undoable.
 bool appendRecognizedDocument(

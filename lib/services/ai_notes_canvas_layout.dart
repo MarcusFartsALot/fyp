@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../data/ai_notes.dart';
 import '../data/notebook_element.dart';
 import '../widgets/notebook/notebook_view_transform.dart';
+import '../widgets/notebook/notebook_text_editor.dart';
 
 /// Paginate into editable, movable text boxes instead of shrinking one huge box.
 List<List<TextElement>> layoutAiNotes(
@@ -28,14 +29,7 @@ List<List<TextElement>> layoutAiNotes(
 
   try {
     for (final block in notes.blocks) {
-      final heading =
-          block.kind == AiNoteKind.title || block.kind == AiNoteKind.heading;
-      final font =
-          block.kind == AiNoteKind.title
-              ? 28.0
-              : heading
-              ? 23.0
-              : 18.0;
+      final heading = block.headingLevel > 0;
       if (block.kind != AiNoteKind.ordered) ordered = 0;
       var text =
           '${block.kind == AiNoteKind.bullet
@@ -47,12 +41,17 @@ List<List<TextElement>> layoutAiNotes(
       if (heading && top > .72) nextPage();
       while (text.isNotEmpty) {
         if (top > .81) nextPage();
-        final style = TextStyle(
-          fontSize: font,
+        final prototype = TextElement(
+          id: 'layout',
+          x: left,
+          y: top,
+          width: width,
+          height: 0,
+          zIndex: count,
           fontFamily: 'Roboto',
-          fontWeight: heading ? FontWeight.bold : FontWeight.normal,
-          height: 1.25,
+          headingLevel: block.headingLevel,
         );
+        final style = notebookTextStyle(prototype);
         double measure(String value) {
           painter.text = TextSpan(text: value, style: style);
           painter.layout(maxWidth: notebookReferenceWidth * width - 16);
@@ -84,17 +83,11 @@ List<List<TextElement>> layoutAiNotes(
         }
         final boxHeight = measure(piece) / height;
         pages.last.add(
-          TextElement(
+          prototype.copyWith(
             id: 'ai-${notes.jobId}-${count++}',
-            x: left,
-            y: top,
-            width: width,
             height: boxHeight,
             zIndex: count,
             text: piece,
-            fontSize: font,
-            fontFamily: 'Roboto',
-            bold: heading,
           ),
         );
         top += boxHeight + .014;

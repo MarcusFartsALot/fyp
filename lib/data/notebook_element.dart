@@ -132,6 +132,8 @@ class TextElement extends NotebookElement {
     this.alignment = 'left',
     this.strikethrough = false,
     this.listStyle = 'none',
+    this.headingLevel = 0,
+    this.paragraphHeadings = const {},
     this.locked = false,
     this.boxStyle = const NotebookTextBoxStyle(),
   }) : super(type: 'text');
@@ -151,6 +153,8 @@ class TextElement extends NotebookElement {
   final String alignment;
   final bool strikethrough, locked;
   final String listStyle;
+  final int headingLevel;
+  final Map<int, int> paragraphHeadings;
   final NotebookTextBoxStyle boxStyle;
 
   factory TextElement.fromJson(Map<String, dynamic> json) => TextElement(
@@ -172,6 +176,8 @@ class TextElement extends NotebookElement {
     strikethrough: json['strikethrough'] == true,
     locked: json['locked'] == true,
     listStyle: json['listStyle'] as String? ?? 'none',
+    headingLevel: _headingLevel(json['headingLevel']),
+    paragraphHeadings: _readParagraphHeadings(json['paragraphHeadings']),
     boxStyle: NotebookTextBoxStyle.fromJson(
       Map<String, dynamic>.from(json['boxStyle'] as Map? ?? const {}),
     ),
@@ -184,6 +190,8 @@ class TextElement extends NotebookElement {
     bool? strikethrough,
     bool? locked,
     String? listStyle,
+    int? headingLevel,
+    Map<int, int>? paragraphHeadings,
     NotebookTextBoxStyle? boxStyle,
     double? x,
     double? y,
@@ -216,6 +224,12 @@ class TextElement extends NotebookElement {
     strikethrough: strikethrough ?? this.strikethrough,
     locked: locked ?? this.locked,
     listStyle: listStyle ?? this.listStyle,
+    headingLevel: headingLevel ?? this.headingLevel,
+    paragraphHeadings:
+        paragraphHeadings ??
+        (text == null || text == this.text || this.paragraphHeadings.isEmpty
+            ? this.paragraphHeadings
+            : _moveParagraphHeadings(this.text, text, this.paragraphHeadings)),
     boxStyle: boxStyle ?? this.boxStyle,
   );
 
@@ -239,9 +253,60 @@ class TextElement extends NotebookElement {
     'alignment': alignment,
     'strikethrough': strikethrough,
     'listStyle': listStyle,
+    if (headingLevel > 0) 'headingLevel': headingLevel,
+    if (paragraphHeadings.isNotEmpty)
+      'paragraphHeadings': {
+        for (final entry in paragraphHeadings.entries)
+          '${entry.key}': entry.value,
+      },
     'locked': locked,
     'boxStyle': boxStyle.toJson(),
   };
+}
+
+int _headingLevel(Object? value) =>
+    value is int && value >= 1 && value <= 3 ? value : 0;
+
+Map<int, int> _readParagraphHeadings(Object? value) {
+  if (value is! Map) return const {};
+  final headings = <int, int>{};
+  for (final entry in value.entries) {
+    final index = int.tryParse('${entry.key}');
+    final level = _headingLevel(entry.value);
+    if (index != null && index >= 0 && level > 0) headings[index] = level;
+  }
+  return Map.unmodifiable(headings);
+}
+
+Map<int, int> _moveParagraphHeadings(
+  String before,
+  String after,
+  Map<int, int> headings,
+) {
+  final oldLines = before.split('\n');
+  final newLines = after.split('\n');
+  var prefix = 0;
+  while (prefix < oldLines.length &&
+      prefix < newLines.length &&
+      oldLines[prefix] == newLines[prefix]) {
+    prefix++;
+  }
+  var oldEnd = oldLines.length;
+  var newEnd = newLines.length;
+  while (oldEnd > prefix &&
+      newEnd > prefix &&
+      oldLines[oldEnd - 1] == newLines[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  return Map.unmodifiable({
+    for (final entry in headings.entries)
+      if (entry.key < prefix ||
+          (entry.key == prefix && oldEnd > prefix && newEnd > prefix))
+        entry.key: entry.value
+      else if (entry.key >= oldEnd && entry.key < oldLines.length)
+        entry.key + newEnd - oldEnd: entry.value,
+  });
 }
 
 class ImageElement extends NotebookElement {

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
-import '../../data/structured_ocr.dart';
+
 import 'ocr_image_preview.dart';
 
 class OcrReviewScreen extends StatefulWidget {
@@ -21,7 +21,9 @@ class OcrReviewScreen extends StatefulWidget {
 
 class _OcrReviewScreenState extends State<OcrReviewScreen> {
   late final controller = quill.QuillController(
-    document: structuredOcrDocument(widget.text),
+    document: quill.Document.fromJson([
+      {'insert': widget.text.endsWith('\n') ? widget.text : '${widget.text}\n'},
+    ]),
     selection: const TextSelection.collapsed(offset: 0),
   );
   final focus = FocusNode();
@@ -52,6 +54,9 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
 
   void format(String key, dynamic value) {
     final current = controller.getSelectionStyle().attributes[key]?.value;
+    if (key == 'list' && current != value) {
+      controller.formatSelection(quill.Attribute.fromKeyValue('header', null));
+    }
     controller.formatSelection(
       quill.Attribute.fromKeyValue(key, current == value ? null : value),
     );
@@ -80,48 +85,62 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
               child: Text(
                 widget.allowFormatting
                     ? 'Edit the text and formatting, then add it to your note'
-                    : 'Edit the text, then add it as a movable text box',
+                    : 'Edit the text and headings, then add a movable text box',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          if (widget.allowFormatting)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                if (widget.allowFormatting)
                   IconButton(
                     tooltip: 'Bold',
                     icon: const Icon(Icons.format_bold),
                     onPressed: () => format('bold', true),
                   ),
-                  TextButton(
-                    onPressed: () => format('header', 2),
-                    child: const Text('Heading'),
+                PopupMenuButton<int>(
+                  tooltip: 'Heading level',
+                  onSelected: (level) {
+                    controller.formatSelection(
+                      quill.Attribute.fromKeyValue('list', null),
+                    );
+                    controller.formatSelection(
+                      quill.Attribute.fromKeyValue(
+                        'header',
+                        level == 0 ? null : level,
+                      ),
+                    );
+                  },
+                  itemBuilder:
+                      (_) => [
+                        const PopupMenuItem(value: 0, child: Text('Body text')),
+                        for (var level = 1; level <= 3; level++)
+                          PopupMenuItem(
+                            value: level,
+                            child: Text('Heading $level'),
+                          ),
+                      ],
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    child: Text('Heading ▾'),
                   ),
+                ),
+                if (widget.allowFormatting)
                   IconButton(
                     tooltip: 'Numbered list',
                     icon: const Icon(Icons.format_list_numbered),
                     onPressed: () => format('list', 'ordered'),
                   ),
+                if (widget.allowFormatting)
                   IconButton(
                     tooltip: 'Bullet list',
                     icon: const Icon(Icons.format_list_bulleted),
                     onPressed: () => format('list', 'bullet'),
                   ),
-                  TextButton(
-                    onPressed: () {
-                      controller.formatSelection(
-                        quill.Attribute.fromKeyValue('header', null),
-                      );
-                      controller.formatSelection(
-                        quill.Attribute.fromKeyValue('list', null),
-                      );
-                    },
-                    child: const Text('Body'),
-                  ),
-                ],
-              ),
+              ],
             ),
+          ),
           const Divider(height: 1),
           Expanded(
             child: quill.QuillEditor(

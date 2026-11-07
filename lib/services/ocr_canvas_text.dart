@@ -5,9 +5,16 @@ import '../widgets/notebook/notebook_view_transform.dart';
 
 /// Canvas text boxes store plain text. Preserve paragraph breaks and explicit
 /// list markers when adapting the reviewed rich-text result to that model.
-String reviewedOcrPlainText(List<dynamic> delta) {
+String reviewedOcrPlainText(List<dynamic> delta) =>
+    _reviewedCanvasText(delta).text;
+
+({String text, Map<int, int> headings}) _reviewedCanvasText(
+  List<dynamic> delta,
+) {
   final output = StringBuffer();
   final line = StringBuffer();
+  final headings = <int, int>{};
+  var paragraph = 0;
   var ordered = 0;
   for (final value in delta) {
     if (value is! Map || value['insert'] is! String) continue;
@@ -17,6 +24,8 @@ String reviewedOcrPlainText(List<dynamic> delta) {
       line.write(parts[i]);
       if (i == parts.length - 1) continue;
       final list = attributes?['list'];
+      final level = attributes?['header'];
+      if (level is int && level >= 1 && level <= 3) headings[paragraph] = level;
       if (list == 'ordered') {
         output.write('${++ordered}. ');
       } else {
@@ -24,11 +33,24 @@ String reviewedOcrPlainText(List<dynamic> delta) {
         if (list == 'bullet') output.write('• ');
       }
       output.writeln(line.toString());
+      paragraph++;
       line.clear();
     }
   }
   output.write(line.toString());
-  return output.toString().trim();
+  final value = output.toString();
+  final leading = value.length - value.trimLeft().length;
+  final skipped = '\n'.allMatches(value.substring(0, leading)).length;
+  final text = value.trim();
+  final count = text.split('\n').length;
+  return (
+    text: text,
+    headings: Map.unmodifiable({
+      for (final entry in headings.entries)
+        if (entry.key >= skipped && entry.key - skipped < count)
+          entry.key - skipped: entry.value,
+    }),
+  );
 }
 
 TextElement? ocrCanvasTextBox(
@@ -37,11 +59,12 @@ TextElement? ocrCanvasTextBox(
   required int zIndex,
   required double pageAspectRatio,
 }) {
-  final text = reviewedOcrPlainText(delta);
+  final (text: text, headings: headings) = _reviewedCanvasText(delta);
   if (text.isEmpty) return null;
   var element = TextElement(
     id: id,
     text: text,
+    paragraphHeadings: headings,
     zIndex: zIndex,
     x: .1,
     y: .1,
@@ -55,7 +78,7 @@ TextElement? ocrCanvasTextBox(
     var fontSize = 18.0;
     do {
       element = element.copyWith(fontSize: fontSize);
-      painter.text = TextSpan(text: text, style: notebookTextStyle(element));
+      painter.text = notebookTextSpan(element);
       painter.layout(maxWidth: notebookReferenceWidth * element.width);
       if (painter.height <= pageHeight * .78 || fontSize <= 10) break;
       fontSize -= 1;

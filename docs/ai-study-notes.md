@@ -22,7 +22,7 @@ Start with 1–3 clear English images. The model produces English notes. Unclear
 Gallery / phone camera / glasses images
   -> private temporary copies on phone
   -> whole-image ML Kit detection and recognition
-  -> extracted text in image order
+  -> recognized text blocks in image order
   -> authenticated REST/JSON over private Tailscale HTTPS
   -> existing trained Qwen3-4B adapter and source checker on PC
   -> formatted notes
@@ -30,7 +30,14 @@ Gallery / phone camera / glasses images
   -> existing Supabase synchronization
 ```
 
-ML Kit detects text regions and recognizes their words in one pass. This path does not add YOLO or Paddle. A general object detector would not recover OCR words, and another model would add processing and image transfer. See [ML Kit text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2).
+ML Kit detects text regions and recognizes their words in one pass. The same
+reader supplies scan review and AI image input, preserving ML Kit's text,
+line breaks and block order. The AI request and capture history receive the
+same text. Qwen structures the generated notes on the PC.
+[ML Kit text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2)
+
+See the [OCR comparison](ocr-comparison.md) for the recognition and
+section-grouping results.
 
 Long inputs are partitioned without silent truncation. Small image texts are packed together to reduce model calls. When several batches are required, checked notes are assembled in source order, without a second generative synthesis pass. Overlapping topics can therefore repeat between batches. Charts and non-text visual meaning are not inferred.
 
@@ -50,7 +57,37 @@ Use `tools/ai-notes.ps1` to configure, validate, check, run or build. See [ai-de
 | `lib/services/notebook_notes_service.dart` | `generateNotebookNotes`: request `transcription-session` with `purpose: notes`, then call `/bart/summarize` |
 | `lib/services/notebook_audio_storage.dart` | Document-scoped recording and transcript storage |
 
-The accepted result passes through the same owner-checked document insertion callbacks as image notes. The BART server and Edge Function remain the audio team's responsibility. The image API does not replace them. Tests inject saved transcripts and a generator; they do not claim a live BART-server test.
+The accepted result passes through the same owner-checked document insertion callbacks as image notes. The BART server and Edge Function remain the audio team's responsibility. The image API does not replace them.
+
+## Supabase capture history
+
+When AI notes are added to a document, SQLite saves the document content and queues one capture session in the same transaction. The app uploads that history after the parent document syncs. Automatic sync follows the account's sync setting. A manual sync includes capture history for the selected documents.
+
+| Destination | Saved data |
+| --- | --- |
+| `capture_sessions` | Originating document, device type and session times |
+| `image_captures` | Source order, camera/gallery/glasses origin, image metadata and OCR text |
+| `audio_captures` | Source order, recording size, duration and selected transcript |
+| `structured_notes` | Session link, raw output, formatted content, version and available model metadata |
+| Private Storage buckets `image-captures` and `audio-captures` | Source files under `owner/document/session/source` |
+
+Uploads retry using the same IDs and object paths. After Supabase confirms the note, the app removes its local upload copies. Cancelling before saving leaves the gallery originals and saved recordings intact and queues no capture history.
+
+### Deletion and retention
+
+| Action | Current behavior |
+| --- | --- |
+| Move a document to Trash | The document stays restorable. The structured note, session and source files remain in Supabase. |
+| Permanently delete a document | The app removes its uploaded files and deletes the `pages` row. The database's cascading relationships remove the structured note and the capture rows. |
+| Edit or erase the generated text inside a document | This edits the document. The structured note remains a record of the generation. |
+
+To keep image capture logs after permanent document deletion, the session needs an account owner that remains available once its document is gone. A proposed migration would add an owner to `capture_sessions`, keep existing session and image IDs, and change their document links so the logs can survive without the document. The generated note would still be deleted with the document. The app would also stop removing the retained image file on document deletion. This change requires approval before any table or column is edited.
+
+Deleting only a `structured_notes` row while the document remains can already leave its session, image rows and files intact. The editor currently has no separate action to delete an individual AI history record.
+
+To review a synced image now, look up its `image_captures` row and open its `storage_path` in the private `image-captures` bucket. The path is an object key under `owner/document/session/source`. The dashboard can inspect the file with project access.
+
+The upload code is in `lib/repositories/capture_history_repository.dart`. The migration and ownership policies are in `supabase/migrations/20261106141829_ai_capture_history.sql`.
 
 ## Flutter code map
 

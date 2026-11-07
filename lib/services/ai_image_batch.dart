@@ -7,6 +7,7 @@ import '../config/ai_notes_config.dart';
 import '../config/ocr_config.dart';
 import '../data/ai_notes.dart';
 import '../data/capture_history.dart';
+import 'ocr_text_service.dart';
 
 /// Only copies owned by this batch are removed. Gallery originals are untouched.
 class AiImageBatch {
@@ -109,19 +110,14 @@ class AiImageBatch {
   }) async {
     final recognizer = TextRecognizer(script: appOcrScript);
     final sources = <String>[];
+    var totalLength = 0;
     try {
       for (var i = 0; i < paths.length; i++) {
         if (cancelled()) throw const AiNotesCancelled();
         onProgress(i, paths.length);
         String text;
         try {
-          final recognized = await recognizer.processImage(
-            InputImage.fromFilePath(paths[i]),
-          );
-          text = recognized.blocks
-              .map((block) => block.text.trim())
-              .where((s) => s.isNotEmpty)
-              .join('\n\n');
+          text = await recognizeMlKitText(recognizer, paths[i]);
         } catch (_) {
           if (cancelled()) throw const AiNotesCancelled();
           throw AiNotesException(
@@ -139,12 +135,13 @@ class AiImageBatch {
             'Image ${i + 1} contains too much text\nUse a smaller section',
           );
         }
-        sources.add(text);
-        if (sources.fold<int>(0, (n, s) => n + s.length) > 180000) {
+        totalLength += text.length;
+        if (totalLength > 180000) {
           throw const AiNotesException(
             'There is too much text in this batch\nChoose fewer images',
           );
         }
+        sources.add(text);
         onProgress(i + 1, paths.length);
       }
       return sources;

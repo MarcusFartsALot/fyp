@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/services/ocr_canvas_text.dart';
 import 'package:jm_notes/data/notebook_element.dart';
+import 'package:jm_notes/widgets/notebook/notebook_text_editor.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -48,4 +49,42 @@ void main() {
       isNull,
     );
   });
+
+  test(
+    'reviewed headings survive reopening and stay on their paragraphs after edits',
+    () {
+      final delta = [
+        {'insert': 'Title'},
+        {
+          'insert': '\n',
+          'attributes': {'header': 1},
+        },
+        {'insert': 'Section'},
+        {
+          'insert': '\n',
+          'attributes': {'header': 2},
+        },
+        {'insert': 'Topic'},
+        {
+          'insert': '\n',
+          'attributes': {'header': 3},
+        },
+        {'insert': 'Body\n'},
+      ];
+      final box =
+          ocrCanvasTextBox(
+            delta,
+            id: 'heading',
+            zIndex: 1,
+            pageAspectRatio: .7,
+          )!;
+      final reopened = TextElement.fromJson(box.toJson());
+      expect(reopened.paragraphHeadings, {0: 1, 1: 2, 2: 3});
+      final changed = reopened.copyWith(text: 'New line\n${reopened.text}');
+      expect(changed.paragraphHeadings, {1: 1, 2: 2, 3: 3});
+      final spans = notebookTextSpan(changed).children!;
+      expect(spans[1].style!.fontSize!, greaterThan(spans[2].style!.fontSize!));
+      expect(spans[2].style!.fontSize!, greaterThan(spans[3].style!.fontSize!));
+    },
+  );
 }

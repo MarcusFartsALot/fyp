@@ -22,9 +22,9 @@ void main() {
           calls.add(call);
           if (call.method == 'vision#closeTextRecognizer') return null;
           return {
-            'text': 'English 中文',
+            'text': 'Line one\nLine two\n中文',
             'blocks': [
-              for (final text in ['English', '中文'])
+              for (final text in ['Line one\nLine two', '中文'])
                 {
                   'text': text,
                   'rect': <String, double>{},
@@ -38,7 +38,7 @@ void main() {
         final result = await GoogleMlKitOcrTextService(
           language: language,
         ).recognizeImage('/local/image.png');
-        expect(result, 'English\n\n中文');
+        expect(result, 'Line one\nLine two\n\n中文');
         expect((calls.first.arguments as Map)['script'], language.script.index);
         expect(calls.last.method, 'vision#closeTextRecognizer');
         expect(
@@ -51,6 +51,20 @@ void main() {
   test('English notes default to Latin rather than Chinese', () {
     expect(const GoogleMlKitOcrTextService().language, OcrLanguage.english);
   });
+
+  test('keeps native text if the recognizer provides no blocks', () async {
+    const text = 'Chapter 5: A literal label\nsplit wor\nd\n\n2. 标题';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return call.method == 'vision#startTextRecognizer'
+          ? {'text': text, 'blocks': <Object>[]}
+          : null;
+    });
+    expect(
+      await const GoogleMlKitOcrTextService().recognizeImage('/local/text.png'),
+      text,
+    );
+  });
+
   test('empty image returns no text and closes native resources', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);

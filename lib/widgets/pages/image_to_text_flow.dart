@@ -182,9 +182,9 @@ class ImageToTextFlow {
         if (capture == null) return null;
         imagePath = capture.path;
       }
-      if (crop == null) return null;
-      if (!context.mounted) return null;
-      final text = await _createService(_language).recognizeImage(crop.path);
+      if (crop == null || !context.mounted) return null;
+      final cropPath = crop.path;
+      final text = await _createService(_language).recognizeImage(cropPath);
       if (!context.mounted) return null;
       if (text.trim().isEmpty) {
         _message(
@@ -197,7 +197,7 @@ class ImageToTextFlow {
         builder:
             (_) => OcrReviewScreen(
               text: text,
-              sourceImagePath: crop!.path,
+              sourceImagePath: cropPath,
               allowFormatting: !canvasText,
               actionLabel:
                   canvasText ? 'Add text box' : 'Add below existing content',

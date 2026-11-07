@@ -183,6 +183,35 @@ void main() {
     },
   );
 
+  test('AI input and capture history keep the same native OCR text', () async {
+    const channel = MethodChannel('google_mlkit_text_recognizer');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final results = [
+      'Chapter 7: Ordinary words in a title\nA word split\nin the source',
+      '# A literal label\n2. This line contains enough words for this image',
+    ];
+    var calls = 0;
+    var closed = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'vision#closeTextRecognizer') {
+        closed++;
+        return null;
+      }
+      return {'text': results[calls++], 'blocks': <Object>[]};
+    });
+    final batch =
+        AiImageBatch()..paths.addAll(['/local/first.png', '/local/second.png']);
+    final sources = await batch.recognize(
+      cancelled: () => false,
+      onProgress: (_, _) {},
+    );
+    expect(sources, results);
+    expect(batch.captureSources(sources).map((source) => source.text), results);
+    expect(closed, 1);
+  });
+
   test('lost POST response retries the same request ID', () async {
     final requests = <String>[];
     final dio = Dio(BaseOptions(baseUrl: 'https://pc.test.ts.net/'));

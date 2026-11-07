@@ -284,6 +284,32 @@ class _NotebookTextSettingsSheetState extends State<NotebookTextSettingsSheet> {
       if (widget.section == 'format') ...[
         AnnotationGroup(
           children: [
+            ListTile(
+              title: const Text('Text box heading'),
+              trailing: DropdownButton<int>(
+                value:
+                    _text.paragraphHeadings.isEmpty ? _text.headingLevel : null,
+                hint: const Text('Mixed'),
+                items: [
+                  const DropdownMenuItem(value: 0, child: Text('Body text')),
+                  for (var level = 1; level <= 3; level++)
+                    DropdownMenuItem(
+                      value: level,
+                      child: Text('Heading $level'),
+                    ),
+                ],
+                onChanged: (level) {
+                  if (level == null) return;
+                  _change(
+                    _text.copyWith(
+                      headingLevel: level,
+                      paragraphHeadings: const {},
+                      listStyle: level == 0 ? null : 'none',
+                    ),
+                  );
+                },
+              ),
+            ),
             SwitchListTile(
               title: const Text('Bold'),
               value: _text.bold,

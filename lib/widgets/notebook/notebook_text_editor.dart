@@ -9,20 +9,32 @@ String notebookFontFamily(String family) => switch (family) {
   _ => family,
 };
 
-TextStyle notebookTextStyle(TextElement text, [double scale = 1]) => TextStyle(
-  inherit: false,
-  textBaseline: TextBaseline.alphabetic,
-  height: 1.3,
-  color: notebookColor(text.color),
-  fontFamily: notebookFontFamily(text.fontFamily),
-  fontSize: text.fontSize * scale,
-  fontWeight: text.bold ? FontWeight.bold : FontWeight.normal,
-  fontStyle: text.italic ? FontStyle.italic : FontStyle.normal,
-  decoration: TextDecoration.combine([
-    if (text.underline) TextDecoration.underline,
-    if (text.strikethrough) TextDecoration.lineThrough,
-  ]),
-);
+TextStyle notebookTextStyle(TextElement text, [double scale = 1, int? level]) =>
+    TextStyle(
+      inherit: false,
+      textBaseline: TextBaseline.alphabetic,
+      height: 1.3,
+      color: notebookColor(text.color),
+      fontFamily: notebookFontFamily(text.fontFamily),
+      fontSize:
+          text.fontSize *
+          scale *
+          (switch (level ?? text.headingLevel) {
+            1 => 1.55,
+            2 => 1.28,
+            3 => 1.12,
+            _ => 1,
+          }),
+      fontWeight:
+          text.bold || (level ?? text.headingLevel) > 0
+              ? FontWeight.bold
+              : FontWeight.normal,
+      fontStyle: text.italic ? FontStyle.italic : FontStyle.normal,
+      decoration: TextDecoration.combine([
+        if (text.underline) TextDecoration.underline,
+        if (text.strikethrough) TextDecoration.lineThrough,
+      ]),
+    );
 TextAlign notebookTextAlign(TextElement text) => switch (text.alignment) {
   'center' => TextAlign.center,
   'right' => TextAlign.right,
@@ -31,6 +43,36 @@ TextAlign notebookTextAlign(TextElement text) => switch (text.alignment) {
 };
 String notebookDisplayText(TextElement text) =>
     _listDisplay(text.text, text.listStyle);
+
+TextSpan notebookTextSpan(
+  TextElement element, [
+  double scale = 1,
+  String? display,
+]) {
+  final value = display ?? notebookDisplayText(element);
+  final base = notebookTextStyle(element, scale);
+  if (element.paragraphHeadings.isEmpty) {
+    return TextSpan(text: value, style: base);
+  }
+  final lines = value.split('\n');
+  return TextSpan(
+    style: base,
+    children: [
+      for (var i = 0; i < lines.length; i++)
+        TextSpan(
+          text: lines[i] + (i + 1 < lines.length ? '\n' : ''),
+          style:
+              element.paragraphHeadings[i] == null
+                  ? null
+                  : notebookTextStyle(
+                    element,
+                    scale,
+                    element.paragraphHeadings[i],
+                  ),
+        ),
+    ],
+  );
+}
 
 String _listDisplay(String raw, String mode) {
   if (mode == 'none') return raw;
@@ -128,10 +170,9 @@ class NotebookTextVisual extends StatelessWidget {
     alignment: Alignment.topLeft,
     child: SizedBox(
       width: double.infinity,
-      child: Text(
-        notebookDisplayText(text),
+      child: Text.rich(
+        notebookTextSpan(text, scale),
         textAlign: notebookTextAlign(text),
-        style: notebookTextStyle(text, scale),
         textScaler: TextScaler.noScaling,
       ),
     ),
@@ -154,8 +195,9 @@ class NotebookInlineTextEditor extends StatefulWidget {
 }
 
 class _NotebookInlineTextEditorState extends State<NotebookInlineTextEditor> {
-  late final _controller = TextEditingController(
-    text: notebookDisplayText(widget.element),
+  late final _controller = _NotebookHeadingController(
+    widget.element,
+    widget.scale,
   );
   final _focus = FocusNode();
   @override
@@ -169,6 +211,8 @@ class _NotebookInlineTextEditorState extends State<NotebookInlineTextEditor> {
   @override
   void didUpdateWidget(covariant NotebookInlineTextEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _controller.element = widget.element;
+    _controller.scale = widget.scale;
     final raw = _rawListValue(_controller.value, oldWidget.element.listStyle);
     final modeChanged = oldWidget.element.listStyle != widget.element.listStyle;
     if (_controller.value.composing.isValid && !modeChanged) return;
@@ -227,4 +271,28 @@ class _NotebookInlineTextEditorState extends State<NotebookInlineTextEditor> {
       ),
     ),
   );
+}
+
+class _NotebookHeadingController extends TextEditingController {
+  _NotebookHeadingController(this.element, this.scale)
+    : super(text: notebookDisplayText(element));
+  TextElement element;
+  double scale;
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    if (element.paragraphHeadings.isEmpty ||
+        (withComposing && value.isComposingRangeValid)) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+    return notebookTextSpan(element, scale, text);
+  }
 }

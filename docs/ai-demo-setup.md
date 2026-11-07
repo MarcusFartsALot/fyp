@@ -71,6 +71,22 @@ The names PrimaryUrl/BackupUrl establish the configured address list, not a hard
 
 The command-line Check action expects HTTP 401 without a token. That confirms private HTTPS reaches an authentication-protected endpoint; it does not prove model readiness. The app performs the signed-in compatibility check. Always complete a real image-to-notes test before presenting.
 
+## Before running the AI demo
+
+1. Connect the model computer and the phone to the same Tailscale network. Keep the computer awake and start `api/Start_AI_Server.ps1` from your local **FYP LLM Lab** folder.
+2. From the Flutter project folder, run `./tools/ai-notes.ps1 -Action Check`. A reachable result means the private URL reaches FastAPI and the server is asking for sign-in.
+3. Launch with `./tools/ai-notes.ps1 -Action Run`. If using Android Studio, add `--dart-define-from-file=.local/ai-notes.json` to the Flutter run configuration and restart the app. For an APK, use `./tools/ai-notes.ps1 -Action Build -Mode debug` and install the resulting build.
+4. Sign in, open a test document and generate AI study notes from one clear image. To verify Supabase, check that the document has a session, a linked image row and a structured note. Use the image row's `storage_path` to find its file in the private `image-captures` bucket.
+
+| Message or symptom | What to check |
+| --- | --- |
+| **AI notes is unavailable right now** | The app build has no valid AI service address. Verify `.local/ai-notes.json`, then rebuild or run with the command above. This is the issue that occurred during the phone verification. |
+| **Could not connect to AI notes** | The address is configured, but the app's signed-in health check failed. Check the phone's Tailscale connection, the model computer, the running FastAPI service and the app's sign-in session. |
+| Generation starts and then fails | Check the model server's console for errors loading the local model, adapter or source checker. Try a clear image with readable text to verify the OCR input. |
+| Notes appear in the editor but Supabase history has not appeared | Confirm the app's sync setting and internet connection. With automatic sync off, run manual sync for the document's location. |
+
+Image summarization uses the local Qwen model through FastAPI. The audio option uses the team's separate BART service. The image availability message above comes from the Flutter build configuration before any model request, so an Anthropic key is irrelevant to that message.
+
 ## Preparing the laptop
 
 1. Install Tailscale and sign into the same tailnet as the demo phone

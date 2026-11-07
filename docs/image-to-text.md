@@ -24,13 +24,15 @@ without picker resizing or recompression; there is no duplicate Meta import opti
   Google ML Kit implementation. Supply another implementation through
   `ImageToTextFlow(createService: (language) => YourOcrService(...))` in the
   provider to use an API or a different SDK.
+- Scan review and AI study notes share the same ML Kit text reader. It keeps
+  ML Kit's block order and line breaks.
 - `lib/config/ocr_config.dart`: languages and ML Kit scripts.
 - `lib/services/ocr_image_file.dart`: file-backed engine decode; a bounded
   framing preview and original-resolution decode for accepted crop regions.
 - `lib/widgets/pages/ocr_region_editor.dart`, `ocr_crop_frame.dart`,
   `ocr_language_sheet.dart`: region selection and language controls.
 - `lib/widgets/pages/ocr_review_screen.dart`: review editor and acceptance.
-- `lib/data/structured_ocr.dart`: suggested headings/lists and TextDoc append.
+- `lib/data/structured_ocr.dart`: rich-text append and saved list compatibility.
 - `lib/services/ocr_canvas_text.dart`: reviewed result → standard canvas text box.
 
 Notebook and Quick Note expose **Tools → Accessories → Image to text**, directly
@@ -40,10 +42,12 @@ the normal local save/sync path. Canceling does not insert anything. If the page
 changes before acceptance, insertion is stopped rather than targeting another
 page. Double-tap a box to edit it with the existing text tools.
 
-Canvas text boxes store plain text and whole-box styles. Their review screen
-offers text correction and keeps paragraph breaks and numbered/bullet markers.
-TextDoc retains the rich-formatting review controls and appends the accepted
-result below existing content. No canvas schema or database migration is needed.
+The review opens with the recognized text and lets you apply Heading 1, 2, 3
+or Body text from the Heading menu. Canvas text boxes keep those paragraph
+levels and line breaks. A text annotation can also take a
+whole-box heading style under **Text Format → Text box heading**. TextDoc
+appends the reviewed rich text below existing content. The canvas stores the
+levels inside its existing element data, so the database schema stays the same.
 
 Source availability is decided once in `ImageToTextFlow`, not by per-editor
 feature flags. `canvasText` selects the review/insertion format only. Quick Note
@@ -54,6 +58,9 @@ capture stays available for original-image review and is removed after review
 or cancellation. Camera/gallery/imported originals are never deleted by this
 workflow. Recognition errors and empty results leave the existing note untouched.
 
+Text Doc, Notebook and Quick Note all use on-device ML Kit for recognition.
+See the [four-image OCR comparison](ocr-comparison.md) for the benchmark.
+
 Glasses crops offer **Retake photo**. This exits the current crop, cleans its
 owned capture, then opens another full-resolution glasses preview. It never
 silently switches to a lower-resolution capture path and never retakes
@@ -61,6 +68,13 @@ without a user tap. An old cancelled transfer is not a prerequisite for opening
 or requesting a new photo; see `docs/glasses-capture.md` for v2 state migration.
 
 ## Scan inspection and startup presentation
+
+Zooming the review image changes the display size. Recognition already uses the
+accepted crop at its original pixel resolution. For slides shown on a monitor,
+use an original screenshot or slide image when available. When using the camera,
+crop to the slide edges to exclude toolbar text and capture close enough for
+small words to be in focus. Reading order follows ML Kit and can be corrected
+in the review.
 
 `lib/widgets/pages/ocr_image_preview.dart` displays the actual crop edge to edge,
 with pinch/pan, double-tap zoom, accessible zoom buttons and Fit image reset.

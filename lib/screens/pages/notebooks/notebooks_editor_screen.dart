@@ -478,11 +478,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
             : _pageRatio(_notebook!, _currentPage!);
     final paperHeight = 400 / ratio;
     final painter = TextPainter(
-      text: TextSpan(
-        text:
-            notebookDisplayText(text).isEmpty ? ' ' : notebookDisplayText(text),
-        style: notebookTextStyle(text),
-      ),
+      text: notebookTextSpan(text, 1, text.text.isEmpty ? ' ' : null),
       textDirection: TextDirection.ltr,
     )..layout(
       // Reserve room for the editable caret so wrapping matches the text field.
@@ -528,12 +524,18 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
             strikethrough: text.strikethrough,
             alignment: text.alignment,
             listStyle: text.listStyle,
+            headingLevel: text.headingLevel,
+            paragraphHeadings:
+                text.copyWith(text: current.text).paragraphHeadings,
             locked: text.locked,
             boxStyle: text.boxStyle,
           ),
     );
     setState(() {
-      _textDefaults = value.copyWith(locked: false);
+      _textDefaults = value.copyWith(
+        locked: false,
+        paragraphHeadings: const {},
+      );
       final index = _elements.indexWhere((e) => e.id == text.id);
       if (index >= 0) {
         final next = List<NotebookElement>.from(_elements);

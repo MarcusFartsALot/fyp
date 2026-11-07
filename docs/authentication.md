@@ -142,9 +142,9 @@ enabled on 10 September 2026. Remaining deployment checks are listed below:
    ID, or that the existing Auth trigger creates the profile. The checkout has
    incremental migrations but not the full initial schema, so no guessed schema
    migration was applied.
-7. Review and revoke anonymous access to the old `check_if_email_exists` and
-   `check_user_exists` RPCs if no other application needs them. This client no
-   longer calls them; removing client calls does not disable a deployed RPC.
+7. The legacy `check_if_email_exists` and `check_user_exists` RPCs are closed to
+   anonymous and signed-in app roles. The app uses Supabase Auth and the verified
+   Google account check. The signup trigger still creates profiles.
 
 Do not expose a service-role key in the app. Google linking is not an account
 merge: identities already attached to another Supabase user are rejected.
