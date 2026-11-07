@@ -8,10 +8,49 @@ import 'package:jm_notes/services/audio_transcription_service.dart';
 import 'package:jm_notes/services/notebook_audio_player.dart';
 import 'package:jm_notes/services/notebook_audio_service.dart';
 import 'package:jm_notes/services/notebook_audio_storage.dart';
+import 'package:jm_notes/services/remote_whisper_service.dart';
 import 'package:jm_notes/theme/app_theme.dart';
 import 'package:jm_notes/widgets/notebook/notebook_audio_sheet.dart';
 
 void main() {
+  testWidgets(
+    'saves an audio clip when a remote Whisper session cannot start',
+    (tester) async {
+      final store = _MemoryAudioStore([]);
+      final recorder = _FakeStreamingRecorder();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NotebookAudioSheet(
+              notebookId: 'notebook',
+              store: store,
+              recorder: recorder,
+              player: _FakeAudioPlayer(),
+              transcriptionService: RemoteWhisperTranscriptionService(
+                configuration:
+                    () async =>
+                        throw const AudioTranscriptionException(
+                          'Whisper offline.',
+                        ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notebook_record_button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Recording audio only. Whisper offline.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Stop'));
+      await tester.pumpAndSettle();
+      expect(store.recordings, hasLength(1));
+      expect(store.recordings.single.hasTranscript, isFalse);
+    },
+  );
+
   testWidgets('audio source setup fits a small text document panel', (
     tester,
   ) async {
@@ -691,6 +730,7 @@ class _FakeStreamingRecorder
   @override
   Future<void> start({required String path}) async {
     this.path = path;
+    _audio.stream.listen((_) {});
   }
 
   @override
