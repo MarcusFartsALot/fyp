@@ -15,12 +15,17 @@ import io.flutter.plugin.common.MethodChannel
 // DAT records Meta AI's Developer Mode result through ComponentActivity's
 // activity-result registry. A plain FlutterActivity cannot deliver that result.
 class MainActivity : FlutterFragmentActivity() {
+    private var audioRouteBridge: AudioRouteBridge? = null
+    private var glassesAudioBridge: GlassesAudioBridge? = null
     private var glassesCameraLauncher: GlassesCameraLauncher? = null
     private var pickerReply: MethodChannel.Result? = null
     private val pickerRequestCode = 4827
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        audioRouteBridge = AudioRouteBridge(this, messenger)
+        glassesAudioBridge = GlassesAudioBridge(this, messenger).also { it.handleIntent(intent) }
         NotificationBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         glassesCameraLauncher = GlassesCameraLauncher(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jm_notes/google_drive")
@@ -105,6 +110,7 @@ class MainActivity : FlutterFragmentActivity() {
     @Deprecated("Used for Google authorization resolution")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (glassesAudioBridge?.onActivityResult(requestCode, resultCode, data) == true) return
         if (glassesCameraLauncher?.onActivityResult(requestCode, resultCode, data) == true) return
         if (requestCode != pickerRequestCode) return
         if (resultCode != Activity.RESULT_OK) {
@@ -119,7 +125,19 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        glassesAudioBridge?.onRequestPermissionsResult(requestCode, grantResults)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        glassesAudioBridge?.handleIntent(intent)
+    }
+
     override fun onDestroy() {
+        audioRouteBridge?.dispose()
+        glassesAudioBridge?.dispose()
         glassesCameraLauncher?.dispose()
         pickerReply?.error("cancelled", "Google Drive picker closed; please retry", null)
         pickerReply = null

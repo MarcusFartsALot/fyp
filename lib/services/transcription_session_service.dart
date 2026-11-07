@@ -17,7 +17,9 @@ class TranscriptionSessionService {
       );
     }
     try {
-      final response = await client.functions.invoke('transcription-session');
+      final response = await client.functions
+          .invoke('transcription-session', body: {'purpose': 'transcribe'})
+          .timeout(const Duration(seconds: 15));
       if (client.auth.currentUser?.id != userId) {
         throw const AudioTranscriptionException(
           'Your account changed. Open Audio again.',

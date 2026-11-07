@@ -96,6 +96,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
   late _TranscriptionLanguage _transcriptionLanguage;
   bool _isLoading = true;
   bool _isRecordBusy = false;
+  String? _recordError;
   bool _isTranscribing = false;
   bool _isDisposing = false;
   Future<void>? _recordingOperation;
@@ -227,7 +228,10 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
   Future<void> _toggleRecording() async {
     if (_isRecordBusy) return;
     final wasRecording = _isRecording;
-    setState(() => _isRecordBusy = true);
+    setState(() {
+      _isRecordBusy = true;
+      _recordError = null;
+    });
     try {
       if (_isRecording) {
         final completed = await _stopRecordingAndFinalizeTranscript();
@@ -250,18 +254,20 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
           if (mounted) setState(() {});
         });
       }
-    } on NotebookAudioPermissionException catch (error) {
-      _showMessage(error.toString());
-    } on AudioTranscriptionException catch (error) {
-      _showMessage(error.message);
-    } on FormatException catch (error) {
-      _showMessage(error.message);
-    } catch (_) {
-      _showMessage(
-        wasRecording
-            ? 'Could not stop the audio recording'
-            : 'Could not start the audio recording',
-      );
+    } catch (error) {
+      final message = switch (error) {
+        NotebookAudioPermissionException() => error.toString(),
+        AudioTranscriptionException() => error.message,
+        FormatException() => error.message,
+        PlatformException() =>
+          error.message ?? 'Audio input unavailable (${error.code}).',
+        _ =>
+          wasRecording
+              ? 'Could not stop the audio recording'
+              : 'Could not start the audio recording',
+      };
+      if (mounted) setState(() => _recordError = message);
+      if (wasRecording) _showMessage(message);
     } finally {
       if (wasRecording && !_isRecording) {
         _recordingTicker?.cancel();
@@ -410,14 +416,16 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
     } on NotebookAudioPermissionException {
       await _discardLiveSession(session);
       rethrow;
-    } on Object {
+    } on Object catch (error) {
       if (_captureService.isRecording) await _captureService.cancel();
       await _discardLiveSession(session);
       if (_isDisposing) return;
-      if (_transcriptionService is RemoteWhisperTranscriptionService) rethrow;
+      if (session != null) rethrow; // The input failed after Whisper connected.
       _recordingWithoutLiveTranscript = true;
       _liveTranscriptionWarning =
-          'Live transcription is unavailable for this recording';
+          error is AudioTranscriptionException
+              ? 'Recording audio only. ${error.message}'
+              : 'Recording audio only. Live transcription is unavailable.';
       // Recording must remain usable even when model setup or live inference
       // fails. The saved clip can still use file transcription afterward.
       await _captureService.start(widget.notebookId);
@@ -474,7 +482,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
                 : 'Audio and live transcript saved'
             : _recordingWithoutLiveTranscript ||
                 _liveTranscriptionWarning != null
-            ? 'Audio saved; you can transcribe it from the Transcript tab'
+            ? 'Audio saved; open the clip to transcribe it'
             : 'Audio saved; no speech was detected for a live transcript';
     _liveTranscript = '';
     _liveTranscriptionWarning = null;
@@ -932,6 +940,11 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (_recordError != null)
+              Text(
+                _recordError!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             if (!_isRecording) ...[
               if (widget.recorder == null) ...[
                 DropdownButtonFormField<AudioSourceType>(
