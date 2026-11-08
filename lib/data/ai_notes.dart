@@ -8,6 +8,11 @@ class AiNotesException implements Exception {
   String toString() => message;
 }
 
+/// An actionable server response that should survive host selection.
+class AiNotesConnectionException extends AiNotesException {
+  const AiNotesConnectionException(super.message);
+}
+
 class AiNotesCancelled implements Exception {
   const AiNotesCancelled();
 }

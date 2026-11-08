@@ -4,8 +4,8 @@ The sparkle menu is shared by Text Docs, Notebooks and Quick Notes. **From image
 
 ## Using images
 
-1. Run `C:\Users\junqu\Desktop\FYP LLM Lab\api\Start_AI_Server.ps1` and keep the PC awake
-2. Connect the phone and PC to the same Tailscale tailnet
+1. From the FYP project, run `./tools/ai-notes.ps1 -Action Start` and keep the PC awake
+2. Connect the phone and PC to the same Tailscale tailnet. If the app cannot reach AI notes, run `./tools/ai-notes.ps1 -Action Check` in a second terminal
 3. Open a document, tap sparkle, then **From images**
 4. Add images using **Camera**, **Gallery** or **Glasses**
 5. Keep them in reading order and tap **Create study notes**
@@ -155,8 +155,7 @@ Keep the generation screen open for this foreground prototype. The first request
 
 ```powershell
 flutter analyze --no-pub
-flutter test --no-pub test/ai_notes_test.dart test/ai_notes_presentation_test.dart test/textdoc_redesign_test.dart test/notebook_editor_regression_test.dart
-& 'C:\Users\junqu\Desktop\FYP LLM Lab\training\study_notes\.venv\Scripts\python.exe' -m unittest discover -s 'C:\Users\junqu\Desktop\FYP LLM Lab\api' -p test_api.py -v
+flutter test --no-pub test/ai_notes_connection_test.dart test/ai_notes_test.dart test/ai_notes_presentation_test.dart test/textdoc_redesign_test.dart test/notebook_editor_regression_test.dart
 ```
 
 Use a test document for live generation because successful image results save automatically. Check cancellation during OCR/generation, save retry, reopening and subsequent requests.

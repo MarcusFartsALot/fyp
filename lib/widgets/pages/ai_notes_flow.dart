@@ -337,14 +337,13 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
         try {
           endpoints =
               widget.endpoint == null
-                  ? AiNotesConfig.endpoints
+                  ? await AiNotesConfig.loadEndpoints()
                   : [widget.endpoint!];
         } on FormatException {
-          throw const AiNotesException(
-            'AI notes is unavailable right now\nPlease try again later',
-          );
+          endpoints = const [];
         }
         await _connection?.close();
+        if (_cancelled || !mounted) throw const AiNotesCancelled();
         _connection = AiNotesConnection(
           createClient:
               (endpoint) =>

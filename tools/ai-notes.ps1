@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Configure', 'Validate', 'Check', 'Run', 'Build')]
+    [ValidateSet('Start', 'Configure', 'Validate', 'Check', 'Run', 'Build')]
     [string]$Action = 'Run',
     [string]$PrimaryUrl,
     [string[]]$BackupUrl = @(),
@@ -13,6 +13,67 @@ Set-StrictMode -Version Latest
 $repoPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $localPath = Join-Path $repoPath '.local'
 $configPath = Join-Path $localPath 'ai-notes.json'
+$localAddress = 'http://127.0.0.1:8765/'
+
+function Test-AiHealth([string]$Address, [string]$Label, [int]$TimeoutSeconds = 8) {
+    Add-Type -AssemblyName System.Net.Http
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    if ([Uri]::new($Address).IsLoopback) { $handler.UseProxy = $false }
+    $client = [Net.Http.HttpClient]::new($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
+    try {
+        $response = $client.GetAsync($Address + 'v1/health').GetAwaiter().GetResult()
+        try {
+            $status = [int]$response.StatusCode
+            if ($status -eq 401) {
+                $body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                try {
+                    $code = ($body | ConvertFrom-Json).detail.code
+                } catch {
+                    $code = $null
+                }
+                if ($code -eq 'sign_in_required') {
+                    Write-Host "$Label reached the J&M Notes sign-in check (HTTP 401)"
+                    return $true
+                }
+            }
+            Write-Host "$Label returned HTTP $status without the expected J&M Notes response"
+        } finally {
+            $response.Dispose()
+        }
+    } catch {
+        Write-Host "$Label could not be reached. $($_.Exception.GetBaseException().Message)"
+    } finally {
+        $client.Dispose()
+    }
+    return $false
+}
+
+if ($Action -eq 'Start') {
+    $localUri = [Uri]::new($localAddress)
+    $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+    $portInUse = $listeners | Where-Object {
+        $_.Port -eq $localUri.Port -and $_.Address.ToString() -in @($localUri.Host, '0.0.0.0', '::')
+    } | Select-Object -First 1
+    if ($portInUse) {
+        if (Test-AiHealth $localAddress 'AI server on this PC' 3) {
+            Write-Output 'The AI server is already running. You can use AI notes now'
+            return
+        }
+        throw "Port $($localUri.Port) is occupied by a listener that did not respond as J&M Notes. Check the process using that port before starting the AI server"
+    }
+    $desktopPath = [Environment]::GetFolderPath('DesktopDirectory')
+    $launcher = Join-Path $desktopPath 'FYP LLM Lab\api\Start_AI_Server.ps1'
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        throw "AI server launcher is missing at $launcher"
+    }
+    Write-Output 'Starting the AI server. Leave this terminal open while using AI notes'
+    Push-Location -LiteralPath $repoPath
+    try { & $launcher; $serverExit = $LASTEXITCODE }
+    finally { Pop-Location }
+    exit $serverExit
+}
 
 function ConvertTo-AiAddress([string]$Value) {
     $address = $null
@@ -61,22 +122,30 @@ if ($Action -eq 'Validate') {
     return
 }
 if ($Action -eq 'Check') {
+    $tailscale = Get-Command tailscale -ErrorAction SilentlyContinue
+    if ($tailscale) {
+        try {
+            $status = & $tailscale.Source status --json | ConvertFrom-Json
+            Write-Host "Tailscale on this PC: $($status.BackendState)"
+            if ($status.BackendState -ne 'Running') {
+                Write-Host 'Connect this PC in Tailscale before checking the private URLs'
+            }
+        } catch {
+            Write-Host 'Could not read Tailscale status. Check the Tailscale app on this PC'
+        }
+    } else {
+        Write-Host 'Tailscale is not available on this PC'
+    }
+    if (-not (Test-AiHealth $localAddress 'AI server on this PC')) {
+        Write-Host 'If this PC hosts the model, run .\tools\ai-notes.ps1 -Action Start in another terminal'
+    }
     $reachable = 0
     foreach ($address in $addresses) {
-        try {
-            $response = Invoke-WebRequest -Uri ($address + 'v1/health') -UseBasicParsing -TimeoutSec 8
-            Write-Output "$address returned HTTP $($response.StatusCode) without sign-in - check server authentication"
-        } catch {
-            $httpResponse = $_.Exception.Response
-            if ($null -ne $httpResponse -and [int]$httpResponse.StatusCode -eq 401) {
-                $reachable++
-                Write-Output "$address HTTPS reachable; sign-in required as expected"
-            } else {
-                Write-Output "$address not reachable - check the host server and Tailscale"
-            }
-        }
+        if (Test-AiHealth $address "Private route $address") { $reachable++ }
     }
-    if ($reachable -eq 0) { throw 'No protected AI endpoint is reachable' }
+    if ($reachable -eq 0) {
+        throw 'No configured private route reached the AI server. On the model host, check tailscale serve status'
+    }
     return
 }
 

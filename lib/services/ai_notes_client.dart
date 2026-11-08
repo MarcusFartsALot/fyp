@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import '../data/ai_notes.dart';
 
@@ -66,29 +67,43 @@ class AiNotesClient {
       return Map<String, dynamic>.from(response.data! as Map);
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) throw const AiNotesCancelled();
+      final status = e.response?.statusCode;
+      if (kDebugMode) {
+        debugPrint('AI notes $method: ${status ?? e.type.name}');
+      }
       final data = e.response?.data;
       final detail = data is Map ? data['detail'] : null;
-      if (e.response?.statusCode == 404) {
+      final code = detail is Map ? detail['code'] : null;
+      if (status == 404 && path.startsWith('v1/jobs/')) {
         jobId = null;
         throw const AiNotesException(
           'This request has expired\nCreate your notes again',
         );
       }
-      if (detail is Map) {
-        throw AiNotesException(switch (detail['code']) {
-          'server_busy' =>
-            'AI notes is busy right now\nPlease try again shortly',
-          'sign_in_required' => 'Sign in again to create your notes',
-          'account_check_unavailable' =>
-            'Could not confirm your sign-in\nPlease try again',
-          'invalid_sources' => 'Try a smaller set of clear images',
-          'request_cancelled' => 'This request was cancelled',
-          _ => 'Could not create your notes\nPlease try again',
-        });
+      if (status == 401 || code == 'sign_in_required') {
+        throw const AiNotesConnectionException(
+          'Sign in again to create your notes',
+        );
       }
-      throw const AiNotesException(
-        'Could not connect to AI notes\nPlease try again in a moment',
-      );
+      if (code == 'account_check_unavailable') {
+        throw const AiNotesConnectionException(
+          'Could not confirm your sign-in\nPlease try again shortly',
+        );
+      }
+      if (code != 'server_busy' &&
+          (status == 502 || status == 503 || status == 504)) {
+        throw const AiNotesConnectionException(
+          'The AI service is temporarily unavailable\nPlease try again shortly',
+        );
+      }
+      throw AiNotesException(switch (code) {
+        'server_busy' => 'AI notes is busy right now\nPlease try again shortly',
+        'invalid_sources' => 'Try a smaller set of clear images',
+        'request_cancelled' => 'This request was cancelled',
+        _ when status == null =>
+          'Could not reach AI notes\nCheck your connection and try again',
+        _ => 'Could not create your notes\nPlease try again',
+      });
     }
   }
 
@@ -96,7 +111,9 @@ class AiNotesClient {
     final response = await _request('v1/health');
     if (response['service'] != 'jm-notes-summarizer' ||
         response['version'] != 1) {
-      throw const AiNotesException('Check the service address and try again');
+      throw const AiNotesConnectionException(
+        'The AI service needs an update\nPlease try again later',
+      );
     }
   }
 

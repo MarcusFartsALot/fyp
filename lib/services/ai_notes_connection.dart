@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import '../data/ai_notes.dart';
 import 'ai_notes_client.dart';
 
@@ -7,7 +8,7 @@ import 'ai_notes_client.dart';
 class AiNotesConnection {
   AiNotesConnection({
     required this.createClient,
-    this.probeTimeout = const Duration(seconds: 6),
+    this.probeTimeout = const Duration(seconds: 12),
   });
   final AiNotesClient Function(Uri) createClient;
   final Duration probeTimeout;
@@ -23,12 +24,13 @@ class AiNotesConnection {
     if (endpoints.isEmpty) {
       pending.completeError(
         const AiNotesException(
-          'AI notes is unavailable right now\nPlease try again later',
+          'AI notes isn’t set up in this app version\nContact the app team',
         ),
       );
       return pending.future;
     }
     var remaining = endpoints.length;
+    AiNotesConnectionException? serviceFailure;
     for (final endpoint in endpoints) {
       unawaited(() async {
         AiNotesClient? client;
@@ -42,8 +44,13 @@ class AiNotesConnection {
           for (final other in _clients) {
             if (!identical(other, client)) unawaited(_release(other));
           }
-        } catch (_) {
-          // A failed health probe never creates model work on any host.
+        } catch (error) {
+          if (error is AiNotesConnectionException) serviceFailure ??= error;
+          if (kDebugMode && !pending.isCompleted) {
+            debugPrint(
+              'AI notes probe for ${endpoint.host}: ${error.runtimeType}',
+            );
+          }
         } finally {
           if (client != null && !identical(client, _winner)) {
             await _release(client);
@@ -51,9 +58,10 @@ class AiNotesConnection {
           remaining--;
           if (remaining == 0 && !pending.isCompleted) {
             pending.completeError(
-              const AiNotesException(
-                'Could not connect to AI notes\nPlease try again in a moment',
-              ),
+              serviceFailure ??
+                  const AiNotesException(
+                    'Could not reach AI notes\nCheck your connection and try again',
+                  ),
             );
           }
         }

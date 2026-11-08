@@ -1,6 +1,9 @@
-import 'package:flutter/foundation.dart';
+import 'dart:convert';
 
-/// Build-time developer routing. Addresses are not authentication secrets.
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// Developer-managed routing packaged with the app.
 class AiNotesConfig {
   static const maxImages = 20;
   static const maxImageBytes = 25 * 1024 * 1024;
@@ -8,8 +11,23 @@ class AiNotesConfig {
   static const _urls = String.fromEnvironment('AI_NOTES_API_URLS');
   // Retains compatibility with existing developer build commands.
   static const defaultUrl = String.fromEnvironment('AI_NOTES_API_URL');
-  static List<Uri> get endpoints =>
-      parseEndpoints(_urls.isEmpty ? defaultUrl : _urls);
+  static Future<List<Uri>> loadEndpoints() async {
+    final definedUrls = _urls.isEmpty ? defaultUrl : _urls;
+    if (definedUrls.isNotEmpty) return parseEndpoints(definedUrls);
+
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return [];
+    final String asset;
+    try {
+      asset = await rootBundle.loadString('config/ai-notes.json');
+    } on FlutterError {
+      return [];
+    }
+    final config = jsonDecode(asset);
+    if (config is! Map || config['AI_NOTES_API_URLS'] is! String) {
+      throw const FormatException('Invalid packaged AI routing');
+    }
+    return parseEndpoints(config['AI_NOTES_API_URLS'] as String);
+  }
 
   static List<Uri> parseEndpoints(String value) {
     final values = value
@@ -34,7 +52,9 @@ class AiNotesConfig {
         uri.userInfo.isNotEmpty ||
         uri.hasQuery ||
         uri.hasFragment ||
-        !(uri.scheme == 'https' && uri.host.endsWith('.ts.net') ||
+        !(uri.scheme == 'https' &&
+                uri.host.endsWith('.ts.net') &&
+                uri.port == 443 ||
             local && uri.scheme == 'http') ||
         uri.path != '' && uri.path != '/') {
       throw const FormatException(

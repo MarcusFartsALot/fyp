@@ -1,4 +1,8 @@
 // android/app/build.gradle.kts
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.net.URI
+import java.nio.file.Files
 import java.util.Properties
 plugins {
     id("com.android.application")
@@ -6,12 +10,45 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Package only the developer's AI host list. Keeping it in the Android assets
+// also makes it available to Flutter runs that omit --dart-define-from-file.
+val aiRoutingFile = rootProject.file("../.local/ai-notes.json")
+val aiRoutingAssets = layout.buildDirectory.dir("generated/aiNotes/assets")
+val prepareAiRouting = tasks.register("prepareAiRouting") {
+    inputs.files(aiRoutingFile)
+    outputs.dir(aiRoutingAssets)
+    doLast {
+        val output = aiRoutingAssets.get().file("flutter_assets/config/ai-notes.json").asFile
+        if (!aiRoutingFile.isFile) {
+            Files.deleteIfExists(output.toPath())
+            return@doLast
+        }
+        require(aiRoutingFile.length() <= 16384) { "The AI endpoint configuration is too large" }
+        val config = JsonSlurper().parse(aiRoutingFile) as? Map<*, *>
+            ?: error(".local/ai-notes.json must be a JSON object")
+        val urls = config["AI_NOTES_API_URLS"] as? String
+            ?: error(".local/ai-notes.json must contain AI_NOTES_API_URLS")
+        require(config.size == 1) { ".local/ai-notes.json must contain only AI_NOTES_API_URLS" }
+        val addresses = urls.split(',').map(String::trim).distinct()
+        require(addresses.size in 1..3 && addresses.all { address ->
+            val uri = runCatching { URI(address) }.getOrNull()
+            uri != null && uri.scheme == "https" && uri.host?.endsWith(".ts.net", ignoreCase = true) == true &&
+                uri.port in listOf(-1, 443) && uri.userInfo == null && uri.query == null &&
+                uri.fragment == null && uri.path in listOf("", "/")
+        }) { "Configure up to three private Tailscale HTTPS addresses in .local/ai-notes.json" }
+        output.parentFile.mkdirs()
+        output.writeText(JsonOutput.toJson(mapOf("AI_NOTES_API_URLS" to addresses.joinToString(","))))
+    }
+}
+tasks.named("preBuild") { dependsOn(prepareAiRouting) }
+
 android {
     namespace = "com.jm.notes"
     compileSdk = flutter.compileSdkVersion
     // This machine already has stable NDK r28 installed. NDK r28+ produces
     // 16 KB-aligned native libraries, including the local whisper.cpp build.
     ndkVersion = "28.2.13676358"
+    sourceSets.getByName("main").assets.srcDir(aiRoutingAssets)
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -275,6 +275,30 @@ void main() {
     await client.close();
   });
 
+  test('gateway failure reports that the AI service is unavailable', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://pc.test.ts.net/'));
+    dio.httpClientAdapter = Adapter(
+      (_) async => ResponseBody.fromString('Bad Gateway', 502),
+    );
+    final client = AiNotesClient(
+      endpoint: Uri.parse(dio.options.baseUrl),
+      ownerId: 'owner',
+      session: () => identity,
+      dio: dio,
+    );
+    addTearDown(client.close);
+    await expectLater(
+      client.checkConnection(),
+      throwsA(
+        isA<AiNotesConnectionException>().having(
+          (error) => error.message,
+          'message',
+          contains('service is temporarily unavailable'),
+        ),
+      ),
+    );
+  });
+
   for (final invalid in ['document', 'count']) {
     test('rejects a completed result with a mismatched $invalid', () async {
       final dio = Dio(BaseOptions(baseUrl: 'https://pc.test.ts.net/'));

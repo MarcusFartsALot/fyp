@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jm_notes/config/ai_notes_config.dart';
@@ -60,6 +63,10 @@ void main() {
         throwsFormatException,
       );
       expect(
+        () => AiNotesConfig.parseEndpoints('https://pc.tail123.ts.net:8443'),
+        throwsFormatException,
+      );
+      expect(
         () => AiNotesConfig.parseEndpoints(
           List.generate(4, (i) => 'https://host$i.tail123.ts.net').join(','),
         ),
@@ -67,6 +74,23 @@ void main() {
       );
     },
   );
+
+  test('an ordinary Android build reads its packaged routing', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMessageHandler('flutter/assets', (message) async {
+      final key = utf8.decode(message!.buffer.asUint8List());
+      if (key != 'config/ai-notes.json') return null;
+      return ByteData.sublistView(
+        Uint8List.fromList(utf8.encode('{"AI_NOTES_API_URLS":"$pc,$laptop"}')),
+      );
+    });
+    addTearDown(() {
+      messenger.setMockMessageHandler('flutter/assets', null);
+      rootBundle.evict('config/ai-notes.json');
+    });
+    expect(await AiNotesConfig.loadEndpoints(), [pc, laptop]);
+  });
 
   test(
     'available laptop wins without waiting for an unreachable desktop',
@@ -136,9 +160,30 @@ void main() {
     );
   });
 
+  test('an unreachable backup does not hide a sign-in error', () async {
+    final clients = <Uri, ProbeClient>{};
+    final connection = AiNotesConnection(
+      createClient: (uri) => clients[uri] = ProbeClient(uri),
+    );
+    final pending = connection.connect([pc, laptop]);
+    const failure = AiNotesConnectionException('Sign in again');
+    final expectation = expectLater(pending, throwsA(same(failure)));
+    clients[pc]!.health.completeError(failure);
+    clients[laptop]!.health.completeError(TimeoutException('offline'));
+    await expectation;
+    await connection.close();
+  });
+
   testWidgets('no connection editor or saved legacy routing in normal app', (
     tester,
   ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMessageHandler('flutter/assets', (_) async => null);
+    addTearDown(() {
+      messenger.setMockMessageHandler('flutter/assets', null);
+      rootBundle.evict('config/ai-notes.json');
+    });
     SharedPreferences.setMockInitialValues({
       'ai_notes_api_url_v1': 'https://old-host.tail123.ts.net',
     });
@@ -167,7 +212,10 @@ void main() {
     await tester.tap(find.text('Create study notes'));
     await tester.pumpAndSettle();
     expect(attempts, 0);
-    expect(find.textContaining('unavailable right now'), findsOneWidget);
+    expect(
+      find.textContaining('isn’t set up in this app version'),
+      findsOneWidget,
+    );
     expect(find.byType(AlertDialog), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
