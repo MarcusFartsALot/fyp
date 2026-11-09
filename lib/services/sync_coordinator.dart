@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../repositories/annotation_repository.dart';
 import '../repositories/folder_repository.dart';
 import '../repositories/notebook_repository.dart';
 import '../repositories/textdoc_repository.dart';
@@ -30,13 +29,11 @@ class SyncCoordinator {
     final folderRepository = FolderRepository();
     final textRepository = TextDocRepository();
     final notebookRepository = NotebookRepository();
-    final annotationRepository = AnnotationRepository();
     final failures = <String>[];
     final subscriptions = <StreamSubscription<String>>[
       folderRepository.syncErrors.listen(failures.add),
       textRepository.syncErrors.listen(failures.add),
       notebookRepository.syncErrors.listen(failures.add),
-      annotationRepository.syncErrors.listen(failures.add),
     ];
     var result = ManualSyncResult.completed;
     try {
@@ -66,11 +63,6 @@ class SyncCoordinator {
         selection: selection,
       );
       if (auth.currentUser?.id != userId) return ManualSyncResult.failed;
-      await annotationRepository.syncAll(
-        userId,
-        manual: manual,
-        selection: selection,
-      );
       if (!await CaptureHistoryRepository().synchronize(
         userId,
         manual: manual,

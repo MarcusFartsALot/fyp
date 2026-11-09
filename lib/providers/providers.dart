@@ -6,7 +6,6 @@ import '../data/folder_model.dart';
 import '../data/page_model.dart';
 import '../data/quicknote_model.dart';
 import '../data/text_document_model.dart';
-import '../data/annotation_model.dart';
 import '../services/supabase_service.dart';
 import '../services/google_account_service.dart';
 import '../services/account_presentation.dart';
@@ -17,7 +16,6 @@ import '../services/sync_preference_service.dart';
 import '../repositories/folder_repository.dart';
 import '../repositories/notebook_repository.dart';
 import '../repositories/textdoc_repository.dart';
-import '../repositories/annotation_repository.dart';
 
 // ── Core Services ─────────────────────────────────────────────────────────
 
@@ -332,31 +330,4 @@ final notebookProvider = StreamProvider.autoDispose
       repository.loadInitial(pageId: page.id, userId: page.userId);
 
       return repository.watchNotebook(page.id);
-    });
-
-// ── Annotations (Offline-first) ─────────────────────────────────────────────
-
-final annotationRepositoryProvider = Provider<AnnotationRepository>(
-  (_) => AnnotationRepository(),
-);
-
-final annotationSyncErrorProvider = StreamProvider<String>((ref) {
-  return ref.watch(annotationRepositoryProvider).syncErrors;
-});
-
-/// Streams annotations for one specific page.
-final annotationsForPageProvider =
-    StreamProvider.family<List<Annotation>, String>((ref, pageId) {
-      final userId = ref.watch(currentUserProvider.select((user) => user?.id));
-      final repo = ref.watch(annotationRepositoryProvider);
-
-      if (userId == null) return Stream.value(const <Annotation>[]);
-      repo.loadInitial(userId);
-
-      return repo.watchAnnotations().map(
-        (annotations) =>
-            annotations
-                .where((a) => a.userId == userId && a.pageId == pageId)
-                .toList(),
-      );
     });

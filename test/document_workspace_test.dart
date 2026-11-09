@@ -398,6 +398,40 @@ void main() {
     },
   );
 
+  testWidgets(
+    'closing the active tab covers Home while its neighbour resolves',
+    (tester) async {
+      Completer<NotePage?>? pending;
+      await mount(
+        tester,
+        resolve:
+            (id) async =>
+                id == 'Notebook' && pending != null
+                    ? await pending!.future
+                    : records[id],
+      );
+      await open(tester, 'Notebook');
+      await home(tester);
+      await open(tester, 'TextDoc');
+      pending = Completer<NotePage?>();
+      await tester.tap(find.byKey(const ValueKey('close_document_TextDoc')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      double opacity(String id) =>
+          tester
+              .widget<FadeTransition>(find.byKey(ValueKey('document_fade_$id')))
+              .opacity
+              .value;
+      expect(opacity('TextDoc'), 1);
+      expect(opacity('Notebook'), inExclusiveRange(0, 1));
+      await tester.pumpAndSettle();
+      expect(opacity('Notebook'), 1);
+      expect(find.text('Editor TextDoc'), findsNothing);
+      pending!.complete(records['Notebook']);
+      await tester.pumpAndSettle();
+    },
+  );
+
   testWidgets('all document types fade in and out without moving the editor', (
     tester,
   ) async {

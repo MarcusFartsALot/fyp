@@ -48,6 +48,7 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
   final List<_OpenDocument> _documents = [];
   String? _activeId;
   String? _previousId;
+  _OpenDocument? _closingDocument;
   String? _error;
   int _request = 0;
   bool _busy = false;
@@ -75,6 +76,7 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
       setState(() {
         _activeId = null;
         _previousId = null;
+        _closingDocument = null;
       });
       // Pages removed from Home must no longer be available in the tab strip.
       for (final document in List<_OpenDocument>.of(_documents)) {
@@ -112,7 +114,10 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
           _documents[index].onMetadata?.call(page);
           _documents[index].page = page;
         }
-        if (_activeId != id) _previousId = _activeId;
+        if (_activeId != id) {
+          _previousId = _activeId;
+          _closingDocument = null;
+        }
         _activeId = id;
       });
     } catch (_) {
@@ -120,6 +125,7 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
         setState(() {
           _activeId = null;
           _previousId = null;
+          _closingDocument = null;
           _error = 'Could not open this document';
         });
       }
@@ -189,6 +195,7 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
       // The editor is already mounted and belongs to this workspace. Start
       // its fade after saving, without waiting for the route's metadata read.
       setState(() {
+        _closingDocument = null;
         _previousId = _activeId;
         _activeId = id;
       });
@@ -206,7 +213,19 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
       final index = _documents.indexWhere((d) => d.page.id == id);
       if (index < 0) return;
       final wasActive = id == _activeId;
-      setState(() => _documents.removeAt(index));
+      setState(() {
+        final removed = _documents.removeAt(index);
+        if (!wasActive) {
+          if (id == _previousId) _closingDocument = removed;
+          return;
+        }
+        _activeId =
+            _documents.isEmpty
+                ? null
+                : _documents[math.min(index, _documents.length - 1)].page.id;
+        _closingDocument = _activeId == null ? null : removed;
+        _previousId = _closingDocument?.page.id;
+      });
       if (wasActive) {
         if (_documents.isEmpty) {
           widget.onHome();
@@ -262,7 +281,11 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
               // Paint the incoming editor last, regardless of tab creation order.
               // Stable pane keys keep every editor's undo and scroll state alive.
               for (final document in [
-                ..._documents.where((d) => d.page.id != _activeId),
+                ..._documents.where(
+                  (d) => d.page.id != _activeId && d.page.id != _previousId,
+                ),
+                ..._documents.where((d) => d.page.id == _previousId),
+                if (_closingDocument != null) _closingDocument!,
                 ..._documents.where((d) => d.page.id == _activeId),
               ])
                 _DocumentPane(
@@ -277,7 +300,10 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
                     if (mounted &&
                         _activeId == document.page.id &&
                         _previousId != null) {
-                      setState(() => _previousId = null);
+                      setState(() {
+                        _previousId = null;
+                        _closingDocument = null;
+                      });
                     }
                   },
                   child: document.editor,
