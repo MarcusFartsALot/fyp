@@ -407,7 +407,7 @@ void main() {
         resolve:
             (id) async =>
                 id == 'Notebook' && pending != null
-                    ? await pending!.future
+                    ? await pending.future
                     : records[id],
       );
       await open(tester, 'Notebook');
@@ -427,7 +427,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(opacity('Notebook'), 1);
       expect(find.text('Editor TextDoc'), findsNothing);
-      pending!.complete(records['Notebook']);
+      pending.complete(records['Notebook']);
       await tester.pumpAndSettle();
     },
   );
