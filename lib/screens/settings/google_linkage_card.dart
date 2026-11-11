@@ -1,3 +1,4 @@
+import '../../widgets/common/jm_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -80,16 +81,11 @@ class _GoogleLinkageCardState extends ConsumerState<GoogleLinkageCard> {
     _setFeedback(null, '');
     final service = ref.read(googleAccountServiceProvider);
     try {
-      final unlinked = await showModalBottomSheet<bool>(
+      final unlinked = await showJMBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
-        useSafeArea: true,
-        isDismissible: false,
         enableDrag: false,
-        backgroundColor: AppColors.surfaceOf(context),
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
+        isDismissible: false,
         builder: (_) => UnlinkGoogleSheet(status: status, service: service),
       );
       if (!mounted) return;

@@ -1,3 +1,5 @@
+import '../../../widgets/common/jm_bottom_sheet.dart';
+import '../../../widgets/pages/glasses_recording_host.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -993,12 +995,10 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     final currentPageId = _currentPageId;
     if (notebook == null || currentPageId == null || _pages.isEmpty) return;
     _cacheCurrentPageElements();
-    await showModalBottomSheet<void>(
+    await showJMBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      useSafeArea: true,
       backgroundColor: Colors.transparent,
-      barrierColor: Colors.black54,
       builder:
           (sheetContext) => NotebookPagesSheet(
             notebook: notebook,
@@ -1020,18 +1020,19 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
   Future<void> _showAudio() async {
     final notebook = _notebook;
     if (notebook == null) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black54,
-      builder:
-          (sheetContext) => NotebookAudioSheet(
-            notebookId: notebook.pageId,
-            initialTranscriptionLanguage: widget.page.language,
-          ),
-    );
+    await GlassesRecordingHost.withDevice(context, () async {
+      if (!mounted) return;
+      await showJMBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder:
+            (sheetContext) => NotebookAudioSheet(
+              notebookId: notebook.pageId,
+              initialTranscriptionLanguage: widget.page.language,
+            ),
+      );
+    });
   }
 
   Future<void> _importPdf() async {

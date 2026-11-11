@@ -49,7 +49,8 @@ class RollingTranscript:
         self.total_samples += len(data) // 2
 
     def ready(self):
-        minimum = min(4.0, self.settings.window)
+        # Offer one early, replaceable preview before the first full pass.
+        minimum = min(2.0 if self.last_inference_samples == 0 else 4.0, self.settings.window)
         return (self.duration >= minimum and
                 self.total_samples - self.last_inference_samples >= self.settings.interval * SAMPLE_RATE)
 
@@ -60,6 +61,9 @@ class RollingTranscript:
         offset = self.offset_samples / SAMPLE_RATE
         end = self.duration
         horizon = end if final else max(self.watermark, end - self.settings.overlap)
+        preview_only = not final and end < min(4.0, self.settings.window)
+        if preview_only:
+            horizon = -1
         words = [Word(w.text, max(offset, w.start + offset), min(end, w.end + offset))
                  for w in prediction.words if w.text.strip() and w.end >= w.start]
         # Match an already committed suffix only within its timestamp region.
@@ -83,7 +87,8 @@ class RollingTranscript:
         committed = [w for w in words if w.end <= horizon]
         provisional = [w for w in words if w.end > horizon]
         events = []
-        self.language = prediction.language or self.language
+        if not preview_only:
+            self.language = prediction.language or self.language
         if committed:
             segment_start = max(self.watermark, committed[0].start)
             text = ''.join(w.text for w in committed)

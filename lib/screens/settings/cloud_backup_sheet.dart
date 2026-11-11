@@ -1,3 +1,4 @@
+import '../../widgets/common/jm_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -8,10 +9,9 @@ import 'backup_selection_sheet.dart';
 import '../../theme/app_theme.dart';
 
 Future<void> showCloudBackupStatus(BuildContext context) =>
-    showModalBottomSheet<void>(
+    showJMBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => const CloudBackupSheet(),
     );

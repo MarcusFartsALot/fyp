@@ -1,3 +1,4 @@
+import 'jm_bottom_sheet.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,12 +51,10 @@ class NotificationBell extends ConsumerWidget {
         ),
       ),
       onPressed:
-          () => showModalBottomSheet<void>(
+          () => showJMBottomSheet<void>(
             context: context,
             isScrollControlled: true,
             showDragHandle: true,
-            useSafeArea: true,
-            constraints: const BoxConstraints(maxWidth: 640),
             builder: (_) => NotificationSheet(userId: userId),
           ),
     );

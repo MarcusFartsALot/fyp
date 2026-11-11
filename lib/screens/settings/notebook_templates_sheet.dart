@@ -1,12 +1,13 @@
+import '../../widgets/common/jm_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import '../../data/notebook_model.dart';
 import '../../services/notebook_templates.dart';
 
 Future<void> showNotebookTemplates(BuildContext context, String userId) =>
-    showModalBottomSheet<void>(
+    showJMBottomSheet<void>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
+      showDragHandle: true,
       builder: (_) => _TemplateManager(userId: userId),
     );
 

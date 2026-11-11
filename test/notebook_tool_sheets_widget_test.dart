@@ -41,7 +41,7 @@ void main() {
   }
 
   testWidgets(
-    'dark settings have readable text in the light app and scroll on small screens',
+    'settings use the app foreground in light mode and scroll on small screens',
     (tester) async {
       await open(
         tester,
@@ -55,7 +55,7 @@ void main() {
       final title = find.text('Fountain Pen').first;
       expect(
         DefaultTextStyle.of(tester.element(title)).style.color,
-        Colors.white,
+        AppTheme.lightTheme.colorScheme.onSurface,
       );
       final width = find.text('Stroke width & style');
       await tester.ensureVisible(width);

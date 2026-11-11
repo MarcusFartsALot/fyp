@@ -7,6 +7,7 @@ import '../data/page_model.dart';
 import '../providers/providers.dart';
 import '../local/local_database.dart';
 import '../widgets/pages/document_workspace.dart';
+import '../widgets/pages/glasses_recording_host.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
 import '../screens/auth/forgot_password_screen.dart';
@@ -91,24 +92,29 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ShellRoute(
         builder: (context, state, child) {
           final userId = auth.auth.currentUser!.id;
-          return DocumentWorkspace(
-            key: ValueKey('workspace_$userId'),
+          return GlassesRecordingHost(
+            key: ValueKey(userId),
             userId: userId,
             pageId: state.pathParameters['pageId'],
-            resolvePage: LocalDatabase.instance.getPageById,
-            editorBuilder:
-                (page) => _pageEditorLoaderFor(
-                  pageType: page.pageType,
-                  pageId: page.id,
-                  initialPage: page,
-                ),
-            onHome: () => context.go('/home'),
-            onOpen:
-                (page) => context.go(
-                  '/pages/${page.pageType}/${page.id}',
-                  extra: page,
-                ),
-            child: child,
+            child: DocumentWorkspace(
+              key: ValueKey('workspace_$userId'),
+              userId: userId,
+              pageId: state.pathParameters['pageId'],
+              resolvePage: LocalDatabase.instance.getPageById,
+              editorBuilder:
+                  (page) => _pageEditorLoaderFor(
+                    pageType: page.pageType,
+                    pageId: page.id,
+                    initialPage: page,
+                  ),
+              onHome: () => context.go('/home'),
+              onOpen:
+                  (page) => context.go(
+                    '/pages/${page.pageType}/${page.id}',
+                    extra: page,
+                  ),
+              child: child,
+            ),
           );
         },
         routes: [

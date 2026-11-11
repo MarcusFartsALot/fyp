@@ -5,6 +5,7 @@
 // Folder, Quicknote, Notebook, or Text Doc. Tapping a folder opens
 // FolderScreen — the "inside the folder" view where pages get created.
 
+import '../../widgets/common/jm_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -60,14 +61,9 @@ class HomeScreen extends ConsumerWidget {
   ];
 
   Future<void> _showCreateMenu(BuildContext context, WidgetRef ref) async {
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showJMBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadii.sheet),
-        ),
-      ),
       builder:
           (_) => const CreateNewSheet(
             title: 'Create New',
@@ -115,14 +111,9 @@ class HomeScreen extends ConsumerWidget {
   }
 
   Future<void> _createFolder(BuildContext context, WidgetRef ref) async {
-    final result = await showModalBottomSheet<FolderFormResult>(
+    final result = await showJMBottomSheet<FolderFormResult>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadii.sheet),
-        ),
-      ),
       builder: (_) => const CreateEditFolderSheet(),
     );
     if (result == null) return;
@@ -143,14 +134,9 @@ class HomeScreen extends ConsumerWidget {
     WidgetRef ref,
     Folder folder,
   ) async {
-    final result = await showModalBottomSheet<FolderFormResult>(
+    final result = await showJMBottomSheet<FolderFormResult>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadii.sheet),
-        ),
-      ),
       builder: (_) => CreateEditFolderSheet(existing: folder),
     );
     if (result == null) return;

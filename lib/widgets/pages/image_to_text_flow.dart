@@ -1,3 +1,5 @@
+import '../common/jm_bottom_sheet.dart';
+import 'glasses_recording_host.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -65,11 +67,10 @@ class ImageToTextFlow {
     try {
       if (imagePath == null) {
         if (source == null) {
-          final choice = await showModalBottomSheet<_InputSource>(
+          final choice = await showJMBottomSheet<_InputSource>(
             context: context,
-            showDragHandle: true,
             isScrollControlled: true,
-            useSafeArea: true,
+            showDragHandle: true,
             builder:
                 (sheetContext) => SafeArea(
                   top: false,
@@ -237,9 +238,12 @@ class ImageToTextFlow {
               textScale: textScale,
             ),
       );
-      final photo = await Navigator.of(context).push(route);
-      await route.completed;
-      return photo;
+      return GlassesRecordingHost.withDevice(context, () async {
+        if (!context.mounted) return null;
+        final photo = await Navigator.of(context).push(route);
+        await route.completed;
+        return photo;
+      });
     }
     final route = MaterialPageRoute<GlassesCapture>(
       builder: (_) => GlassesCaptureScreen(service: _glasses),

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import 'glasses_capture_illustration.dart';
 
-/// Camera-only presentation shared by the editor handoff and native host.
+/// Connection artwork and progress shared by glasses capture and recording.
 class GlassesCameraStatus extends StatelessWidget {
   const GlassesCameraStatus({
     super.key,

@@ -65,31 +65,30 @@ class NotebookDocumentRow extends StatelessWidget {
   );
 }
 
-Widget notebookDocumentGroup(List<Widget> rows) => Container(
-  margin: const EdgeInsets.only(bottom: 18),
-  clipBehavior: Clip.antiAlias,
-  decoration: BoxDecoration(
-    color: const Color(0xFF292A2D),
-    borderRadius: BorderRadius.circular(24),
-  ),
-  child: Column(
-    children: [
-      for (var i = 0; i < rows.length; i++) ...[
-        if (i > 0) const Divider(height: 1, indent: 54, endIndent: 16),
-        rows[i],
-      ],
-    ],
-  ),
+Widget notebookDocumentGroup(List<Widget> rows) => Builder(
+  builder:
+      (context) => Container(
+        margin: const EdgeInsets.only(bottom: 18),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(
+          children: [
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0) const Divider(height: 1, indent: 54, endIndent: 16),
+              rows[i],
+            ],
+          ],
+        ),
+      ),
 );
 Widget notebookDocumentHeading(String title) => Padding(
   padding: const EdgeInsets.fromLTRB(14, 12, 0, 12),
   child: Text(
     title,
-    style: const TextStyle(
-      fontSize: 18,
-      color: Colors.white60,
-      fontWeight: FontWeight.w700,
-    ),
+    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
   ),
 );
 
@@ -143,7 +142,6 @@ class NotebookShareSheet extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(14, 0, 14, 12),
           child: Text(
             'Use your device’s screen mirroring to connect a display',
-            style: TextStyle(color: Colors.white60),
           ),
         ),
         notebookDocumentGroup([

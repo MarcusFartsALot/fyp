@@ -1,3 +1,4 @@
+import '../common/jm_bottom_sheet.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -50,10 +51,9 @@ class AiNotesFlow {
     }
     _running = true;
     try {
-      final choice = await showModalBottomSheet<String>(
+      final choice = await showJMBottomSheet<String>(
         context: context,
         showDragHandle: true,
-        useSafeArea: true,
         builder:
             (sheet) => SafeArea(
               top: false,

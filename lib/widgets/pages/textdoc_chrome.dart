@@ -171,7 +171,7 @@ class _TextDocFormatSheetState extends State<TextDocFormatSheet> {
       );
   Widget group(List<Widget> children) => Container(
     decoration: BoxDecoration(
-      color: const Color(0xFF101112),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(12),
     ),
     child: Row(
@@ -214,7 +214,7 @@ class _TextDocFormatSheetState extends State<TextDocFormatSheet> {
                       color:
                           attrs[item.$2]?.value == item.$3
                               ? textDocBlue
-                              : Colors.white,
+                              : Theme.of(context).colorScheme.onSurface,
                       fontWeight:
                           item.$2 == 'header' && item.$3 != null
                               ? FontWeight.bold
@@ -385,7 +385,7 @@ class TextDocOutlineSheet extends StatelessWidget {
     children: [
       Container(
         decoration: BoxDecoration(
-          color: Colors.white10,
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -432,10 +432,7 @@ class TextDocOutlineSheet extends StatelessWidget {
       if (entries.isEmpty)
         const Padding(
           padding: EdgeInsets.all(16),
-          child: Text(
-            'Headings appear here as you write',
-            style: TextStyle(color: Colors.white54),
-          ),
+          child: Text('Headings appear here as you write'),
         ),
     ],
   );
@@ -454,18 +451,12 @@ class TextDocShareSheet extends StatelessWidget {
     children: [
       const Padding(
         padding: EdgeInsets.fromLTRB(12, 18, 12, 12),
-        child: Text(
-          'Sharing',
-          style: TextStyle(color: Colors.white54, fontWeight: FontWeight.bold),
-        ),
+        child: Text('Sharing', style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       _row('Share…', 'Send a PDF', Icons.people_outline, onShare, context),
       const Padding(
         padding: EdgeInsets.fromLTRB(12, 26, 12, 12),
-        child: Text(
-          'Export',
-          style: TextStyle(color: Colors.white54, fontWeight: FontWeight.bold),
-        ),
+        child: Text('Export', style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       _row(
         'Export All',
@@ -483,7 +474,7 @@ class TextDocShareSheet extends StatelessWidget {
     VoidCallback action,
     BuildContext context,
   ) => Material(
-    color: const Color(0xFF111213),
+    color: Theme.of(context).colorScheme.surfaceContainerHighest,
     borderRadius: BorderRadius.circular(24),
     child: ListTile(
       leading: Icon(icon),

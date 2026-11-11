@@ -1,16 +1,12 @@
+import '../../widgets/common/jm_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import '../../data/models.dart';
 
 Future<T?> showAppearanceSheet<T>(BuildContext context, Widget child) =>
-    showModalBottomSheet<T>(
+    showJMBottomSheet<T>(
       context: context,
       isScrollControlled: true,
-      useSafeArea: true,
       showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
       builder: (_) => child,
     );
 

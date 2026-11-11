@@ -1,3 +1,4 @@
+import '../common/jm_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/notebook_model.dart';
@@ -93,10 +94,9 @@ class _NotebookPagesSheetState extends State<NotebookPagesSheet> {
   }
 
   Future<void> _showPageActions(NotebookPage page, int index) async {
-    final action = await showModalBottomSheet<NotebookPagesMenuAction>(
+    final action = await showJMBottomSheet<NotebookPagesMenuAction>(
       context: context,
       showDragHandle: true,
-      useSafeArea: true,
       builder:
           (menuContext) => SafeArea(
             top: false,
@@ -169,7 +169,7 @@ class _NotebookPagesSheetState extends State<NotebookPagesSheet> {
         alignment: Alignment.bottomCenter,
         child: JMSurfaceCard(
           key: const ValueKey('notebook_pages_sheet'),
-          margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          margin: EdgeInsets.zero,
           padding: EdgeInsets.zero,
           radius: AppRadii.sheet,
           child: Column(

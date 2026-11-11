@@ -56,7 +56,10 @@ class _NotebookEraserSheetState extends State<NotebookEraserSheet> {
                         horizontal: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: _options.mode == mode ? Colors.white12 : null,
+                        color:
+                            _options.mode == mode
+                                ? Theme.of(context).colorScheme.primaryContainer
+                                : null,
                         borderRadius: BorderRadius.circular(22),
                       ),
                       child: Column(
@@ -67,7 +70,9 @@ class _NotebookEraserSheetState extends State<NotebookEraserSheet> {
                             color:
                                 _options.mode == mode
                                     ? const Color(0xFF58B8E8)
-                                    : Colors.white70,
+                                    : Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
                           ),
                           const SizedBox(height: 16),
                           Text(
@@ -91,7 +96,7 @@ class _NotebookEraserSheetState extends State<NotebookEraserSheet> {
             'Erase the touched parts of a stroke and keep the remaining ink',
           NotebookEraserMode.stroke =>
             'Remove an entire ink stroke when you touch any part of it',
-        }, style: const TextStyle(color: Colors.white60, height: 1.5)),
+        }, style: const TextStyle(height: 1.5)),
         const SizedBox(height: 16),
       ],
       if (widget.advanced) ...[
@@ -133,7 +138,7 @@ class _NotebookEraserSheetState extends State<NotebookEraserSheet> {
           padding: EdgeInsets.all(12),
           child: Text(
             'The eraser ignores ink from tools that are turned off',
-            style: TextStyle(color: Colors.white54, fontSize: 12),
+            style: TextStyle(fontSize: 12),
           ),
         ),
         AnnotationGroup(
@@ -276,7 +281,9 @@ class _NotebookTextSettingsSheetState extends State<NotebookTextSettingsSheet> {
         Text(
           'Your next idea',
           textAlign: TextAlign.center,
-          style: notebookTextStyle(_text).copyWith(color: Colors.white),
+          style: notebookTextStyle(
+            _text,
+          ).copyWith(color: Theme.of(context).colorScheme.onSurface),
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
         ),
@@ -612,10 +619,7 @@ class _NotebookShapeSettingsSheetState
         ],
       ),
       const AnnotationSection('ARROWHEADS'),
-      const Text(
-        'For lines and connectors',
-        style: TextStyle(color: Colors.white54, fontSize: 12),
-      ),
+      const Text('For lines and connectors', style: TextStyle(fontSize: 12)),
       const SizedBox(height: 12),
       Row(
         children: [
@@ -772,10 +776,7 @@ class NotebookElementsSheet extends StatelessWidget {
   Widget build(BuildContext context) => NotebookSettingsSheet(
     title: 'Elements',
     children: [
-      const Text(
-        'Reusable marks for your notes',
-        style: TextStyle(color: Colors.white54),
-      ),
+      const Text('Reusable marks for your notes'),
       const SizedBox(height: 20),
       Wrap(
         spacing: 12,
@@ -794,7 +795,6 @@ class NotebookElementsSheet extends StatelessWidget {
                 height: 130,
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: Colors.white10,
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: Column(
@@ -847,19 +847,13 @@ class AnnotationGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: const Color(0xFF292A2C),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(22),
     ),
     child: Column(
       children: [
         for (var i = 0; i < children.length; i++) ...[
-          if (i > 0)
-            const Divider(
-              height: 1,
-              indent: 16,
-              endIndent: 16,
-              color: Colors.white10,
-            ),
+          if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
           children[i],
         ],
       ],
@@ -873,10 +867,7 @@ class AnnotationSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(8, 24, 8, 12),
-    child: Text(
-      label,
-      style: const TextStyle(color: Colors.white54, fontSize: 12),
-    ),
+    child: Text(label, style: const TextStyle(fontSize: 12)),
   );
 }
 
@@ -904,7 +895,7 @@ class AnnotationSlider extends StatelessWidget {
             Expanded(child: Text(label)),
             Text(
               percent ? '${(value * 100).round()}%' : value.toStringAsFixed(1),
-              style: const TextStyle(color: Colors.white60, fontSize: 12),
+              style: const TextStyle(fontSize: 12),
             ),
           ],
         ),

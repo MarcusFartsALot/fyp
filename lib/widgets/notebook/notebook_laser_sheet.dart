@@ -31,7 +31,7 @@ class _NotebookLaserSheetState extends State<NotebookLaserSheet> {
                 child: Material(
                   color:
                       _mode == mode
-                          ? const Color(0xFF2C2D30)
+                          ? Theme.of(context).colorScheme.primaryContainer
                           : Colors.transparent,
                   borderRadius: BorderRadius.circular(24),
                   child: InkWell(

@@ -1,4 +1,5 @@
 // lib/screens/settings/settings_screen.dart
+import '../../widgets/common/jm_bottom_sheet.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -350,15 +351,9 @@ class SettingsScreen extends ConsumerWidget {
     final selectionService = ManualSyncSelectionService.instance;
     final initial = await selectionService.load(userId);
     if (!context.mounted) return;
-    final selection = await showModalBottomSheet<ManualSyncSelection>(
+    final selection = await showJMBottomSheet<ManualSyncSelection>(
       context: context,
       isScrollControlled: true,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadii.sheet),
-        ),
-      ),
       builder: (_) => _ManualSyncSheet(initial: initial, folders: folders),
     );
     if (selection == null || !context.mounted) return;

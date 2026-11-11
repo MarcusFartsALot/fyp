@@ -18,6 +18,19 @@ def test_short_recording_is_flushed_without_waiting_for_first_window():
     assert stream.duration == .6
 
 
+def test_early_preview_is_correctable_with_more_context():
+    stream = RollingTranscript(Settings(), 'auto')
+    stream.append(audio(2))
+    assert stream.ready()
+    events = stream.apply(Prediction([Word(' Guess', 0, .4)], 'en'))
+    assert events[0]['type'] == 'partial' and events[0]['text'].strip() == 'Guess'
+    assert stream.transcript == '' and stream.language == 'auto'
+    stream.append(audio(2))
+    assert stream.ready()
+    stream.apply(Prediction([Word(' Guest', 0, .4)], 'en'))
+    assert stream.transcript == 'Guest'
+
+
 def test_overlap_is_not_concatenated_and_provisional_can_change():
     stream = RollingTranscript(Settings(), 'en')
     stream.append(audio(4))

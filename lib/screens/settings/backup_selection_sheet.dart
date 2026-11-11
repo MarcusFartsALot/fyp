@@ -1,3 +1,4 @@
+import '../../widgets/common/jm_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import '../../services/backup_controller.dart';
 import '../../services/backup_selection.dart';
@@ -7,10 +8,9 @@ Future<void> showBackupSelection(
   BuildContext context,
   BackupController controller,
 ) async {
-  final selection = await showModalBottomSheet<BackupSelection>(
+  final selection = await showJMBottomSheet<BackupSelection>(
     context: context,
     isScrollControlled: true,
-    useSafeArea: true,
     showDragHandle: true,
     builder: (_) => BackupSelectionSheet(controller: controller),
   );

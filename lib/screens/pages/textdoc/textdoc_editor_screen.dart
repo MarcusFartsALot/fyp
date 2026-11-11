@@ -1,3 +1,5 @@
+import '../../../widgets/common/jm_bottom_sheet.dart';
+import '../../../widgets/pages/glasses_recording_host.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -438,7 +440,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   }
 
   Future<void> _takePhotoOrVideo() async {
-    final kind = await showModalBottomSheet<_CapturedMediaKind>(
+    final kind = await showJMBottomSheet<_CapturedMediaKind>(
       context: context,
       backgroundColor: Colors.transparent,
       builder:
@@ -613,7 +615,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   }
 
   Future<void> _showMediaMenu() async {
-    final action = await showModalBottomSheet<JMTextDocAttachmentAction>(
+    final action = await showJMBottomSheet<JMTextDocAttachmentAction>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -973,23 +975,25 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
 
   Future<void> _showAudio({bool startRecording = false}) async {
     _dismissKeyboard();
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder:
-          (context) => Theme(
-            data: Theme.of(context),
-            child: NotebookAudioSheet(
-              notebookId: 'textdoc_${widget.page.id}',
-              isTextDocument: true,
-              startRecording: startRecording,
-              initialTranscriptionLanguage: widget.page.language,
-              onPagesPressed: _showOutlines,
+    await GlassesRecordingHost.withDevice(context, () async {
+      if (!mounted) return;
+      await showJMBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder:
+            (context) => Theme(
+              data: Theme.of(context),
+              child: NotebookAudioSheet(
+                notebookId: 'textdoc_${widget.page.id}',
+                isTextDocument: true,
+                startRecording: startRecording,
+                initialTranscriptionLanguage: widget.page.language,
+                onPagesPressed: _showOutlines,
+              ),
             ),
-          ),
-    );
+      );
+    });
   }
 
   void _showShare() {
@@ -1033,45 +1037,24 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
 
   Future<void> _showInsertMedia() async {
     _dismissKeyboard();
-    final video = await showModalBottomSheet<bool>(
+    final video = await showJMBottomSheet<bool>(
       context: context,
       backgroundColor: Colors.transparent,
       builder:
-          (context) => SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(64, 8, 64, 20),
-              child: Material(
-                color: const Color(0xFF1C1D1F),
-                borderRadius: BorderRadius.circular(28),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ListTile(
-                      leading: const Icon(
-                        Icons.image_outlined,
-                        color: Colors.white,
-                      ),
-                      title: const Text(
-                        'Image',
-                        style: TextStyle(color: Colors.white),
-                      ),
-                      onTap: () => Navigator.pop(context, false),
-                    ),
-                    ListTile(
-                      leading: const Icon(
-                        Icons.movie_outlined,
-                        color: Colors.white,
-                      ),
-                      title: const Text(
-                        'Video',
-                        style: TextStyle(color: Colors.white),
-                      ),
-                      onTap: () => Navigator.pop(context, true),
-                    ),
-                  ],
-                ),
+          (_) => const _CompactChoiceSheet<bool>(
+            title: 'Insert media',
+            choices: [
+              _SheetChoice(
+                value: false,
+                icon: Icons.image_outlined,
+                label: 'Image',
               ),
-            ),
+              _SheetChoice(
+                value: true,
+                icon: Icons.videocam_outlined,
+                label: 'Video',
+              ),
+            ],
           ),
     );
     if (video == null || !mounted) return;
@@ -1377,35 +1360,16 @@ class _CompactChoiceSheet<T> extends StatelessWidget {
   final List<_SheetChoice<T>> choices;
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-      child: JMSurfaceCard(
-        padding: const EdgeInsets.fromLTRB(8, 12, 8, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-              child: Text(
-                title,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-              ),
-            ),
-            for (final choice in choices)
-              ListTile(
-                leading: JMIconBadge(icon: choice.icon, size: 40, iconSize: 20),
-                title: Text(choice.label),
-                onTap: () => Navigator.pop(context, choice.value),
-              ),
-          ],
+  Widget build(BuildContext context) => NotebookSettingsSheet(
+    title: title,
+    children: [
+      for (final choice in choices)
+        ListTile(
+          leading: JMIconBadge(icon: choice.icon, size: 40, iconSize: 20),
+          title: Text(choice.label),
+          onTap: () => Navigator.pop(context, choice.value),
         ),
-      ),
-    ),
+    ],
   );
 }
 

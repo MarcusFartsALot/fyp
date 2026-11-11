@@ -103,6 +103,15 @@ class GlassesAudioService implements AudioInputService {
 
   static Future<String> status() async =>
       await _methods.invokeMethod<String>('status') ?? 'Glasses unavailable';
+  static Future<bool> canListen() async =>
+      await _methods.invokeMethod<bool>('canListen') ?? false;
+  static Future<void> armButton() => _methods.invokeMethod<void>('armButton');
+  static Future<void> waitForButton() =>
+      _methods.invokeMethod<void>('waitForButton');
+  static Future<void> waitForStopButton() =>
+      _methods.invokeMethod<void>('waitForStopButton');
+  static Future<void> cancelButton() => _methods.invokeMethod<void>('stop');
+
   static Future<void> register() => _methods.invokeMethod<void>('register');
 
   @override

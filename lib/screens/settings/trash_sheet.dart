@@ -1,3 +1,4 @@
+import '../../widgets/common/jm_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/library_item.dart';
@@ -19,10 +20,10 @@ final trashItemsProvider = FutureProvider.autoDispose
     });
 
 Future<void> showTrashBin(BuildContext context, String userId) =>
-    showModalBottomSheet<void>(
+    showJMBottomSheet<void>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
+      showDragHandle: true,
       builder: (_) => TrashSheet(userId: userId),
     );
 

@@ -1,3 +1,4 @@
+import '../common/jm_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import '../../config/ocr_config.dart';
 
@@ -12,22 +13,10 @@ Future<OcrLanguage?> showOcrLanguageSheet(
   BuildContext context,
   OcrLanguage selected,
 ) {
-  final reducedMotion = MediaQuery.disableAnimationsOf(context);
-  return showModalBottomSheet<OcrLanguage>(
+  return showJMBottomSheet<OcrLanguage>(
     context: context,
-    useSafeArea: true,
     isScrollControlled: true,
     showDragHandle: true,
-    clipBehavior: Clip.antiAlias,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
-    sheetAnimationStyle: AnimationStyle(
-      duration:
-          reducedMotion ? Duration.zero : const Duration(milliseconds: 260),
-      reverseDuration:
-          reducedMotion ? Duration.zero : const Duration(milliseconds: 200),
-    ),
     builder:
         (context) => ConstrainedBox(
           constraints: BoxConstraints(

@@ -1,3 +1,4 @@
+import '../../widgets/common/jm_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,10 +8,10 @@ import 'notebook_templates_sheet.dart';
 import 'trash_sheet.dart';
 
 Future<void> showLibraryProfile(BuildContext context, String userId) =>
-    showModalBottomSheet<void>(
+    showJMBottomSheet<void>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
+      showDragHandle: true,
       builder: (_) => LibraryProfileSheet(userId: userId),
     );
 
@@ -103,7 +104,7 @@ class LibraryProfileSheet extends ConsumerWidget {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap:
-                      () => showModalBottomSheet<void>(
+                      () => showJMBottomSheet<void>(
                         context: context,
                         showDragHandle: true,
                         builder:
@@ -164,10 +165,10 @@ class LibraryProfileSheet extends ConsumerWidget {
                 row(
                   Icons.menu_book_outlined,
                   'User Guide',
-                  () => showModalBottomSheet<void>(
+                  () => showJMBottomSheet<void>(
                     context: context,
-                    showDragHandle: true,
                     isScrollControlled: true,
+                    showDragHandle: true,
                     builder: (_) => const _UserGuide(),
                   ),
                 ),

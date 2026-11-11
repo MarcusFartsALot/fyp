@@ -1,3 +1,4 @@
+import '../../widgets/common/jm_bottom_sheet.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -308,7 +309,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   );
 
   Future<void> _showIndexingDetails(List<SearchPageProblem> problems) =>
-      showModalBottomSheet<void>(
+      showJMBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,

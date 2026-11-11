@@ -1,3 +1,4 @@
+import '../../widgets/common/jm_bottom_sheet.dart';
 import '../../widgets/common/library_action.dart';
 // lib/screens/folders/folder_screen.dart
 //
@@ -56,14 +57,9 @@ class FolderScreen extends ConsumerWidget {
     WidgetRef ref,
     String userId,
   ) async {
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showJMBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadii.sheet),
-        ),
-      ),
       builder:
           (_) => const CreateNewSheet(
             title: 'Add to Folder',
@@ -187,14 +183,9 @@ class FolderScreen extends ConsumerWidget {
             ?.where((f) => f.id == folder.id)
             .firstOrNull ??
         folder;
-    final result = await showModalBottomSheet<FolderFormResult>(
+    final result = await showJMBottomSheet<FolderFormResult>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadii.sheet),
-        ),
-      ),
       builder: (_) => CreateEditFolderSheet(existing: editing),
     );
     if (result == null) return;

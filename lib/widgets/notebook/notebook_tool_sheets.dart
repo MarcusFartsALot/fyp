@@ -1,3 +1,5 @@
+import '../../theme/app_theme.dart';
+import '../common/jm_bottom_sheet.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -9,12 +11,10 @@ import 'notebook_ink_painter.dart';
 import 'notebook_tool_icon.dart';
 
 Future<T?> showNotebookSheet<T>(BuildContext context, Widget child) =>
-    showModalBottomSheet<T>(
+    showJMBottomSheet<T>(
       context: context,
       isScrollControlled: true,
-      useSafeArea: true,
       backgroundColor: Colors.transparent,
-      barrierColor: Colors.black54,
       builder: (_) => child,
     );
 
@@ -29,90 +29,81 @@ class NotebookSettingsSheet extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Theme(
-    data: ThemeData.dark(useMaterial3: true).copyWith(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF58B8E8),
-        brightness: Brightness.dark,
-      ),
-      textTheme: Theme.of(
-        context,
-      ).textTheme.apply(bodyColor: Colors.white, displayColor: Colors.white),
-    ),
-    child: Builder(
-      builder:
-          (context) => Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.viewInsetsOf(context).bottom,
+  Widget build(BuildContext context) => Builder(
+    builder:
+        (context) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Container(
+            constraints: BoxConstraints(
+              maxHeight:
+                  MediaQuery.sizeOf(context).height * .9 -
+                  MediaQuery.viewInsetsOf(context).bottom,
+              maxWidth: 640,
             ),
-            child: Container(
-              constraints: BoxConstraints(
-                maxHeight:
-                    MediaQuery.sizeOf(context).height * .9 -
-                    MediaQuery.viewInsetsOf(context).bottom,
-                maxWidth: 640,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: AppColors.surfaceOf(context),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(AppRadii.sheet),
               ),
-              clipBehavior: Clip.antiAlias,
-              decoration: const BoxDecoration(
-                color: Color(0xFF1C1D1F),
-                borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-              ),
-              child: Material(
-                color: Colors.transparent,
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox(height: 8),
-                      Container(
-                        width: 34,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: Colors.white24,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: 8),
+                    Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.strongBorderOf(context),
+                        borderRadius: BorderRadius.circular(3),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                        child: Row(
-                          children: [
-                            IconButton.filledTonal(
-                              key: const ValueKey('notebook_sheet_close'),
-                              tooltip: 'Close',
-                              onPressed: () => Navigator.pop(context),
-                              icon: const Icon(Icons.close),
-                            ),
-                            Expanded(
-                              child: Text(
-                                title,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 19,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                      child: Row(
+                        children: [
+                          IconButton.filledTonal(
+                            key: const ValueKey('notebook_sheet_close'),
+                            tooltip: 'Close',
+                            onPressed: () => Navigator.pop(context),
+                            icon: const Icon(Icons.close),
+                          ),
+                          Expanded(
+                            child: Text(
+                              title,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                            const SizedBox(width: 48),
-                          ],
-                        ),
-                      ),
-                      Flexible(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: children,
                           ),
+                          const SizedBox(width: 48),
+                        ],
+                      ),
+                    ),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: children,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-    ),
+        ),
   );
 }
 
@@ -177,7 +168,9 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
                           decoration: BoxDecoration(
                             color:
                                 _options.inkStyle.pen == pen
-                                    ? Colors.white.withValues(alpha: .09)
+                                    ? Theme.of(
+                                      context,
+                                    ).colorScheme.primary.withValues(alpha: .09)
                                     : null,
                             borderRadius: BorderRadius.circular(22),
                           ),
@@ -189,8 +182,10 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
                                 size: 29,
                                 color:
                                     _options.inkStyle.pen == pen
-                                        ? const Color(0xFF58B8E8)
-                                        : Colors.white70,
+                                        ? Theme.of(context).colorScheme.primary
+                                        : Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
                               ),
                               const SizedBox(height: 12),
                               Text(
@@ -262,7 +257,7 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
                 : _options.inkStyle.pen == NotebookPenStyle.brush
                 ? 'Write faster with a finger for finer ink, or vary the pressure of your stylus'
                 : 'Pressure response works with a pressure-sensitive stylus',
-            style: const TextStyle(color: Colors.white54, fontSize: 12),
+            style: const TextStyle(fontSize: 12),
           ),
           const SizedBox(height: 18),
         ],
@@ -276,7 +271,6 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
           const Text(
             'Erase only the ink you touch; the rest of each stroke stays on the page',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white70),
           ),
           const SizedBox(height: 24),
         ],
@@ -513,7 +507,10 @@ class NotebookToolsSheet extends StatelessWidget {
               ),
               trailing:
                   selected == tool
-                      ? const Icon(Icons.check, color: Color(0xFF58B8E8))
+                      ? Icon(
+                        Icons.check,
+                        color: Theme.of(context).colorScheme.primary,
+                      )
                       : null,
               onTap: () {
                 Navigator.pop(context);
@@ -655,7 +652,6 @@ class _NotebookColorSheetState extends State<NotebookColorSheet> {
                   child: Text(
                     'Colors you choose appear here',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white54),
                   ),
                 );
               }
@@ -798,19 +794,13 @@ class _Group extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: const Color(0xFF292A2C),
+      color: AppColors.subtleSurfaceOf(context),
       borderRadius: BorderRadius.circular(22),
     ),
     child: Column(
       children: [
         for (var i = 0; i < children.length; i++) ...[
-          if (i > 0)
-            const Divider(
-              height: 1,
-              indent: 16,
-              endIndent: 16,
-              color: Colors.white10,
-            ),
+          if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
           children[i],
         ],
       ],
@@ -826,11 +816,7 @@ class _SectionTitle extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(12, 24, 0, 12),
     child: Text(
       title,
-      style: const TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w600,
-        color: Colors.white54,
-      ),
+      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
     ),
   );
 }
@@ -860,7 +846,10 @@ class _SettingSlider extends StatelessWidget {
             Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
             Text(
               valueLabel ?? '${(value * 100).round()}%',
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 12,
+              ),
             ),
           ],
         ),
