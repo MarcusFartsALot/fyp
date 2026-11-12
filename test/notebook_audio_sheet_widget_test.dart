@@ -12,10 +12,69 @@ import 'package:jm_notes/services/notebook_audio_storage.dart';
 import 'package:jm_notes/services/remote_whisper_service.dart';
 import 'package:jm_notes/services/source_notebook_audio_recorder.dart';
 import 'package:jm_notes/widgets/pages/glasses_camera_widgets.dart';
+import 'package:jm_notes/widgets/pages/glasses_recording_host.dart';
 import 'package:jm_notes/theme/app_theme.dart';
 import 'package:jm_notes/widgets/notebook/notebook_audio_sheet.dart';
 
 void main() {
+  for (final inputFailed in [true, false]) {
+    testWidgets(
+      inputFailed
+          ? 'interrupted microphone finalizes the captured clip'
+          : 'interrupted Whisper keeps the microphone recording',
+      (tester) async {
+        final store = _MemoryAudioStore([]);
+        final recorder = _FakeStreamingRecorder();
+        final whisper = _FakeLiveTranscriptionService();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: NotebookAudioSheet(
+                notebookId: 'notebook',
+                store: store,
+                recorder: recorder,
+                transcriptionService: whisper,
+                player: _FakeAudioPlayer(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final button = find.byKey(const ValueKey('notebook_record_button'));
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        recorder.emit(Uint8List.fromList([0, 1]));
+        whisper.session.emit('Partial lecture');
+        await tester.pump();
+        if (inputFailed) {
+          recorder._audio.addError(
+            PlatformException(
+              code: 'dat_audio',
+              message: 'Glasses disconnected',
+            ),
+          );
+        } else {
+          whisper.session._partials.addError(
+            const AudioTranscriptionException('Connection lost.'),
+          );
+        }
+        await tester.pumpAndSettle();
+        if (inputFailed) {
+          expect(find.text('Live Recording'), findsNothing);
+          expect(find.textContaining('Glasses disconnected'), findsWidgets);
+        } else {
+          expect(store.recordings, isEmpty);
+          expect(find.text('Live Recording'), findsOneWidget);
+          expect(find.textContaining('Connection lost.'), findsWidgets);
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+        }
+        expect(store.recordings.single.transcript, 'Partial lecture');
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets(
     'saves an audio clip when a remote Whisper session cannot start',
     (tester) async {
@@ -54,62 +113,114 @@ void main() {
     },
   );
 
-  testWidgets('glasses recording shows capture artwork until audio is ready', (
-    tester,
-  ) async {
-    final recorder = _ConnectingGlassesRecorder();
-    final whisper = _FakeLiveTranscriptionService();
-    const channel = MethodChannel('jm_notes/glasses_audio');
-    final messenger = tester.binding.defaultBinaryMessenger;
-    final shortPress = Completer<void>();
-    final store = _MemoryAudioStore([]);
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'waitForStopButton') await shortPress.future;
-      return null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: NotebookAudioSheet(
-            notebookId: 'notebook',
-            store: store,
-            recorder: recorder,
-            player: _FakeAudioPlayer(),
-            transcriptionService: whisper,
+  testWidgets(
+    'an idle audio panel retains the listener and records the next glasses hold',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      var recorder = _ConnectingGlassesRecorder();
+      final whisper = _FakeLiveTranscriptionService();
+      const channel = MethodChannel('jm_notes/glasses_audio');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final hold = Completer<void>();
+      const route = MethodChannel('jm_notes/audio_route');
+      messenger.setMockMethodCallHandler(
+        route,
+        (_) async => {'connected': true},
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(route, null));
+      final shortPress = Completer<void>();
+      final calls = <String>[];
+      final store = _MemoryAudioStore([]);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        if (call.method == 'canListen' || call.method == 'isConnected') {
+          return true;
+        }
+        if (call.method == 'waitForButton') await hold.future;
+        if (call.method == 'waitForStopButton') await shortPress.future;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GlassesRecordingHost(
+            userId: 'user',
+            child: Builder(
+              builder:
+                  (context) => Scaffold(
+                    body: TextButton(
+                      child: const Text('Recordings & Transcripts'),
+                      onPressed:
+                          () => GlassesRecordingHost.openAudioPanel(
+                            context,
+                            (connection) => showModalBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              builder:
+                                  (_) => NotebookAudioSheet(
+                                    notebookId: 'notebook',
+                                    store: store,
+                                    connection: connection,
+                                    recorder: recorder,
+                                    player: _FakeAudioPlayer(),
+                                    transcriptionService: whisper,
+                                  ),
+                            ),
+                          ),
+                    ),
+                  ),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Phone microphone'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Ray-Ban Meta (experimental)').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('notebook_record_button')));
-    await tester.pump();
-    await tester.pump();
-    expect(whisper.startCalls, 1);
-    expect(find.byType(GlassesCameraStatus), findsOneWidget);
-    expect(find.text('Connecting to your glasses'), findsOneWidget);
-    expect(find.text('Live Recording'), findsNothing);
-    final frame = Uint8List.fromList([1, 0, 2, 0]);
-    recorder.ready.complete(Stream.value(frame));
-    await tester.pumpAndSettle();
-    expect(find.byType(GlassesCameraStatus), findsNothing);
-    expect(find.textContaining('Short press to stop and save'), findsOneWidget);
-    expect(whisper.session.audio, orderedEquals(frame));
-    whisper.session.emit('Workshop notes');
-    await tester.pumpAndSettle();
-    expect(find.text('Workshop notes'), findsOneWidget);
-    whisper.session.finalText = 'Workshop notes';
-    shortPress.complete();
-    await tester.pump();
-    await tester.pumpAndSettle();
-    expect(store.recordings.single.transcript, 'Workshop notes');
-    expect(find.text('Live Recording'), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-  });
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.tap(find.text('Recordings & Transcripts'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Glasses connected'), findsNothing);
+      final selector = find.byKey(const ValueKey('notebook_audio_source'));
+      await tester.tap(selector);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ray-Ban Meta microphone'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notebook_audio_close')));
+      await tester.pumpAndSettle();
+      recorder = _ConnectingGlassesRecorder();
+      await tester.tap(find.text('Recordings & Transcripts'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byTooltip('Choose input · Ray-Ban Meta microphone'),
+        findsOneWidget,
+      );
+      expect(calls.where((call) => call == 'armButton'), hasLength(1));
+      hold.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(calls, isNot(contains('stop')));
+      expect(whisper.startCalls, 1);
+      expect(find.byType(GlassesCameraStatus), findsOneWidget);
+      expect(find.text('Connecting to your glasses'), findsOneWidget);
+      expect(find.text('Live Recording'), findsNothing);
+      final frame = Uint8List.fromList([1, 0, 2, 0]);
+      recorder.ready.complete(Stream.value(frame));
+      await tester.pumpAndSettle();
+      expect(find.byType(GlassesCameraStatus), findsNothing);
+      expect(
+        find.textContaining('Short press to stop and save'),
+        findsOneWidget,
+      );
+      expect(whisper.session.audio, orderedEquals(frame));
+      whisper.session.emit('Workshop notes');
+      await tester.pumpAndSettle();
+      expect(find.text('Workshop notes'), findsOneWidget);
+      whisper.session.finalText = 'Workshop notes';
+      shortPress.complete();
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(store.recordings.single.transcript, 'Workshop notes');
+      expect(find.text('Live Recording'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('audio source setup fits a small text document panel', (
     tester,
@@ -118,6 +229,34 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    var glasses = false;
+    var headset = false;
+    var checkFailed = false;
+    const channel = MethodChannel('jm_notes/glasses_audio');
+    const route = MethodChannel('jm_notes/audio_route');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      route,
+      (call) async => {
+        'connected': headset,
+        'id': headset ? '12' : null,
+        'name': headset ? 'Workshop headset' : null,
+      },
+    );
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'isConnected') {
+        if (checkFailed) throw PlatformException(code: 'connection_unknown');
+        return glasses;
+      }
+      throw PlatformException(
+        code: 'registration',
+        message: 'Registration was cancelled.',
+      );
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(route, null);
+      messenger.setMockMethodCallHandler(channel, null);
+    });
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.lightTheme,
@@ -134,22 +273,56 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final selector = find.byKey(const ValueKey('notebook_audio_source'));
+    expect(find.text('Audio source'), findsNothing);
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
     expect(find.text('Phone microphone'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Phone microphone'));
+    expect(find.text('Ray-Ban Meta microphone'), findsNothing);
+    expect(find.byType(MenuItemButton), findsOneWidget);
+    headset = true;
+    await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ray-Ban Meta (experimental)').last);
+    await tester.tap(find.text('Workshop headset'));
     await tester.pumpAndSettle();
-    expect(find.text('Register glasses'), findsOneWidget);
-    const channel = MethodChannel('jm_notes/glasses_audio');
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      throw PlatformException(
-        code: 'registration',
-        message: 'Registration was cancelled.',
-      );
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    expect(find.byTooltip('Choose input · Workshop headset'), findsOneWidget);
+    headset = false;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Choose input · Phone microphone'), findsOneWidget);
+    glasses = true;
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ray-Ban Meta microphone'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byTooltip('Choose input · Ray-Ban Meta microphone'),
+      findsOneWidget,
+    );
+    checkFailed = true;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(
+      find.byTooltip('Choose input · Ray-Ban Meta microphone'),
+      findsOneWidget,
+    );
+    checkFailed = false;
+    glasses = false;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(
+      find.byTooltip('Choose input · Ray-Ban Meta microphone'),
+      findsOneWidget,
+    );
+    glasses = true;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(
+      find.byTooltip('Choose input · Ray-Ban Meta microphone'),
+      findsOneWidget,
+    );
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Register glasses'));
     await tester.pumpAndSettle();
     expect(find.text('Registration was cancelled.'), findsOneWidget);
@@ -483,16 +656,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.byKey(const ValueKey('notebook_transcription_language')),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('English'), findsWidgets);
-    expect(find.text('Bahasa Melayu'), findsOneWidget);
-    expect(find.text('中文'), findsOneWidget);
-    await tester.tap(find.text('Bahasa Melayu'));
-    await tester.pumpAndSettle();
-
+    expect(find.text('Transcription language'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('notebook_record_button')));
     for (var attempt = 0; attempt < 20; attempt++) {
       await tester.pump(const Duration(milliseconds: 20));
@@ -503,7 +667,7 @@ void main() {
     }
     expect(transcriber.prepareCalls, 1);
     expect(transcriber.startCalls, 1);
-    expect(transcriber.language, 'ms');
+    expect(transcriber.language, 'auto');
     expect(
       tester
           .widget<FilledButton>(

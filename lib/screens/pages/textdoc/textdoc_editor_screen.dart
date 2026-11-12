@@ -975,7 +975,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
 
   Future<void> _showAudio({bool startRecording = false}) async {
     _dismissKeyboard();
-    await GlassesRecordingHost.withDevice(context, () async {
+    await GlassesRecordingHost.openAudioPanel(context, (connection) async {
       if (!mounted) return;
       await showJMBottomSheet<void>(
         context: context,
@@ -988,7 +988,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
                 notebookId: 'textdoc_${widget.page.id}',
                 isTextDocument: true,
                 startRecording: startRecording,
-                initialTranscriptionLanguage: widget.page.language,
+                connection: connection,
                 onPagesPressed: _showOutlines,
               ),
             ),

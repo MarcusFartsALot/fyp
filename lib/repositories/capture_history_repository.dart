@@ -74,9 +74,8 @@ class SupabaseCaptureHistoryRemote implements CaptureHistoryRemote {
         'processing_status': 'completed',
         if (audio) ...{
           'duration_seconds': source['duration_seconds'],
-          'transcript_text': source['text'],
           // The legacy audio service does not return these values.
-          'transcript_language': null, 'whisper_model': null,
+          'transcript_language': null,
         } else ...{
           'width_px': source['width_px'],
           'height_px': source['height_px'],

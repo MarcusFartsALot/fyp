@@ -1,3 +1,4 @@
+import '../pages/glasses_recording_host.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -553,6 +554,7 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                                   }),
                             ),
                             NotificationBell(userId: widget.userId),
+                            GlassesRecordingHost.homeStatus(context),
                             IconButton(
                               tooltip: 'Google profile',
                               onPressed: widget.onProfile,

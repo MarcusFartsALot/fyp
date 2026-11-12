@@ -17,11 +17,29 @@ class AudioRouteBridge(context: Context, messenger: BinaryMessenger) {
         channel.setMethodCallHandler { call, reply ->
             try {
                 when (call.method) {
+                    "bluetoothMicrophone" -> {
+                        val input = manager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull {
+                            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                                (android.os.Build.VERSION.SDK_INT >= 31 && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                        }
+                        val audioConnected = input != null || manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+                            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                                (android.os.Build.VERSION.SDK_INT >= 31 && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                        }
+                        reply.success(mapOf("connected" to audioConnected, "id" to input?.id?.toString(), "name" to input?.productName?.toString()))
+                    }
                     "builtInMicrophone" -> {
                         sessionId = null
                         val device = manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
                             .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
                         reply.success(device?.id?.toString())
+                    }
+                    "verifyBluetooth" -> {
+                        val id = call.argument<String>("id")?.toIntOrNull()
+                        val recording = manager.activeRecordingConfigurations.singleOrNull {
+                            it.clientAudioSessionId > 0 && it.clientAudioSource == MediaRecorder.AudioSource.MIC
+                        }
+                        reply.success(id != null && recording != null && !recording.isClientSilenced && recording.audioDevice?.id == id)
                     }
                     "verifyBuiltIn" -> {
                         // Other apps' sessions are anonymized. Reject ambiguity
