@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../data/page_model.dart';
+import '../search/search_match_widgets.dart';
 
 const documentNavy = Color(0xFF203260);
 const documentTabBlue = Color(0xFF284C7C);
@@ -462,9 +463,11 @@ class DocumentHeader extends StatefulWidget {
     required this.title,
     required this.onHome,
     this.onTitle,
+    this.titleSearchQuery = '',
     this.actions = const [],
   });
   final String pageId, title;
+  final String titleSearchQuery;
   final VoidCallback onHome;
   final VoidCallback? onTitle;
   final List<Widget> actions;
@@ -571,6 +574,10 @@ class _DocumentHeaderState extends State<DocumentHeader> {
                               id == widget.pageId
                                   ? widget.title
                                   : pages![index].displayTitle;
+                          final titleStyle = TextStyle(
+                            fontSize: 14,
+                            color: selected ? Colors.white : Colors.white60,
+                          );
                           return Padding(
                             padding: const EdgeInsets.only(top: 5, right: 3),
                             child: Container(
@@ -604,19 +611,29 @@ class _DocumentHeaderState extends State<DocumentHeader> {
                                             child: Row(
                                               children: [
                                                 Flexible(
-                                                  child: Text(
-                                                    title,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      fontSize: 14,
-                                                      color:
-                                                          selected
-                                                              ? Colors.white
-                                                              : Colors.white60,
-                                                    ),
-                                                  ),
+                                                  child:
+                                                      selected &&
+                                                              id ==
+                                                                  widget
+                                                                      .pageId &&
+                                                              widget
+                                                                  .titleSearchQuery
+                                                                  .isNotEmpty
+                                                          ? SearchHighlightedText(
+                                                            title,
+                                                            widget
+                                                                .titleSearchQuery,
+                                                            maxLines: 1,
+                                                            style: titleStyle,
+                                                          )
+                                                          : Text(
+                                                            title,
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: titleStyle,
+                                                          ),
                                                 ),
                                                 if (selected &&
                                                     widget.onTitle != null)

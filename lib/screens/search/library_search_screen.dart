@@ -23,6 +23,21 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   Timer? _debounce;
   String _query = '';
   String? _type;
+
+  @override
+  void initState() {
+    super.initState();
+    final state = ref.read(librarySearchProvider(widget.userId));
+    if (!state.loading) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            identical(state, ref.read(librarySearchProvider(widget.userId)))) {
+          state.requestRefresh();
+        }
+      });
+    }
+  }
+
   @override
   void dispose() {
     _debounce?.cancel();
@@ -32,7 +47,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
 
   void _changed(String value) {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 180), () {
+    _debounce = Timer(const Duration(milliseconds: 100), () {
       if (mounted) setState(() => _query = value.trim());
     });
   }
@@ -52,15 +67,39 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     }
   }
 
-  Future<void> _open(LibraryItem item, [SearchUnit? unit]) async {
+  Future<void> _open(
+    LibraryItem item, {
+    SearchUnit? unit,
+    SearchPageMatch? match,
+    SearchOccurrence? occurrence,
+  }) async {
     FocusScope.of(context).unfocus();
-    if (unit?.sheet != null) {
+    unit ??= match?.unit;
+    occurrence ??= match?.occurrences.first;
+    if (item.folder == null) {
+      final imageIndex = occurrence?.source.imageIndex;
+      final imagePath =
+          imageIndex != null &&
+                  unit != null &&
+                  imageIndex >= 0 &&
+                  imageIndex < unit.imagePaths.length
+              ? unit.imagePaths[imageIndex]
+              : null;
       ref.read(searchDestinationProvider.notifier).state = SearchDestination(
         item.id,
-        unit!.sheet!.id,
+        unit?.sheet?.id,
+        query: _query,
+        title: unit == null,
+        bounds:
+            unit == null || occurrence == null
+                ? const []
+                : searchOccurrenceBounds(unit, occurrence),
+        imagePath: imagePath,
+        imageIndex: imageIndex,
+        tableIndex: occurrence?.source.tableIndex,
+        occurrenceIndex: occurrence?.index ?? 0,
+        notebookTextId: occurrence?.source.element?.id,
       );
-    }
-    if (item.folder == null) {
       // Editors belong to the existing workspace. Pushing this URL from
       // search can mount the same library Navigator twice.
       context.go('/pages/${item.type}/${item.id}');
@@ -69,7 +108,52 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     await context.push('/folders/${item.id}');
     if (mounted) {
       ref.invalidate(searchPreviewProvider);
-      unawaited(ref.read(librarySearchProvider(widget.userId)).refresh());
+      ref.read(librarySearchProvider(widget.userId)).requestRefresh();
+    }
+  }
+
+  Future<void> _chooseMatch(SearchPageMatch match) async {
+    FocusScope.of(context).unfocus();
+    final selected = await showJMBottomSheet<SearchOccurrence>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder:
+          (context) => FractionallySizedBox(
+            heightFactor: .72,
+            child: SafeArea(
+              top: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: Text(
+                      match.unit.item.name,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: match.occurrences.length,
+                      itemBuilder: (context, index) {
+                        final occurrence = match.occurrences[index];
+                        return ListTile(
+                          leading: Text('${index + 1}'),
+                          title: SearchOccurrenceText(hit: occurrence),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.pop(context, occurrence),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+    );
+    if (mounted && selected != null) {
+      await _open(match.unit.item, match: match, occurrence: selected);
     }
   }
 
@@ -77,8 +161,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(librarySearchProvider(widget.userId));
     final all = searchLibrary(state.library, _query);
-    final results =
-        _type == null ? all : searchLibrary(state.library, _query, type: _type);
+    final results = _type == null ? all : all.forType(_type!);
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
@@ -154,7 +237,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
                         label: Text(
-                          '${entry.value}${_query.isEmpty ? '' : ' (${entry.key == null ? all.totalCount : searchLibrary(state.library, _query, type: entry.key).totalCount})'}',
+                          '${entry.value}${_query.isEmpty ? '' : ' (${entry.key == null ? all.totalCount : all.forType(entry.key!).totalCount})'}',
                         ),
                         selected: _type == entry.key,
                         onSelected: (_) => setState(() => _type = entry.key),
@@ -169,30 +252,10 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.fromLTRB(20, 18, 20, 40),
                 children: [
-                  if (state.loading || state.indexing)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 24),
-                      child: Column(
-                        children: [
-                          LinearProgressIndicator(
-                            value:
-                                state.loading || state.total == 0
-                                    ? null
-                                    : state.done / state.total,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            state.loading
-                                ? 'Loading your library…'
-                                : 'Indexing ${state.done} of ${state.total} pages for search…',
-                            style: TextStyle(color: colors.onSurfaceVariant),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
-                    ),
                   if (state.error != null) _notice(state.error!, retry: true),
-                  if (!state.indexing && state.incomplete > 0)
+                  if (_query.isNotEmpty &&
+                      !state.indexing &&
+                      state.incomplete > 0)
                     _indexingNotice(state),
                   if (_query.isEmpty)
                     Padding(
@@ -221,18 +284,19 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                       ),
                     )
                   else ...[
-                    Text(
-                      '${results.totalCount} ${results.totalCount == 1 ? 'result' : 'results'} · ${results.pageCount} matching ${results.pageCount == 1 ? 'page' : 'pages'}',
-                      key: const ValueKey('search-total'),
-                      style: TextStyle(color: colors.onSurfaceVariant),
-                    ),
-                    if (results.totalCount == 0 && !state.loading)
+                    if (results.totalCount > 0)
+                      Text(
+                        '${results.totalCount} ${results.totalCount == 1 ? 'result' : 'results'} · ${results.pageCount} matching ${results.pageCount == 1 ? 'page' : 'pages'}',
+                        key: const ValueKey('search-total'),
+                        style: TextStyle(color: colors.onSurfaceVariant),
+                      ),
+                    if (results.totalCount == 0 && state.error == null)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 48),
                         child: Text(
-                          state.indexing
-                              ? 'No matches yet; More results may appear as indexing finishes'
-                              : 'No matches for “$_query”; try a different word',
+                          state.loading || state.indexing
+                              ? 'Looking for matches…'
+                              : 'No matches for “$_query”. Try a different word.',
                           textAlign: TextAlign.center,
                         ),
                       ),
@@ -284,9 +348,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Some text or previews are unavailable; Other results are still searchable',
-            ),
+            const Text('Some text or previews are unavailable.'),
             Wrap(
               spacing: 8,
               children: [
@@ -298,7 +360,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                 if (state.problems.any((p) => p.issues.any((i) => i.canRetry)))
                   TextButton(
                     onPressed: () => ref.invalidate(searchRecognizerProvider),
-                    child: const Text('Retry indexing'),
+                    child: const Text('Try again'),
                   ),
               ],
             ),
@@ -368,7 +430,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                               TextButton.icon(
                                 onPressed: () {
                                   Navigator.pop(sheetContext);
-                                  unawaited(_open(unit.item, unit));
+                                  unawaited(_open(unit.item, unit: unit));
                                 },
                                 icon: const Icon(Icons.open_in_new),
                                 label: const Text('Open note'),
@@ -400,7 +462,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                 onPressed: () {
                   ref.invalidate(searchRecognizerProvider);
                 },
-                child: const Text('Retry indexing'),
+                child: const Text('Try again'),
               ),
           ],
         ),
@@ -490,7 +552,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         InkWell(
-          onTap: () => _open(doc.item, doc.pages.first.unit),
+          onTap: () => _open(doc.item, match: doc.pages.first),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
@@ -534,12 +596,17 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                           : 'p. ${match.unit.number}',
                       width: 210,
                     ) +
-                    _searchTextHeight(
-                      context,
-                      searchSnippet(match.matches.first.text, _query),
-                      width: 210,
-                      maxLines: 2,
-                    ),
+                    (match.unit.sheet == null
+                        ? 0
+                        : _searchTextHeight(
+                          context,
+                          match.occurrences.first.before +
+                              match.occurrences.first.text +
+                              match.occurrences.first.after,
+                          width: 210,
+                          maxLines: 2,
+                        )) +
+                    (match.occurrences.length > 1 ? 48 : 0),
               )
               .fold<double>(0, (a, b) => a > b ? a : b),
           child: ListView.separated(
@@ -551,7 +618,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
               return SizedBox(
                 width: 210,
                 child: InkWell(
-                  onTap: () => _open(doc.item, match.unit),
+                  onTap: () => _open(doc.item, match: match),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -571,12 +638,21 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(height: 5),
-                      SearchHighlightedText(
-                        searchSnippet(match.matches.first.text, _query),
-                        _query,
-                        maxLines: 2,
-                      ),
+                      if (match.unit.sheet != null) ...[
+                        const SizedBox(height: 5),
+                        SearchOccurrenceText(
+                          hit: match.occurrences.first,
+                          maxLines: 2,
+                        ),
+                      ],
+                      if (match.occurrences.length > 1)
+                        SizedBox(
+                          height: 48,
+                          child: TextButton(
+                            onPressed: () => _chooseMatch(match),
+                            child: Text('${match.occurrences.length} matches'),
+                          ),
+                        ),
                     ],
                   ),
                 ),

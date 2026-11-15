@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/notebook_page_model.dart';
@@ -16,18 +17,25 @@ typedef NotebookPageBuilder =
 class NotebookPageNavigationController extends ChangeNotifier {
   _NotebookContinuousPagesState? _state;
 
-  bool get isAttached => _state != null;
   double get scale => _state?._documentScale ?? 1;
   void zoomTo(double scale) => _state?._zoomTo(scale);
-  void panBy(Offset viewportDelta) => _state?._panBy(viewportDelta);
+  void dragBy(Offset viewportDelta) => _state?._dragBy(viewportDelta);
+  void endDrag(double velocity) => _state?._endDrag(velocity);
+  void stopScrolling() => _state?._stopScrolling();
   void _changed() => notifyListeners();
 
   Future<void> animateToPage(
     String pageId, {
+    double? matchY,
     Duration duration = const Duration(milliseconds: 320),
     Curve curve = Curves.easeOutCubic,
   }) async {
-    await _state?._animateToPage(pageId, duration: duration, curve: curve);
+    await _state?._animateToPage(
+      pageId,
+      matchY: matchY,
+      duration: duration,
+      curve: curve,
+    );
   }
 
   void jumpToPage(String pageId) => _state?._jumpToPage(pageId);
@@ -55,19 +63,23 @@ class NotebookContinuousPages extends StatefulWidget {
     required this.pages,
     required this.activePageId,
     required this.pageBuilder,
+    this.pageOverlay,
     this.navigationController,
     this.onVisiblePageChanged,
     this.pageGap = 16,
     this.pageAspectRatio,
+    this.prepareNearbyPages = false,
   });
 
   final List<NotebookPage> pages;
   final String activePageId;
   final NotebookPageBuilder pageBuilder;
+  final Widget? Function(NotebookPage page)? pageOverlay;
   final NotebookPageNavigationController? navigationController;
   final ValueChanged<String>? onVisiblePageChanged;
   final double pageGap;
   final double Function(NotebookPage)? pageAspectRatio;
+  final bool prepareNearbyPages;
 
   @override
   State<NotebookContinuousPages> createState() =>
@@ -89,6 +101,7 @@ class _NotebookContinuousPagesState extends State<NotebookContinuousPages>
   Offset _sceneAnchor = Offset.zero;
   Offset _focal = Offset.zero;
   bool _pinching = false;
+  Drag? _userDrag;
 
   void _notifyViewport() => widget.navigationController?._changed();
 
@@ -103,6 +116,7 @@ class _NotebookContinuousPagesState extends State<NotebookContinuousPages>
       scroll + (_focal.dy - _topTranslation) / _documentScale,
     );
     _pinching = true;
+    _stopScrolling();
     return _documentScale;
   }
 
@@ -162,19 +176,55 @@ class _NotebookContinuousPagesState extends State<NotebookContinuousPages>
     _pinching = false;
   }
 
-  void _panBy(Offset delta) {
+  void _panHorizontally(double delta) {
     _returnAnimation.stop();
     ++_scrollRevision;
-    setState(() {
-      if (_documentScale >= 1) {
-        _horizontalOffset = (_horizontalOffset + delta.dx).clamp(
-          _viewportSize.width * (1 - _documentScale),
-          0.0,
+    final horizontalOffset =
+        _documentScale > 1
+            ? (_horizontalOffset + delta).clamp(
+              _viewportSize.width * (1 - _documentScale),
+              0.0,
+            )
+            : _horizontalOffset;
+    if (horizontalOffset != _horizontalOffset) {
+      setState(() => _horizontalOffset = horizontalOffset);
+      _notifyViewport();
+    }
+  }
+
+  void _dragBy(Offset delta) {
+    _panHorizontally(delta.dx);
+    if (delta.dy == 0 || !_scrollController.hasClients) return;
+    final drag =
+        _userDrag ??= _scrollController.position.drag(
+          DragStartDetails(),
+          () => _userDrag = null,
         );
-      }
-    });
-    _scrollBy(-delta.dy / _documentScale);
-    _notifyViewport();
+    final dy = delta.dy / _documentScale;
+    drag.update(
+      DragUpdateDetails(
+        delta: Offset(0, dy),
+        primaryDelta: dy,
+        globalPosition: Offset.zero,
+      ),
+    );
+  }
+
+  void _endDrag(double velocity) {
+    final dy = velocity / _documentScale;
+    _userDrag?.end(
+      DragEndDetails(
+        velocity: Velocity(pixelsPerSecond: Offset(0, dy)),
+        primaryVelocity: dy,
+      ),
+    );
+  }
+
+  void _stopScrolling() {
+    if (_scrollController.hasClients &&
+        _scrollController.position.isScrollingNotifier.value) {
+      _scrollController.jumpTo(_scrollController.offset);
+    }
   }
 
   void _endPinch() {
@@ -191,12 +241,11 @@ class _NotebookContinuousPagesState extends State<NotebookContinuousPages>
   void _scrollBy(double delta) {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
-    _scrollController.jumpTo(
-      (position.pixels + delta).clamp(
-        position.minScrollExtent,
-        position.maxScrollExtent,
-      ),
+    final offset = (position.pixels + delta).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
     );
+    if (offset != position.pixels) _scrollController.jumpTo(offset);
   }
 
   @override
@@ -233,15 +282,28 @@ class _NotebookContinuousPagesState extends State<NotebookContinuousPages>
 
   Future<void> _animateToPage(
     String pageId, {
+    required double? matchY,
     required Duration duration,
     required Curve curve,
   }) async {
     await _waitUntilLaidOut();
     if (!mounted || !_scrollController.hasClients) return;
+    if (matchY != null && _documentScale != 1) {
+      _returnAnimation.stop();
+      ++_scrollRevision;
+      setState(() {
+        _documentScale = 1;
+        _horizontalOffset = 0;
+        _topTranslation = 0;
+      });
+      _notifyViewport();
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scrollController.hasClients) return;
+    }
     final index = widget.pages.indexWhere((page) => page.id == pageId);
     if (index < 0) return;
     await _scrollController.animateTo(
-      _offsetForIndex(index),
+      _offsetForIndex(index, matchY: matchY),
       duration: duration,
       curve: curve,
     );
@@ -269,8 +331,16 @@ class _NotebookContinuousPagesState extends State<NotebookContinuousPages>
     await completer.future;
   }
 
-  double _offsetForIndex(int index) {
-    final desired = _pageOffsets[index];
+  double _offsetForIndex(int index, {double? matchY}) {
+    final viewport = _viewportSize.height / _documentScale;
+    final withinPage =
+        matchY == null
+            ? 0.0
+            : (matchY * _pageHeights[index] - viewport * .35).clamp(
+              0.0,
+              math.max(0.0, _pageHeights[index] - viewport),
+            );
+    final desired = _pageOffsets[index] + withinPage;
     if (!_scrollController.hasClients) return desired;
     return desired.clamp(
       _scrollController.position.minScrollExtent,
@@ -348,6 +418,12 @@ class _NotebookContinuousPagesState extends State<NotebookContinuousPages>
                 child: ListView.separated(
                   key: const ValueKey('notebook_continuous_page_list'),
                   controller: _scrollController,
+                  cacheExtent:
+                      widget.prepareNearbyPages &&
+                              _documentScale >= 1 &&
+                              TickerMode.of(context)
+                          ? constraints.maxHeight * .75
+                          : null,
                   // Keep the final page reachable at every magnification.
                   padding: EdgeInsets.only(bottom: normalBottom),
                   physics: const ClampingScrollPhysics(),
@@ -359,13 +435,21 @@ class _NotebookContinuousPagesState extends State<NotebookContinuousPages>
                       ),
                   itemBuilder: (context, index) {
                     final page = widget.pages[index];
+                    final overlay = widget.pageOverlay?.call(page);
+                    final child = widget.pageBuilder(
+                      context,
+                      page,
+                      page.id == widget.activePageId,
+                    );
                     return SizedBox(
                       key: ValueKey('notebook_continuous_page_${page.id}'),
                       height: _pageHeights[index],
-                      child: widget.pageBuilder(
-                        context,
-                        page,
-                        page.id == widget.activePageId,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          child,
+                          if (overlay != null) IgnorePointer(child: overlay),
+                        ],
                       ),
                     );
                   },

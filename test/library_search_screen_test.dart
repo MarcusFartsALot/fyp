@@ -341,6 +341,21 @@ void main() {
           expect(tester.takeException(), isNull);
         }
         await capture(tester, 'search-mixed-$scale');
+        if (scale == 1) {
+          await tester.enterText(
+            find.byKey(const ValueKey('library-search-input')),
+            'roblox',
+          );
+          await tester.testTextInput.receiveAction(TextInputAction.search);
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('2 matches'));
+          await tester.tap(find.text('2 matches'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('2'));
+          await tester.pumpAndSettle();
+          expect(container.read(searchDestinationProvider)?.occurrenceIndex, 1);
+          expect(find.text('Opened mixed'), findsOneWidget);
+        }
       },
     );
   }
@@ -370,8 +385,10 @@ void main() {
           result: const RecognitionResult([], issues: [SearchIssue.appUpdate]),
         ),
       );
+      expect(find.text('Search needs attention on 2 pages'), findsNothing);
+      await query(tester);
       expect(find.text('Search needs attention on 2 pages'), findsOneWidget);
-      expect(find.text('Retry indexing'), findsNothing);
+      expect(find.text('Try again'), findsNothing);
       final vertical = find
           .byType(Scrollable)
           .evaluate()

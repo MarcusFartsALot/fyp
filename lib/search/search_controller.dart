@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../local/local_database.dart';
@@ -45,12 +46,24 @@ class LibrarySearchController extends ChangeNotifier {
   int get incomplete => problems.length;
   String? error;
   int _generation = 0;
+  bool _refreshing = false;
+  bool _refreshQueued = false;
   bool _disposed = false;
   bool _valid(int generation) => !_disposed && generation == _generation;
 
+  void requestRefresh() {
+    if (_refreshing) {
+      _refreshQueued = true;
+    } else {
+      refresh();
+    }
+  }
+
   Future<void> refresh() async {
     final generation = ++_generation;
-    loading = true;
+    _refreshing = true;
+    _refreshQueued = false;
+    loading = library.items.isEmpty;
     error = null;
     problems.clear();
     done = 0;
@@ -58,27 +71,26 @@ class LibrarySearchController extends ChangeNotifier {
     try {
       final next = await (loadLibrary?.call() ?? source.load(userId));
       if (!_valid(generation)) return;
-      for (final unit in next.units) {
+      final visualUnits = next.units.where((u) => u.needsRecognition).toList();
+      for (final unit in visualUnits) {
         unit.fingerprint = '${recognizer.version}:${unit.fingerprint}';
       }
-      library = next;
-      total = next.units.length;
-      loading = false;
-      indexing = true;
-      notifyListeners();
-      // First publish all typed content and cached OCR. Heavy recognition starts
-      // only after existing search results are available across the library.
+      final cached = await source.cachedForUnits(userId, visualUnits);
+      if (!_valid(generation)) return;
       final pending = <SearchUnit>[];
-      for (final unit in next.units) {
-        final cached = await source.cached(userId, unit);
-        if (!_valid(generation)) return;
-        if (cached == null) {
+      for (final unit in visualUnits) {
+        final text = cached[unit.id];
+        if (text == null) {
           pending.add(unit);
         } else {
-          unit.text = [...unit.text, ...cached];
-          done++;
+          unit.text = [...unit.text, ...text];
         }
       }
+      library = next;
+      total = visualUnits.length;
+      done = total - pending.length;
+      loading = false;
+      indexing = pending.isNotEmpty;
       notifyListeners();
       for (final unit in pending) {
         if (!_valid(generation)) return;
@@ -129,9 +141,11 @@ class LibrarySearchController extends ChangeNotifier {
       }
     } finally {
       if (_valid(generation)) {
+        _refreshing = false;
         loading = false;
         indexing = false;
         notifyListeners();
+        if (_refreshQueued && _valid(generation)) refresh();
       }
     }
   }
@@ -145,8 +159,25 @@ class LibrarySearchController extends ChangeNotifier {
 }
 
 class SearchDestination {
-  const SearchDestination(this.documentId, this.sheetId);
-  final String documentId, sheetId;
+  const SearchDestination(
+    this.documentId,
+    this.sheetId, {
+    this.query = '',
+    this.title = false,
+    this.bounds = const [],
+    this.imagePath,
+    this.occurrenceIndex = 0,
+    this.tableIndex,
+    this.imageIndex,
+    this.notebookTextId,
+  });
+  final String documentId, query;
+  final String? sheetId, imagePath;
+  final String? notebookTextId;
+  final int occurrenceIndex;
+  final int? tableIndex, imageIndex;
+  final bool title;
+  final List<Rect> bounds;
 }
 
 final searchDestinationProvider = StateProvider<SearchDestination?>(

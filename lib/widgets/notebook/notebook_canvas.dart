@@ -111,13 +111,23 @@ class NotebookCanvas extends StatefulWidget {
     this.onViewportPinchUpdate,
     this.onViewportPinchEnd,
     this.onViewportPan,
+    this.onViewportPanEnd,
     this.viewportScale = 1,
+    this.cacheSavedInk = false,
+    this.textSearchHighlight,
   });
 
   final List<NotebookElement> elements;
   final NotebookTool tool;
   final Color color;
   final String? selectedElementId;
+  final ({
+    String elementId,
+    TextRange range,
+    Animation<double> opacity,
+    GlobalKey paragraphKey,
+  })?
+  textSearchHighlight;
   final ValueChanged<StrokeElement> onStrokeCompleted;
   final ValueChanged<List<NotebookElement>> onInkErased;
   final ValueChanged<Offset> onCanvasTap;
@@ -138,7 +148,9 @@ class NotebookCanvas extends StatefulWidget {
   final bool Function(double scale, Offset globalFocalPoint)?
   onViewportPinchUpdate;
   final ValueChanged<Offset>? onViewportPan;
+  final ValueChanged<double>? onViewportPanEnd;
   final double viewportScale;
+  final bool cacheSavedInk;
   final VoidCallback? onViewportPinchEnd;
   final double? strokeWidth;
   final NotebookGestureSession? gestureSession;
@@ -223,6 +235,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
 
   bool _resizing = false;
   bool _moved = false;
+  VelocityTracker? _panVelocity;
   int? _stylusPointer;
   String? _dragId;
   String? _lastTapId;
@@ -321,10 +334,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
                                                 color: Colors.white,
                                               ),
                                         ),
-                                        for (final element in sorted)
-                                          if (element.id !=
-                                              widget.editingTextId)
-                                            _buildElement(element, size),
+                                        ..._buildPageElements(sorted, size),
                                       ],
                                     ),
                                   ),
@@ -466,6 +476,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
     _pointers[event.pointer] = event.localPosition;
     updateKeepAlive();
     if (_pointers.length > 1) {
+      _panVelocity = null;
       _setSelectionGestureActive(true);
       _cancelEdit();
       _navigating = true;
@@ -583,7 +594,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
         }
       }
     }
-    setState(() {});
+    if (!widget.readOnly) setState(() {});
   }
 
   void _startPinch() {
@@ -637,7 +648,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
     if (_navigating) return;
     if (_startedOnWorkspace) {
       if (widget.onViewportPan != null) {
-        widget.onViewportPan!(event.delta);
+        _panViewport(event);
       } else {
         widget.onScroll?.call(-event.localDelta.dy);
       }
@@ -732,7 +743,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
       }
     } else if (_moved) {
       if (widget.onViewportPan != null) {
-        widget.onViewportPan!(event.delta);
+        _panViewport(event);
       } else if (_view.value.getMaxScaleOnAxis() > 1.001) {
         transformNotebookView(
           _view,
@@ -753,6 +764,14 @@ class _NotebookCanvasState extends State<NotebookCanvas>
   void _pointerUp(PointerEvent event, Size size, {bool cancelled = false}) {
     if (_ignoredPointers.remove(event.pointer)) return;
     if (!_pointers.containsKey(event.pointer)) return;
+    if (_pointers.length == 1 && _panVelocity != null) {
+      final tracker = _panVelocity!;
+      tracker.addPosition(event.timeStamp, event.position);
+      widget.onViewportPanEnd?.call(
+        cancelled ? 0 : tracker.getVelocity().pixelsPerSecond.dy,
+      );
+      _panVelocity = null;
+    }
     if (cancelled) _cancelEdit();
     if (!cancelled &&
         !_navigating &&
@@ -848,7 +867,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
       _setSelectionGestureActive(false);
     }
     if (cancelled && _pointers.isNotEmpty) _navigating = true;
-    setState(() {});
+    if (!widget.readOnly) setState(() {});
   }
 
   void _cancelEdit() {
@@ -869,15 +888,66 @@ class _NotebookCanvasState extends State<NotebookCanvas>
     _dragging = false;
   }
 
-  Widget _buildElement(NotebookElement element, Size size) {
-    if (element is StrokeElement) {
-      return Positioned.fill(
-        child: IgnorePointer(
-          child: CustomPaint(painter: NotebookInkPainter(element)),
-        ),
+  void _panViewport(PointerMoveEvent event) {
+    if (widget.onViewportPanEnd != null) {
+      (_panVelocity ??= VelocityTracker.withKind(event.kind)).addPosition(
+        event.timeStamp,
+        event.position,
       );
     }
+    widget.onViewportPan!(event.delta);
+  }
 
+  Iterable<Widget> _buildPageElements(
+    List<NotebookElement> elements,
+    Size size,
+  ) sync* {
+    var index = 0;
+    var hasCachedLayer = false;
+    while (index < elements.length) {
+      final element = elements[index];
+      if (element is StrokeElement) {
+        // Keep ink above or below other annotations according to z-order.
+        final strokes = <StrokeElement>[];
+        var pointCount = 0;
+        while (index < elements.length && elements[index] is StrokeElement) {
+          final stroke = elements[index++] as StrokeElement;
+          strokes.add(stroke);
+          pointCount += stroke.points.length;
+        }
+        final complex = strokes.length > 8 || pointCount >= 64;
+        final cache =
+            widget.cacheSavedInk &&
+            widget.readOnly &&
+            !hasCachedLayer &&
+            complex;
+        hasCachedLayer |= cache;
+        yield Positioned.fill(
+          key: ValueKey(strokes.first.id),
+          child: IgnorePointer(
+            child:
+                cache
+                    ? NotebookSavedInk(
+                      strokes: strokes,
+                      size: size,
+                      useRaster: widget.viewportScale <= 1.25,
+                    )
+                    : CustomPaint(
+                      painter: NotebookInkPainter.strokes(strokes),
+                      isComplex: complex,
+                    ),
+          ),
+        );
+      } else {
+        if (element.id != widget.editingTextId) {
+          yield _buildElement(element, size);
+        }
+        index++;
+      }
+    }
+  }
+
+  Widget _buildElement(NotebookElement element, Size size) {
     final rect = _elementRect(element, size);
     if (rect == null || element is UnknownNotebookElement) {
       return const SizedBox.shrink();
@@ -895,7 +965,7 @@ class _NotebookCanvasState extends State<NotebookCanvas>
 
   Widget _elementVisual(NotebookElement element, double paperScale) =>
       switch (element) {
-        TextElement text => NotebookTextVisual(text: text, scale: paperScale),
+        TextElement text => _textVisual(text, paperScale),
         ImageElement image =>
           image.localPath == null
               ? const ColoredBox(
@@ -917,6 +987,20 @@ class _NotebookCanvasState extends State<NotebookCanvas>
         ),
         _ => const SizedBox.shrink(),
       };
+
+  Widget _textVisual(TextElement text, double scale) {
+    final match = widget.textSearchHighlight;
+    if (match == null || match.elementId != text.id) {
+      return NotebookTextVisual(text: text, scale: scale);
+    }
+    return NotebookTextVisual(
+      text: text,
+      scale: scale,
+      highlight: match.range,
+      highlightOpacity: match.opacity,
+      paragraphKey: match.paragraphKey,
+    );
+  }
 
   Widget _selectionOverlay(
     NotebookElement element,

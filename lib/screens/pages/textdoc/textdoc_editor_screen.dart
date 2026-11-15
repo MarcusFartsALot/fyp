@@ -7,6 +7,7 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +27,8 @@ import '../../../data/text_document_model.dart';
 import '../../../providers/providers.dart';
 import '../../../providers/notification_provider.dart';
 import '../../../repositories/textdoc_repository.dart';
+import '../../../search/search_controller.dart';
+import '../../../search/search_models.dart';
 import '../../../services/textdoc_export_service.dart';
 import '../../../widgets/pages/textdoc_chrome.dart';
 import '../../../widgets/pages/textdoc_grid_editor.dart';
@@ -40,6 +43,7 @@ import '../../../widgets/common/jm_surface_card.dart';
 
 import '../../../widgets/pages/textdoc_attachment_menu.dart';
 import '../../../widgets/pages/document_workspace.dart';
+import '../../../widgets/search/search_match_widgets.dart';
 
 class _InitialTextDocContent {
   _InitialTextDocContent(TextDocument document)
@@ -82,7 +86,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   final FocusNode _editorFocusNode = FocusNode();
   final ScrollController _editorScrollController = ScrollController();
   final ImagePicker _imagePicker = ImagePicker();
-  late final TextEditingController _titleController;
+  late final SearchHighlightEditingController _titleController;
   final FocusNode _titleFocus = FocusNode();
   final ScrollController _quillScrollController = ScrollController();
   final _quillKey = GlobalKey<quill.EditorState>();
@@ -108,6 +112,11 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   bool _loaded = false;
   bool _aiBusy = false;
   final Set<String> _insertedAiJobs = {};
+  SearchDestination? _scheduledSearch;
+  TextRange? _searchTextRange;
+  int? _searchEmbedOffset;
+  SearchDestination? _searchHighlight;
+  StreamSubscription<quill.DocChange>? _searchDocumentChanges;
 
   void _dismissKeyboard() {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -135,7 +144,9 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _currentPage = widget.page;
-    _titleController = TextEditingController(text: widget.page.pageTitle ?? '');
+    _titleController = SearchHighlightEditingController(
+      text: widget.page.pageTitle ?? '',
+    );
     _repository = ref.read(textDocRepositoryProvider);
     _controller = quill.QuillController.basic();
   }
@@ -169,6 +180,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
       timer.cancel();
     }
     _tableFocusExitTimers.clear();
+    _searchDocumentChanges?.cancel();
     _controller.dispose();
     _editorFocusNode.dispose();
     _editorScrollController.dispose();
@@ -181,6 +193,146 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
 
   quill.Document _documentFromInitialContent(_InitialTextDocContent content) {
     return decodeTextDocContent(content.delta, content.plainText);
+  }
+
+  void _scheduleSearchDestination(SearchDestination? destination) {
+    if (destination == null ||
+        destination.documentId != widget.page.id ||
+        identical(destination, _scheduledSearch)) {
+      return;
+    }
+    _scheduledSearch = destination;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !identical(ref.read(searchDestinationProvider), destination)) {
+        return;
+      }
+      ref.read(searchDestinationProvider.notifier).state = null;
+      _showSearchMatch(destination);
+    });
+  }
+
+  void _showSearchMatch(SearchDestination destination) {
+    final pattern = searchPattern(destination.query);
+    final text = StringBuffer();
+    int? embedOffset;
+    var imageIndex = 0;
+    var tableIndex = 0;
+    if (destination.query.isNotEmpty && !destination.title) {
+      for (final op in _controller.document.toDelta().toList()) {
+        final insert = op.data;
+        if (insert is String) {
+          text.write(insert);
+          continue;
+        }
+        if (embedOffset == null && insert is Map) {
+          final table = JMTableEmbedData.tryFromDeltaInsert(insert);
+          final isImage = insert['image'] is String;
+          final imageMatches =
+              isImage &&
+              destination.imagePath == insert['image'] &&
+              (destination.imageIndex == null ||
+                  destination.imageIndex == imageIndex);
+          final tableMatches =
+              table != null &&
+              destination.imagePath == null &&
+              (destination.tableIndex == null ||
+                  destination.tableIndex == tableIndex) &&
+              pattern.hasMatch(
+                table.rows.map((row) => row.join(' ')).join('\n'),
+              );
+          if (imageMatches || tableMatches) {
+            embedOffset = text.length;
+          }
+          if (isImage) imageIndex++;
+          if (table != null) tableIndex++;
+        }
+        text.write('\uFFFC');
+      }
+    }
+    final match =
+        destination.title ||
+                destination.query.isEmpty ||
+                destination.imagePath != null ||
+                destination.tableIndex != null
+            ? null
+            : pattern
+                .allMatches(text.toString())
+                .skip(destination.occurrenceIndex)
+                .firstOrNull;
+    _titleController.searchQuery = destination.title ? destination.query : '';
+    setState(() {
+      _searchHighlight = destination;
+      _searchTextRange =
+          match == null ? null : TextRange(start: match.start, end: match.end);
+      _searchEmbedOffset = match == null ? embedOffset : null;
+    });
+    final offset = match?.start ?? embedOffset;
+    if (destination.title) {
+      if (_editorScrollController.hasClients) _editorScrollController.jumpTo(0);
+    } else if (offset != null) {
+      final editor = _quillKey.currentState?.renderEditor;
+      if (editor != null && editor.hasSize) {
+        final target = editor.getLocalRectForCaret(
+          TextPosition(offset: offset),
+        );
+        editor.showOnScreen(
+          rect: target.inflate(24),
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    }
+  }
+
+  void _clearSearchMatch() {
+    if (_searchHighlight == null) return;
+    _titleController.searchQuery = '';
+    setState(() {
+      _searchHighlight = null;
+      _searchTextRange = null;
+      _searchEmbedOffset = null;
+    });
+  }
+
+  InlineSpan _searchTextSpan(
+    BuildContext context,
+    quill.Node node,
+    int nodeOffset,
+    String text,
+    TextStyle? style,
+    GestureRecognizer? recognizer,
+  ) {
+    final range = _searchTextRange;
+    if (range != null) {
+      final start = node.documentOffset + nodeOffset;
+      final from = math.max(0, range.start - start);
+      final to = math.min(text.length, range.end - start);
+      if (from < to) {
+        TextSpan span(String value, TextStyle? spanStyle) => TextSpan(
+          text: value,
+          style: spanStyle,
+          recognizer: recognizer,
+          mouseCursor: recognizer != null ? SystemMouseCursors.click : null,
+        );
+        return TextSpan(
+          style: style,
+          children: [
+            span(text.substring(0, from), null),
+            span(text.substring(from, to), searchHighlightTextStyle),
+            span(text.substring(to), null),
+          ],
+        );
+      }
+    }
+    return quill.defaultSpanBuilder(
+      context,
+      node,
+      nodeOffset,
+      text,
+      style,
+      recognizer,
+    );
   }
 
   _TextDocSnapshot get _currentSnapshot {
@@ -1104,6 +1256,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
     final contentAsync = ref
         .watch(textDocumentProvider(widget.page.id))
         .whenData(_InitialTextDocContent.new);
+    final searchDestination = ref.watch(searchDestinationProvider);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return PopScope(
@@ -1156,10 +1309,14 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
                     _lastPersistedContent = _currentSnapshot.cacheKey;
                     _lastRequestedContent = _lastPersistedContent;
                     _controller.addListener(_onChanged);
+                    _searchDocumentChanges = _controller.changes.listen((_) {
+                      if (mounted) _clearSearchMatch();
+                    });
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (mounted) setState(() {});
                     });
                   }
+                  _scheduleSearchDestination(searchDestination);
                   return LayoutBuilder(
                     builder: (context, constraints) {
                       final margin = (constraints.maxWidth * .12).clamp(
@@ -1199,8 +1356,14 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
                                   focusedBorder: InputBorder.none,
                                   contentPadding: EdgeInsets.zero,
                                 ),
-                                onChanged: (_) => _onChanged(),
-                                onTap: () => _selectedGridId.value = null,
+                                onChanged: (_) {
+                                  _clearSearchMatch();
+                                  _onChanged();
+                                },
+                                onTap: () {
+                                  _clearSearchMatch();
+                                  _selectedGridId.value = null;
+                                },
                               ),
                               const SizedBox(height: 20),
                               quill.QuillEditor(
@@ -1210,6 +1373,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
                                 scrollController: _quillScrollController,
                                 config: quill.QuillEditorConfig(
                                   editorKey: _quillKey,
+                                  textSpanBuilder: _searchTextSpan,
                                   placeholder: 'Type a paragraph',
                                   scrollable: false,
                                   minHeight: math.max(
@@ -1224,6 +1388,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
                                       ),
                                   showCursor: _focusedTableIds.isEmpty,
                                   onTapUp: (details, getPosition) {
+                                    _clearSearchMatch();
                                     final gridPointer = _gridPointerDown;
                                     _gridPointerDown = null;
                                     if (gridPointer != null &&
@@ -1240,10 +1405,17 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
                                   },
                                   padding: EdgeInsets.zero,
                                   embedBuilders: [
-                                    const _LocalImageEmbedBuilder(),
+                                    _LocalImageEmbedBuilder(
+                                      matchOffset: _searchEmbedOffset,
+                                      bounds:
+                                          _searchHighlight?.bounds ?? const [],
+                                    ),
                                     const _LocalVideoEmbedBuilder(),
                                     const _TextDocAttachmentEmbedBuilder(),
                                     _TableEmbedBuilder(
+                                      matchOffset: _searchEmbedOffset,
+                                      searchQuery:
+                                          _searchHighlight?.query ?? '',
                                       onChanged: _stageTableCell,
                                       onFocusChanged: _setTableFocus,
                                       selectedId: _selectedGridId,
@@ -1382,6 +1554,8 @@ class _TableEmbedBuilder extends quill.EmbedBuilder {
     required this.onSelect,
     required this.onUpdate,
     required this.onDelete,
+    required this.matchOffset,
+    required this.searchQuery,
   });
   final void Function(String, int, int, String) onChanged;
   final void Function(String, bool) onFocusChanged;
@@ -1389,6 +1563,8 @@ class _TableEmbedBuilder extends quill.EmbedBuilder {
   final ValueChanged<Offset> onPointerDown;
   final ValueChanged<String> onSelect, onDelete;
   final ValueChanged<JMTableEmbedData> onUpdate;
+  final int? matchOffset;
+  final String searchQuery;
   @override
   String get key => jmNotesTableEmbedType;
   @override
@@ -1405,6 +1581,10 @@ class _TableEmbedBuilder extends quill.EmbedBuilder {
             (context, selected, _) => TextDocGridEditor(
               key: ValueKey(table.id),
               data: table,
+              searchQuery:
+                  embedContext.node.documentOffset == matchOffset
+                      ? searchQuery
+                      : '',
               selected: selected == table.id,
               onSelect: () => onSelect(table.id),
               onDelete: () => onDelete(table.id),
@@ -1418,19 +1598,32 @@ class _TableEmbedBuilder extends quill.EmbedBuilder {
 }
 
 class _LocalImageEmbedBuilder extends quill.EmbedBuilder {
-  const _LocalImageEmbedBuilder();
+  const _LocalImageEmbedBuilder({
+    required this.matchOffset,
+    required this.bounds,
+  });
+
+  final int? matchOffset;
+  final List<Rect> bounds;
 
   @override
   String get key => quill.BlockEmbed.imageType;
 
   @override
   Widget build(BuildContext context, quill.EmbedContext embedContext) {
-    final path = embedContext.node.value.data as String;
+    final source = embedContext.node.value.data as String;
+    final path =
+        source.startsWith('file:') ? Uri.parse(source).toFilePath() : source;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Image.file(
         File(path),
         fit: BoxFit.contain,
+        frameBuilder:
+            (context, child, frame, _) =>
+                frame != null && embedContext.node.documentOffset == matchOffset
+                    ? SearchRegionHighlight(bounds: bounds, child: child)
+                    : child,
         errorBuilder: (_, __, ___) => const Text('Image file is unavailable'),
       ),
     );

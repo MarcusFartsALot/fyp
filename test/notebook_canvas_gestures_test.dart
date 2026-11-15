@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/data/notebook_element.dart';
 import 'package:jm_notes/data/notebook_ink_style.dart';
 import 'package:jm_notes/widgets/notebook/notebook_canvas.dart';
+import 'package:jm_notes/widgets/notebook/notebook_ink_painter.dart';
 
 void main() {
   late TransformationController view;
@@ -80,6 +81,106 @@ void main() {
     await first.up();
     await tester.pump();
   }
+
+  testWidgets('saved ink switches to a raster with a vector zoom fallback', (
+    tester,
+  ) async {
+    const strokes = [
+      StrokeElement(
+        id: 'ink',
+        tool: NotebookTool.pencil,
+        color: '#000000',
+        width: 4,
+        opacity: .8,
+        zIndex: 0,
+        points: [NotebookPoint(x: .1, y: .1), NotebookPoint(x: .8, y: .8)],
+      ),
+    ];
+    Future<void> showInk({required bool useRaster, bool active = true}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: TickerMode(
+              enabled: active,
+              child: Center(
+                child: SizedBox(
+                  width: 200,
+                  height: 300,
+                  child: NotebookSavedInk(
+                    strokes: strokes,
+                    size: const Size(200, 300),
+                    useRaster: useRaster,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+    await tester.runAsync(() async {
+      await showInk(useRaster: true);
+      for (
+        var attempt = 0;
+        attempt < 40 && find.byType(RawImage).evaluate().isEmpty;
+        attempt++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+    });
+    await tester.pump();
+    expect(find.byType(RawImage), findsOneWidget);
+    final bitmap = tester.widget<RawImage>(find.byType(RawImage)).image;
+    await showInk(useRaster: false);
+    expect(find.byType(RawImage), findsNothing);
+    await showInk(useRaster: true);
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, same(bitmap));
+    await showInk(useRaster: true, active: false);
+    expect(find.byType(RawImage), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'saved strokes share a painter until another annotation intervenes',
+    (tester) async {
+      StrokeElement stroke(int zIndex) => StrokeElement(
+        id: 'stroke-$zIndex',
+        tool: NotebookTool.pen,
+        color: '#000000',
+        width: 3,
+        opacity: 1,
+        zIndex: zIndex,
+        points: const [
+          NotebookPoint(x: .1, y: .1),
+          NotebookPoint(x: .8, y: .8),
+        ],
+      );
+      await pumpCanvas(
+        tester,
+        readOnly: true,
+        elements: [
+          for (var i = 0; i < 80; i++) stroke(i),
+          const TextElement(
+            id: 'label',
+            x: .1,
+            y: .1,
+            width: .4,
+            height: .2,
+            zIndex: 80,
+            text: 'Between ink layers',
+          ),
+          stroke(81),
+        ],
+      );
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint && widget.painter is NotebookInkPainter,
+        ),
+        findsNWidgets(2),
+      );
+      expect(find.text('Between ink layers'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('a tap leaves a dot using the selected width', (tester) async {
     await pumpCanvas(tester);

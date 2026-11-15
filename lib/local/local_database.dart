@@ -63,12 +63,17 @@ class LocalDatabase {
 
   /// A consistent, account-scoped snapshot; never export the shared SQLite file.
   Future<Map<String, List<Map<String, Object?>>>> backupSnapshot(
-    String userId,
-  ) async {
+    String userId, {
+    bool includeAnnotations = true,
+  }) async {
     final db = await _database;
     return db.transaction((txn) async {
       final result = <String, List<Map<String, Object?>>>{};
-      for (final table in ['folders', 'pages', 'annotations']) {
+      for (final table in [
+        'folders',
+        'pages',
+        if (includeAnnotations) 'annotations',
+      ]) {
         result[table] = await txn.query(
           table,
           where: 'user_id = ? AND deleted_at IS NULL',
@@ -242,22 +247,30 @@ class LocalDatabase {
     )
   ''');
 
-  Future<Map<String, Object?>?> readSearchCache(
+  Future<Uint8List?> readSearchThumbnail(
     String userId,
     String unitId,
-    String fingerprint, {
-    bool preview = false,
-  }) async {
+    String fingerprint,
+  ) async {
     final db = await _database;
     final rows = await db.query(
       'search_cache',
-      columns: [preview ? 'preview' : 'content'],
-      where:
-          'user_id = ? AND unit_id = ? AND fingerprint = ?${preview ? '' : ' AND complete = 1'}',
+      columns: ['preview'],
+      where: 'user_id = ? AND unit_id = ? AND fingerprint = ?',
       whereArgs: [userId, unitId, fingerprint],
       limit: 1,
     );
-    return rows.firstOrNull;
+    return rows.firstOrNull?['preview'] as Uint8List?;
+  }
+
+  Future<List<Map<String, Object?>>> readSearchTexts(String userId) async {
+    final db = await _database;
+    return db.query(
+      'search_cache',
+      columns: ['unit_id', 'fingerprint', 'content'],
+      where: 'user_id = ? AND complete = 1',
+      whereArgs: [userId],
+    );
   }
 
   Future<void> writeSearchCache(

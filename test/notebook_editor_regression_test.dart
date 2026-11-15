@@ -33,6 +33,7 @@ import 'package:jm_notes/repositories/notebook_repository.dart';
 import 'package:jm_notes/screens/pages/notebooks/notebooks_editor_screen.dart';
 import 'package:jm_notes/theme/app_theme.dart';
 import 'package:jm_notes/search/search_controller.dart';
+import 'package:jm_notes/widgets/search/search_match_widgets.dart';
 import 'package:jm_notes/widgets/notebook/notebook_canvas.dart';
 import 'package:jm_notes/widgets/notebook/notebook_continuous_pages.dart';
 
@@ -691,7 +692,11 @@ void main() {
     await pumpEditor(
       tester,
       readOnly: true,
-      searchDestination: const SearchDestination('notebook', 'page-2'),
+      searchDestination: const SearchDestination(
+        'notebook',
+        'page-2',
+        bounds: [Rect.fromLTWH(.1, .75, .35, .05)],
+      ),
     );
     expect(
       tester
@@ -699,7 +704,75 @@ void main() {
           .activePageId,
       'page-2',
     );
+    final match = tester.widget<SearchRegionHighlight>(
+      find.byType(SearchRegionHighlight),
+    );
+    expect(match.bounds.single.top, .75);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('notebook highlights live text and fades as the reader moves', (
+    tester,
+  ) async {
+    await pumpEditor(
+      tester,
+      sample: true,
+      readOnly: true,
+      searchDestination: const SearchDestination(
+        'notebook',
+        'page-0',
+        query: 'possibilities',
+        notebookTextId: 'heading',
+        bounds: [Rect.fromLTWH(.2, .8, .1, .05)],
+      ),
+    );
+    Finder highlighted(bool Function(double) alphaMatches) =>
+        find.byWidgetPredicate((widget) {
+          if (widget is! RichText) return false;
+          var matched = false;
+          widget.text.visitChildren((span) {
+            final color = span.style?.backgroundColor;
+            matched =
+                span is TextSpan &&
+                span.text == 'possibilities' &&
+                color != null &&
+                alphaMatches(color.a);
+            return !matched;
+          });
+          return matched;
+        });
+    expect(highlighted((alpha) => alpha == 1), findsOneWidget);
+    expect(find.byType(SearchRegionHighlight), findsNothing);
+    await tester.drag(
+      find.byKey(const ValueKey('notebook_page_canvas_page-0')),
+      const Offset(0, -50),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(highlighted((alpha) => alpha > 0 && alpha < 1), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(highlighted((_) => true), findsNothing);
+  });
+
+  testWidgets('reading mode keeps scrolling after a flick is released', (
+    tester,
+  ) async {
+    await pumpEditor(tester, sample: true, readOnly: true);
+    final list = find.byKey(const ValueKey('notebook_continuous_page_list'));
+    final scrollable =
+        find.descendant(of: list, matching: find.byType(Scrollable)).first;
+    final position = tester.state<ScrollableState>(scrollable).position;
+    await tester.fling(
+      find.byKey(const ValueKey('notebook_page_canvas_page-0')),
+      const Offset(0, -100),
+      900,
+    );
+    await tester.pump();
+    final releasedAt = position.pixels;
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(position.pixels, greaterThan(releasedAt));
+    await tester.pumpAndSettle();
+    expect(repository.snapshot.pages.first.elements, hasLength(3));
   });
 
   testWidgets(

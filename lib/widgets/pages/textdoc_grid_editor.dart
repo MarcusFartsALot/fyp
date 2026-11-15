@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../data/table_embed_model.dart';
+import '../../search/search_models.dart';
+import '../../theme/app_theme.dart';
 import 'textdoc_chrome.dart';
 import '../notebook/notebook_tool_sheets.dart';
 
@@ -49,8 +51,10 @@ class TextDocGridEditor extends StatefulWidget {
     required this.onFocusChanged,
     required this.onUpdate,
     required this.onDelete,
+    this.searchQuery = '',
   });
   final JMTableEmbedData data;
+  final String searchQuery;
   final bool selected;
   final VoidCallback onSelect, onDelete;
   final void Function(int, int, String) onCellChanged;
@@ -411,6 +415,10 @@ class _TextDocGridEditorState extends State<TextDocGridEditor> {
                     c < data.columnWeights.length ? data.columnWeights[c] : 1.0,
               );
               final total = weights.fold<double>(0, (a, b) => a + b);
+              final pattern =
+                  widget.searchQuery.trim().isEmpty
+                      ? null
+                      : searchPattern(widget.searchQuery);
               final grid = SizedBox(
                 width: width + 20,
                 child: Column(
@@ -488,7 +496,7 @@ class _TextDocGridEditorState extends State<TextDocGridEditor> {
                             for (var c = 0; c < data.columnCount; c++)
                               SizedBox(
                                 width: width * weights[c] / total,
-                                child: _cell(r, c),
+                                child: _cell(r, c, pattern),
                               ),
                           ],
                         ),
@@ -507,7 +515,7 @@ class _TextDocGridEditorState extends State<TextDocGridEditor> {
       ),
     ),
   );
-  Widget _cell(int r, int c) {
+  Widget _cell(int r, int c, RegExp? pattern) {
     final key = '$r:$c';
     final controller = _controllers.putIfAbsent(
       key,
@@ -516,8 +524,11 @@ class _TextDocGridEditorState extends State<TextDocGridEditor> {
     final node = _nodes.putIfAbsent(key, () => FocusNode());
     final selected = includes(r, c);
     final fill = data.cellColors[key];
+    final matches = pattern?.hasMatch(controller.text) ?? false;
     final textColor =
-        fill == null
+        matches
+            ? AppColors.textOnSearchHighlight
+            : fill == null
             ? Theme.of(context).colorScheme.onSurface
             : Color(fill).computeLuminance() > .45
             ? Colors.black87
@@ -544,7 +555,9 @@ class _TextDocGridEditorState extends State<TextDocGridEditor> {
         ),
         decoration: BoxDecoration(
           color:
-              fill != null
+              matches
+                  ? AppColors.searchHighlight
+                  : fill != null
                   ? Color(fill)
                   : selected
                   ? textDocBlue.withValues(alpha: .09)

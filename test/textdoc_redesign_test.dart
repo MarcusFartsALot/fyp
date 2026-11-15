@@ -16,6 +16,7 @@ import 'package:jm_notes/data/table_embed_model.dart';
 import 'package:jm_notes/data/text_document_model.dart';
 import 'package:jm_notes/providers/providers.dart';
 import 'package:jm_notes/repositories/textdoc_repository.dart';
+import 'package:jm_notes/search/search_controller.dart';
 import 'package:jm_notes/screens/pages/textdoc/textdoc_editor_screen.dart';
 import 'package:jm_notes/services/textdoc_export_service.dart';
 import 'package:jm_notes/widgets/pages/textdoc_chrome.dart';
@@ -64,6 +65,7 @@ void main() {
     double width = 390,
     ThemeData? theme,
     FakeAiNotesFlow? aiFlow,
+    SearchDestination? searchDestination,
   }) async {
     tester.view.physicalSize = Size(width, 844);
     tester.view.devicePixelRatio = 1;
@@ -80,6 +82,8 @@ void main() {
       ProviderScope(
         overrides: [
           textDocRepositoryProvider.overrideWithValue(repo),
+          if (searchDestination != null)
+            searchDestinationProvider.overrideWith((_) => searchDestination),
           if (aiFlow != null) aiNotesFlowProvider.overrideWithValue(aiFlow),
           if (aiFlow != null)
             currentUserProvider.overrideWithValue(
@@ -122,6 +126,55 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'a library result opens the selected occurrence across formatting',
+    (tester) async {
+      final repo = MemoryTextDocRepo();
+      repo.document = repo.document.copyWith(
+        contentDelta: [
+          {'insert': 'Range target near the top\n'},
+          {'insert': List.filled(60, 'Earlier note\n').join()},
+          {'insert': 'Range '},
+          {
+            'insert': 'target',
+            'attributes': {'bold': true},
+          },
+          {'insert': '\n'},
+        ],
+      );
+      final before = repo.document.contentDelta;
+      await mount(
+        tester,
+        repo,
+        searchDestination: const SearchDestination(
+          'doc',
+          null,
+          query: 'range target',
+          occurrenceIndex: 1,
+        ),
+      );
+      final highlight = find.byWidgetPredicate((widget) {
+        if (widget is! RichText) return false;
+        var matched = false;
+        widget.text.visitChildren((span) {
+          if (span.style?.backgroundColor == const Color(0xFFFFD180)) {
+            matched = true;
+          }
+          return !matched;
+        });
+        return matched;
+      });
+      expect(highlight, findsOneWidget);
+      expect(
+        tester.widget<RichText>(highlight).text.toPlainText(),
+        'Range target',
+      );
+      expect(tester.getTopLeft(highlight).dy, inInclusiveRange(0, 844));
+      expect(repo.document.contentDelta, before);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'Text Doc sparkle appends once and saves without replacing selected content',

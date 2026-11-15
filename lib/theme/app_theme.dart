@@ -31,6 +31,8 @@ class AppColors {
   static const Color error = Color(0xFFD9363E);
   static const Color warning = Color(0xFFDB8B08);
   static const Color info = Color(0xFF2979FF);
+  static const Color searchHighlight = Color(0xFFFFD180);
+  static const Color textOnSearchHighlight = Color(0xFF302000);
 
   // Text.
   static const Color textPrimary = Color(0xFF111827);

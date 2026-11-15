@@ -320,7 +320,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(navigation.scale, 2);
       final beforePan = secondBox.localToGlobal(Offset.zero);
-      navigation.panBy(const Offset(-60, -80));
+      navigation.dragBy(const Offset(-60, -80));
+      navigation.endDrag(0);
       await tester.pumpAndSettle();
       expect(
         (secondBox.localToGlobal(Offset.zero) -

@@ -121,7 +121,7 @@ class MlKitSearchRecognizer implements SearchRecognizer {
         }
       }
     } else {
-      for (final path in unit.imagePaths) {
+      for (final (index, path) in unit.imagePaths.indexed) {
         try {
           if (!mobile) {
             issues.add(SearchIssue.unsupportedPlatform);
@@ -141,7 +141,14 @@ class MlKitSearchRecognizer implements SearchRecognizer {
             local,
           ).timeout(const Duration(seconds: 45));
           output.addAll(
-            spans.map((t) => SearchText(t.text, kind: SearchTextKind.image)),
+            spans.map(
+              (t) => SearchText(
+                t.text,
+                bounds: t.bounds,
+                kind: SearchTextKind.image,
+                imageIndex: index,
+              ),
+            ),
           );
         } catch (error) {
           issues.add(classifySearchError(error, SearchIssue.imageText));

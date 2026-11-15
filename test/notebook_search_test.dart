@@ -131,9 +131,15 @@ void main() {
         });
         for (final unit in global.units) {
           unit.fingerprint = '${recognizer.version}:${unit.fingerprint}';
-          expect(await source.cached('owner', unit), isNotNull);
-          expect(await source.cached('another-owner', unit), isNull);
         }
+        expect(
+          (await source.cachedForUnits('owner', global.units)).keys,
+          unorderedEquals(global.units.map((unit) => unit.id)),
+        );
+        expect(
+          await source.cachedForUnits('another-owner', global.units),
+          isEmpty,
+        );
         await controller.refresh();
         expect(recognizer.calls, 2, reason: 'Unchanged OCR should be reused');
         expect(searchLibrary(controller.library, 'Outline-only').pageCount, 0);

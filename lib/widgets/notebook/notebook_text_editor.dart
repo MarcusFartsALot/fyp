@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../data/notebook_element.dart';
+import '../../theme/app_theme.dart';
 import 'notebook_shape_painter.dart';
 
 String notebookFontFamily(String family) => switch (family) {
@@ -160,9 +161,19 @@ BoxDecoration notebookTextBox(TextElement text, double scale) => BoxDecoration(
 );
 
 class NotebookTextVisual extends StatelessWidget {
-  const NotebookTextVisual({super.key, required this.text, this.scale = 1});
+  const NotebookTextVisual({
+    super.key,
+    required this.text,
+    this.scale = 1,
+    this.highlight,
+    this.highlightOpacity,
+    this.paragraphKey,
+  });
   final TextElement text;
   final double scale;
+  final TextRange? highlight;
+  final Animation<double>? highlightOpacity;
+  final Key? paragraphKey;
   @override
   Widget build(BuildContext context) => Container(
     decoration: notebookTextBox(text, scale),
@@ -170,13 +181,59 @@ class NotebookTextVisual extends StatelessWidget {
     alignment: Alignment.topLeft,
     child: SizedBox(
       width: double.infinity,
-      child: Text.rich(
-        notebookTextSpan(text, scale),
-        textAlign: notebookTextAlign(text),
-        textScaler: TextScaler.noScaling,
-      ),
+      child:
+          highlightOpacity == null
+              ? _paragraph(notebookTextSpan(text, scale))
+              : AnimatedBuilder(
+                animation: highlightOpacity!,
+                builder: (context, _) {
+                  final span = notebookTextSpan(text, scale);
+                  final range = highlight;
+                  return _paragraph(
+                    range == null ? span : _highlightRange(span, range),
+                  );
+                },
+              ),
     ),
   );
+
+  Widget _paragraph(TextSpan span) => Text.rich(
+    span,
+    key: paragraphKey,
+    textAlign: notebookTextAlign(text),
+    textScaler: TextScaler.noScaling,
+  );
+
+  TextSpan _highlightRange(TextSpan span, TextRange range) {
+    var offset = 0;
+    final background = AppColors.searchHighlight.withValues(
+      alpha: highlightOpacity!.value,
+    );
+    TextSpan visit(TextSpan current) {
+      final value = current.text ?? '';
+      final start = (range.start - offset).clamp(0, value.length);
+      final end = (range.end - offset).clamp(0, value.length);
+      offset += value.length;
+      return TextSpan(
+        style: current.style,
+        text: start < end ? null : current.text,
+        children: [
+          if (start < end) ...[
+            TextSpan(text: value.substring(0, start)),
+            TextSpan(
+              text: value.substring(start, end),
+              style: TextStyle(backgroundColor: background),
+            ),
+            TextSpan(text: value.substring(end)),
+          ],
+          for (final child in current.children ?? const <InlineSpan>[])
+            visit(child as TextSpan),
+        ],
+      );
+    }
+
+    return visit(span);
+  }
 }
 
 class NotebookInlineTextEditor extends StatefulWidget {

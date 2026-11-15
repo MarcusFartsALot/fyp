@@ -15,6 +15,7 @@ import 'package:jm_notes/search/search_models.dart';
 import 'package:jm_notes/search/search_recognizer.dart';
 import 'package:jm_notes/search/search_source.dart';
 import 'package:jm_notes/search/search_issue.dart';
+import 'package:jm_notes/widgets/search/search_match_widgets.dart';
 
 final searchDate = DateTime.utc(2026, 9, 17);
 NotePage searchPage(
@@ -89,12 +90,15 @@ class MemorySearchSource implements SearchSource {
   @override
   Future<SearchLibrary> load(String userId) async => build();
   @override
-  Future<List<SearchText>?> cached(String userId, SearchUnit unit) async {
-    final entry = entries['$userId/${unit.id}'];
-    return entry?.complete == true && entry?.fingerprint == unit.fingerprint
-        ? entry!.text
-        : null;
-  }
+  Future<Map<String, List<SearchText>>> cachedForUnits(
+    String userId,
+    List<SearchUnit> units,
+  ) async => {
+    for (final unit in units)
+      if (entries['$userId/${unit.id}'] case final entry?
+          when entry.complete && entry.fingerprint == unit.fingerprint)
+        unit.id: entry.text,
+  };
 
   @override
   Future<Uint8List?> thumbnail(String userId, SearchUnit unit) async {
@@ -139,6 +143,31 @@ class FakeSearchRecognizer implements SearchRecognizer {
 }
 
 void main() {
+  testWidgets('notebook highlights cover each matched word inside a text box', (
+    tester,
+  ) async {
+    final library = sampleSearchLibrary();
+    final unit = library.units.first;
+    const element = TextElement(
+      id: 'words',
+      x: .1,
+      y: .2,
+      width: .8,
+      height: .5,
+      zIndex: 0,
+      fontSize: 8,
+      text: 'Find fun here and more fun later.',
+    );
+    unit.text = [SearchText(element.text, element: element)];
+    final hits =
+        searchLibrary(library, 'fun').documents.single.pages.single.occurrences;
+    expect(hits, hasLength(2));
+    final first = searchOccurrenceBounds(unit, hits.first).single;
+    final second = searchOccurrenceBounds(unit, hits.last).single;
+    expect(first.width, lessThan(element.width / 2));
+    expect(second.left, greaterThan(first.right));
+  });
+
   test('plugin failures are not described as connection errors', () {
     expect(
       classifySearchError(MissingPluginException(), SearchIssue.modelDownload),
@@ -202,11 +231,8 @@ void main() {
       expect(results.pageCount, 2);
       expect(results.documentCount, 2);
       expect(results.totalCount, 3);
-      expect(searchLibrary(library, 'chapter', type: 'folder').totalCount, 1);
-      expect(
-        searchLibrary(library, 'chapter', type: PageType.textdoc).documentCount,
-        1,
-      );
+      expect(results.forType('folder').totalCount, 1);
+      expect(results.forType(PageType.textdoc).documentCount, 1);
       expect(searchLibrary(library, ' ').totalCount, 0);
       expect(searchLibrary(library, '[.*]').totalCount, 0);
       expect(searchLibrary(library, 'Image processing').pageCount, 2);
@@ -231,13 +257,13 @@ void main() {
       ];
       final word =
           searchLibrary(library, 'chapter').documents.first.pages.first;
-      expect(word.matches, hasLength(1));
-      expect(word.matches.single.text, 'Chapter');
+      expect(word.occurrences, hasLength(1));
+      expect(word.occurrences.single.source.text, 'Chapter');
       expect(
         searchLibrary(
           library,
           'Chapter four',
-        ).documents.first.pages.first.matches.single.text,
+        ).documents.first.pages.first.occurrences.single.source.text,
         'Chapter four',
       );
     },
@@ -362,6 +388,32 @@ void main() {
     },
   );
 
+  test('typed-only documents never enter the recognition queue', () async {
+    final sample = sampleSearchLibrary();
+    final item = sample.items.first;
+    final source = MemorySearchSource(
+      build:
+          () => SearchLibrary(
+            [item],
+            [
+              SearchUnit(
+                item: item,
+                id: item.id,
+                number: 1,
+                fingerprint: '',
+                text: const [SearchText('Typed example')],
+              ),
+            ],
+          ),
+    );
+    final recognizer = FakeSearchRecognizer();
+    final controller = LibrarySearchController('owner', source, recognizer);
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    expect(recognizer.calls, 0);
+    expect(searchLibrary(controller.library, 'Typed example').pageCount, 1);
+  });
+
   test(
     'incomplete OCR retains a preview but retries; another account cannot reuse cache',
     () async {
@@ -384,8 +436,8 @@ void main() {
       recognizer.result = const RecognitionResult([]);
       await controller.refresh();
       expect(
-        await source.cached('other', controller.library.units.first),
-        isNull,
+        await source.cachedForUnits('other', controller.library.units),
+        isEmpty,
       );
     },
   );

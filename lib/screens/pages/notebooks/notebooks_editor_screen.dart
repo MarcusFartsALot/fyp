@@ -5,8 +5,10 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -18,6 +20,7 @@ import '../../../data/notebook_page_model.dart';
 import '../../../data/notebook_page_settings.dart';
 import '../../../services/notebook_export_service.dart';
 import '../../../search/search_controller.dart';
+import '../../../search/search_models.dart';
 import '../../../search/notebook_search.dart';
 import '../../../widgets/notebook/notebook_search_sheet.dart';
 import '../../../widgets/notebook/notebook_document_sheets.dart';
@@ -45,6 +48,7 @@ import '../../../widgets/notebook/notebook_selection_toolbar.dart';
 import '../../../widgets/notebook/notebook_laser_sheet.dart';
 import '../../../widgets/notebook/notebook_text_editor.dart';
 import '../../../widgets/pages/document_workspace.dart';
+import '../../../widgets/search/search_match_widgets.dart';
 import '../../../services/quicknote_attachment_storage.dart';
 import '../../../widgets/pages/quicknote_original_sheet.dart';
 import '../../../providers/ocr_provider.dart';
@@ -64,7 +68,7 @@ class NotebooksEditorScreen extends ConsumerStatefulWidget {
 }
 
 class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const Uuid _uuid = Uuid();
 
   final GlobalKey _viewportKey = GlobalKey();
@@ -97,12 +101,106 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
   List<NotebookElement>? _interactionBefore;
   String? _currentPageId;
   SearchDestination? _lastSearchDestination;
+  SearchDestination? _searchHighlight;
+  final _searchParagraphKey = GlobalKey();
+  late final AnimationController _searchHighlightOpacity;
+
+  void _fadeSearchHighlight() {
+    final destination = _searchHighlight;
+    if (destination == null ||
+        destination.title ||
+        _searchHighlightOpacity.isAnimating) {
+      return;
+    }
+    _searchHighlightOpacity
+        .animateBack(
+          0,
+          duration:
+              MediaQuery.disableAnimationsOf(context) ? Duration.zero : null,
+          curve: Curves.easeOut,
+        )
+        .then((_) {
+          if (mounted && identical(_searchHighlight, destination)) {
+            setState(() => _searchHighlight = null);
+          }
+        });
+  }
+
+  TextRange? _searchRange(
+    Iterable<NotebookElement> elements,
+    SearchDestination destination,
+  ) {
+    final id = destination.notebookTextId;
+    if (id == null || destination.query.isEmpty) return null;
+    final element =
+        elements
+            .whereType<TextElement>()
+            .where((element) => element.id == id)
+            .firstOrNull;
+    if (element == null) return null;
+    final match =
+        searchPattern(destination.query)
+            .allMatches(notebookDisplayText(element))
+            .skip(destination.occurrenceIndex)
+            .firstOrNull;
+    return match == null ? null : TextRange(start: match.start, end: match.end);
+  }
+
+  ({
+    String elementId,
+    TextRange range,
+    Animation<double> opacity,
+    GlobalKey paragraphKey,
+  })?
+  _textSearchHighlight(String pageId, List<NotebookElement> elements) {
+    final destination = _searchHighlight;
+    if (destination == null || destination.sheetId != pageId) return null;
+    final range = _searchRange(elements, destination);
+    if (range == null) return null;
+    return (
+      elementId: destination.notebookTextId!,
+      range: range,
+      opacity: _searchHighlightOpacity,
+      paragraphKey: _searchParagraphKey,
+    );
+  }
+
+  Future<void> _revealSearchMatch(
+    SearchDestination destination,
+    String sheetId,
+  ) async {
+    await _pageNavigationController.animateToPage(
+      sheetId,
+      matchY: destination.bounds.firstOrNull?.center.dy,
+    );
+    if (!mounted ||
+        !identical(_searchHighlight, destination) ||
+        _searchHighlightOpacity.isAnimating ||
+        _currentPageId != sheetId) {
+      return;
+    }
+    final paragraph = _searchParagraphKey.currentContext?.findRenderObject();
+    final range = _searchRange(_elements, destination);
+    if (paragraph is! RenderParagraph || !paragraph.hasSize || range == null) {
+      return;
+    }
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: range.start, extentOffset: range.end),
+    );
+    if (boxes.isEmpty) return;
+    paragraph.showOnScreen(
+      rect: boxes.first.toRect().inflate(16),
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOutCubic,
+    );
+  }
 
   void _applySearchDestination(SearchDestination? destination) {
+    final sheetId = destination?.sheetId;
     if (destination == null ||
         identical(destination, _lastSearchDestination) ||
         destination.documentId != widget.page.id ||
-        !_pages.any((p) => p.id == destination.sheetId)) {
+        (sheetId != null && !_pages.any((p) => p.id == sheetId))) {
       return;
     }
     _lastSearchDestination = destination;
@@ -112,7 +210,11 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       // Consume this request so reopening the document later doesn't jump back
       // to an old search result. New searches get a fresh destination object.
       ref.read(searchDestinationProvider.notifier).state = null;
-      unawaited(_switchPage(destination.sheetId));
+      _searchHighlightOpacity.value = 1;
+      setState(() => _searchHighlight = destination);
+      if (sheetId == null) return;
+      _activatePage(sheetId);
+      unawaited(_revealSearchMatch(destination, sheetId));
     });
   }
 
@@ -198,6 +300,11 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
   @override
   void initState() {
     super.initState();
+    _searchHighlightOpacity = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+      value: 1,
+    );
     WidgetsBinding.instance.addObserver(this);
     _pageNavigationController.addListener(_scheduleSelectionLayout);
     final repository = ref.read(notebookRepositoryProvider);
@@ -214,6 +321,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
 
   @override
   void dispose() {
+    _searchHighlightOpacity.dispose();
     _exportControl?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _saves.removeListener(_saveStateChanged);
@@ -773,8 +881,11 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     if (currentPageId == null) return;
     final index = _pages.indexWhere((page) => page.id == currentPageId);
     if (index < 0) return;
+    if (listEquals(_pages[index].elements, _elements)) return;
     final next = List<NotebookPage>.from(_pages);
-    next[index] = next[index].copyWith(elements: _cloneElements(_elements));
+    // The editor replaces elements when they change. Share the existing ink
+    // points when switching pages instead of serializing them during a scroll.
+    next[index] = next[index].copyWith(elements: List.unmodifiable(_elements));
     _pages = next;
   }
 
@@ -790,7 +901,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     }
     _finishTextEditing();
     _endInteraction();
-    unawaited(_saves.flush());
+    if (_saves.hasPendingEdits) unawaited(_saves.flush());
     setState(() {
       _cacheCurrentPageElements();
       final page = _pages.firstWhere((value) => value.id == pageId);
@@ -2265,6 +2376,8 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
           child: DocumentHeader(
             pageId: widget.page.id,
             title: _displayTitle,
+            titleSearchQuery:
+                _searchHighlight?.title == true ? _searchHighlight!.query : '',
             onHome: _leave,
             actions: [
               if (!_readingMode) ...[
@@ -2398,19 +2511,36 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
         clipBehavior: Clip.hardEdge,
         children: [
           NotificationListener<ScrollNotification>(
-            onNotification: (_) {
-              _scheduleSelectionLayout();
+            onNotification: (notification) {
+              if (notification is ScrollUpdateNotification &&
+                  notification.dragDetails != null &&
+                  (notification.scrollDelta ?? 0) != 0) {
+                _fadeSearchHighlight();
+              }
               return false;
             },
             child: NotebookContinuousPages(
               key: const ValueKey('notebook_edge_to_edge_canvas'),
               pages: pages,
+              prepareNearbyPages: _readingMode,
               pageAspectRatio: (page) => notebookDisplayRatio(notebook, page),
               activePageId: _currentPageId ?? pages.first.id,
               navigationController: _pageNavigationController,
               onVisiblePageChanged:
                   (pageId) =>
                       unawaited(_switchPage(pageId, scrollToPage: false)),
+              pageOverlay:
+                  (page) =>
+                      _searchHighlight?.sheetId == page.id &&
+                              _searchHighlight!.notebookTextId == null &&
+                              _searchHighlight!.bounds.isNotEmpty
+                          ? FadeTransition(
+                            opacity: _searchHighlightOpacity,
+                            child: SearchRegionHighlight(
+                              bounds: _searchHighlight!.bounds,
+                            ),
+                          )
+                          : null,
               pageBuilder:
                   (context, page, isActive) => RotatedBox(
                     quarterTurns:
@@ -2421,10 +2551,20 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                         key: ValueKey('notebook_page_canvas_${page.id}'),
                         gestureSession: _gestureSession,
                         compactZoom: true,
+                        cacheSavedInk: true,
+                        textSearchHighlight: _textSearchHighlight(
+                          page.id,
+                          isActive ? _elements : page.elements,
+                        ),
                         onViewportPinchStart:
                             _pageNavigationController.beginPinch,
-                        onViewportPinchUpdate:
-                            _pageNavigationController.updatePinch,
+                        onViewportPinchUpdate: (scale, focalPoint) {
+                          _fadeSearchHighlight();
+                          return _pageNavigationController.updatePinch(
+                            scale,
+                            focalPoint,
+                          );
+                        },
                         onViewportPinchEnd: _pageNavigationController.endPinch,
                         eraserSize: _eraserSize,
                         eraserOptions: _eraser,
@@ -2459,7 +2599,11 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                             () => setState(() => _rulerVisible = false),
                         laserMode: _laserMode,
                         viewportScale: _zoomScale,
-                        onViewportPan: _pageNavigationController.panBy,
+                        onViewportPan: (delta) {
+                          if (delta != Offset.zero) _fadeSearchHighlight();
+                          _pageNavigationController.dragBy(delta);
+                        },
+                        onViewportPanEnd: _pageNavigationController.endDrag,
                         background: NotebookBackground(
                           notebook: notebook,
                           page: page,
@@ -2470,9 +2614,16 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                         reduceLatency: _optionsFor(_tool).reduceLatency,
                         drawAndHold: _optionsFor(_tool).drawAndHold,
                         straightHighlighter: _optionsFor(_tool).straightLine,
-                        onPageInteraction:
-                            () => _activatePageForInteraction(page.id),
-                        onScroll: _pageNavigationController.scrollBy,
+                        onPageInteraction: () {
+                          _pageNavigationController.stopScrolling();
+                          if (!_readingMode) {
+                            _activatePageForInteraction(page.id);
+                          }
+                        },
+                        onScroll: (delta) {
+                          if (delta != 0) _fadeSearchHighlight();
+                          _pageNavigationController.scrollBy(delta);
+                        },
                         elements: isActive ? _elements : page.elements,
                         tool: _tool,
                         color: _color,
@@ -2561,6 +2712,10 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
 
   void _scheduleSelectionLayout() {
     if (_selectionLayoutPending) return;
+    if ((_readingMode || _selectedElementId == null) &&
+        _selectionBounds.value == null) {
+      return;
+    }
     _selectionLayoutPending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _selectionLayoutPending = false;

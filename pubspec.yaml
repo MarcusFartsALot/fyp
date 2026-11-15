@@ -39,7 +39,6 @@ dependencies:
 
   # Image Handling
   image_picker: ^1.1.1
-  cached_network_image: ^3.3.1
   # Use the compatible pre-migration pair (shared commons 0.11).
   # Ink 0.15.0 broke Android's channel/model manager (upstream #885/#886).
   # Newer fixed plugin releases require Dart 3.12; this project uses 3.10.
@@ -58,23 +57,16 @@ dependencies:
   share_plus: ^10.0.0
   open_filex: ^4.5.0
 
-  # UI Components
-  flutter_colorpicker: ^1.1.0
-  animations: ^2.0.11
-  shimmer: ^3.0.0
-
   # Permissions
   permission_handler: ^11.3.0
   shared_preferences: ^2.2.3
 
   # Date & Time
   intl: ^0.20.2
-  timeago: ^3.6.1
 
   # Utilities
   crypto: ^3.0.6
   uuid: ^4.4.0
-  equatable: ^2.0.5
   google_sign_in: ^7.2.0
   # Bind Drive authorization to the server-verified linked Google identity.
   google_sign_in_platform_interface: ^3.1.0

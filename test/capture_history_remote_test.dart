@@ -47,7 +47,7 @@ void main() {
       addTearDown(() => server.close(force: true));
       server.listen((request) async {
         final route = request.uri.path;
-        requests.add(route);
+        requests.add('${request.method} $route');
         request.response.headers.contentType = ContentType.json;
         if (route.startsWith('/storage/v1/')) {
           expect(route, '/storage/v1/object/audio-captures/$path');
@@ -55,6 +55,10 @@ void main() {
           await request.drain<void>();
           objectExists = true;
           request.response.write(jsonEncode({'Key': 'audio-captures/$path'}));
+        } else if (request.method == 'GET') {
+          expect(route, '/rest/v1/audio_captures');
+          expect(request.uri.queryParameters['id'], 'eq.audio');
+          request.response.write('[]');
         } else {
           final data =
               jsonDecode(await utf8.decoder.bind(request).join()) as Map;
@@ -83,10 +87,11 @@ void main() {
       await uploader.save(history, () {});
       expect(objectExists, isTrue);
       final upload = [
-        '/rest/v1/capture_sessions',
-        '/storage/v1/object/audio-captures/$path',
-        '/rest/v1/audio_captures',
-        '/rest/v1/rpc/commit_capture_note',
+        'POST /rest/v1/capture_sessions',
+        'GET /rest/v1/audio_captures',
+        'POST /storage/v1/object/audio-captures/$path',
+        'POST /rest/v1/audio_captures',
+        'POST /rest/v1/rpc/commit_capture_note',
       ];
       expect(requests, [...upload, ...upload]);
     },

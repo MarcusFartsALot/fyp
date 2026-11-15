@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import '../../data/folder_model.dart';
 import '../../data/page_model.dart';
 import '../../providers/providers.dart';
+import '../../search/search_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/create_new_sheet.dart';
 import '../../widgets/common/library_action.dart';
@@ -265,6 +266,7 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(librarySearchProvider(userId), (_, __) {});
     final folders = ref.watch(foldersProvider);
     final pages = ref.watch(
       favouritesOnly ? libraryPagesProvider : homePagesProvider,

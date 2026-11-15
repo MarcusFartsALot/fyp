@@ -14,11 +14,16 @@ import '../data/quicknote_model.dart';
 import '../data/text_document_model.dart';
 import '../data/table_embed_model.dart';
 import '../local/local_database.dart';
+import '../widgets/notebook/notebook_text_editor.dart';
 import 'search_models.dart';
 
 abstract interface class SearchSource {
   Future<SearchLibrary> load(String userId);
-  Future<List<SearchText>?> cached(String userId, SearchUnit unit);
+  Future<Map<String, List<SearchText>>> cachedForUnits(
+    String userId,
+    List<SearchUnit> units,
+  );
+
   Future<Uint8List?> thumbnail(String userId, SearchUnit unit);
   Future<void> save(
     String userId,
@@ -34,7 +39,10 @@ class LocalSearchSource implements SearchSource {
   final LocalDatabase database;
   @override
   Future<SearchLibrary> load(String userId) async {
-    final snapshot = await database.backupSnapshot(userId);
+    final snapshot = await database.backupSnapshot(
+      userId,
+      includeAnnotations: false,
+    );
     final library = await buildSearchLibrary(userId, snapshot);
     await database.pruneSearchCache(
       userId,
@@ -44,13 +52,23 @@ class LocalSearchSource implements SearchSource {
   }
 
   @override
-  Future<List<SearchText>?> cached(String userId, SearchUnit unit) async {
-    final row = await database.readSearchCache(
-      userId,
-      unit.id,
-      unit.fingerprint,
-    );
-    if (row == null) return null;
+  Future<Map<String, List<SearchText>>> cachedForUnits(
+    String userId,
+    List<SearchUnit> units,
+  ) async {
+    if (units.isEmpty) return {};
+    final fingerprints = {for (final unit in units) unit.id: unit.fingerprint};
+    final result = <String, List<SearchText>>{};
+    for (final row in await database.readSearchTexts(userId)) {
+      final id = row['unit_id'] as String;
+      if (fingerprints[id] != row['fingerprint']) continue;
+      final text = _decodeCached(row);
+      if (text != null) result[id] = text;
+    }
+    return result;
+  }
+
+  List<SearchText>? _decodeCached(Map<String, Object?> row) {
     try {
       return (jsonDecode(row['content'] as String) as List)
           .map((e) => SearchText.fromJson(Map<String, dynamic>.from(e)))
@@ -61,14 +79,8 @@ class LocalSearchSource implements SearchSource {
   }
 
   @override
-  Future<Uint8List?> thumbnail(String userId, SearchUnit unit) async =>
-      (await database.readSearchCache(
-            userId,
-            unit.id,
-            unit.fingerprint,
-            preview: true,
-          ))?['preview']
-          as Uint8List?;
+  Future<Uint8List?> thumbnail(String userId, SearchUnit unit) =>
+      database.readSearchThumbnail(userId, unit.id, unit.fingerprint);
   @override
   Future<void> save(
     String userId,
@@ -95,6 +107,18 @@ Future<SearchLibrary> buildSearchLibrary(
 }) async {
   final items = <LibraryItem>[];
   final units = <SearchUnit>[];
+  final assetStamps = <String, Future<List<Object>>>{};
+
+  Future<String> fingerprint(Object data, List<String> paths) async {
+    final metadata = await Future.wait([
+      for (final path in paths)
+        assetStamps.putIfAbsent(path, () => _assetStamp(path)),
+    ]);
+    return sha256
+        .convert(utf8.encode(jsonEncode(['search-v1-en', data, metadata])))
+        .toString();
+  }
+
   for (final row in snapshot['folders'] ?? []) {
     final folder = Folder.fromLocalMap(row);
     if (folder.userId == userId && folder.deletedAt == null) {
@@ -138,7 +162,8 @@ Future<SearchLibrary> buildSearchLibrary(
             SearchText(settings.outline),
           for (final element in sheet.elements.whereType<TextElement>())
             SearchText(
-              element.text,
+              notebookDisplayText(element),
+              element: element,
               bounds:
                   element.rotation == 0
                       ? rotateSearchRect(
@@ -166,7 +191,7 @@ Future<SearchLibrary> buildSearchLibrary(
             item: item,
             id: sheet.id,
             number: index + 1,
-            fingerprint: await _fingerprint([
+            fingerprint: await fingerprint([
               sheet.toLocalMap(),
               notebook.toLocalMap(),
             ], paths),
@@ -180,23 +205,37 @@ Future<SearchLibrary> buildSearchLibrary(
       final doc = docs[page.id];
       final images = <String>[];
       final text = StringBuffer();
+      final tables = <SearchText>[];
+      var hasBodyText = false;
       if (doc != null) {
         for (final op in doc.contentDelta.whereType<Map>()) {
           final insert = op['insert'];
-          if (insert is String) text.write(insert);
+          if (insert is String) {
+            text.write(insert);
+            hasBodyText |= insert.trim().isNotEmpty;
+          }
           if (insert is Map) {
             if (insert['image'] is String) {
               images.add(insert['image'] as String);
             }
-            final table = JMTableEmbedData.tryFromData(
-              insert[jmNotesTableEmbedType],
-            );
+            final table =
+                JMTableEmbedData.tryFromDeltaInsert(insert) ??
+                JMTableEmbedData.tryFromData(insert[jmNotesTableEmbedType]);
+            text.write('\uFFFC');
             if (table != null) {
-              text.writeln(table.rows.map((r) => r.join(' ')).join('\n'));
+              tables.add(
+                SearchText(
+                  table.rows.map((r) => r.join(' ')).join('\n'),
+                  tableIndex: tables.length,
+                ),
+              );
             }
           }
         }
-        if (text.isEmpty) text.write(doc.plainText);
+        if (!hasBodyText && images.isEmpty && tables.isEmpty) {
+          text.clear();
+          text.write(doc.plainText);
+        }
       } else {
         text.write(quicknotes[page.id]?.contentText ?? '');
       }
@@ -205,11 +244,11 @@ Future<SearchLibrary> buildSearchLibrary(
           item: item,
           id: page.id,
           number: 1,
-          fingerprint: await _fingerprint([
-            doc?.toLocalMap(),
-            quicknotes[page.id]?.toLocalMap(),
-          ], images),
-          text: [SearchText(text.toString())],
+          fingerprint:
+              images.isEmpty
+                  ? ''
+                  : await fingerprint('textdoc-images-v2', images),
+          text: [SearchText(text.toString()), ...tables],
           imagePaths: images,
         ),
       );
@@ -219,20 +258,14 @@ Future<SearchLibrary> buildSearchLibrary(
   return SearchLibrary(items, units);
 }
 
-Future<String> _fingerprint(Object data, List<String> paths) async {
-  final metadata = <Object>[];
-  for (final path in paths) {
-    try {
-      final stat =
-          await File(
-            path.startsWith('file:') ? Uri.parse(path).toFilePath() : path,
-          ).stat();
-      metadata.add([path, stat.size, stat.modified.millisecondsSinceEpoch]);
-    } catch (_) {
-      metadata.add([path, 'unavailable']);
-    }
+Future<List<Object>> _assetStamp(String path) async {
+  try {
+    final stat =
+        await File(
+          path.startsWith('file:') ? Uri.parse(path).toFilePath() : path,
+        ).stat();
+    return [path, stat.size, stat.modified.millisecondsSinceEpoch];
+  } catch (_) {
+    return [path, 'unavailable'];
   }
-  return sha256
-      .convert(utf8.encode(jsonEncode(['search-v1-en', data, metadata])))
-      .toString();
 }
