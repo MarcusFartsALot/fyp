@@ -1020,7 +1020,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
   Future<void> _showAudio() async {
     final notebook = _notebook;
     if (notebook == null) return;
-    await GlassesRecordingHost.withDevice(context, () async {
+    await GlassesRecordingHost.openAudioPanel(context, (connection) async {
       if (!mounted) return;
       await showJMBottomSheet<void>(
         context: context,
@@ -1029,7 +1029,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
         builder:
             (sheetContext) => NotebookAudioSheet(
               notebookId: notebook.pageId,
-              initialTranscriptionLanguage: widget.page.language,
+              connection: connection,
             ),
       );
     });

@@ -1,6 +1,8 @@
 import 'dart:typed_data';
+import 'package:record/record.dart' show InputDevice;
 import '../data/audio_source.dart';
 import 'audio_input_service.dart';
+import 'audio_transcription_service.dart';
 import 'notebook_audio_service.dart';
 
 /// Keeps document WAV storage while sharing the verified phone/DAT inputs.
@@ -10,6 +12,7 @@ class SourceNotebookAudioRecorder
         NotebookAudioStreamingRecorderDriver,
         NotebookAudioPausableRecorderDriver {
   AudioSourceType source = AudioSourceType.phone;
+  InputDevice? bluetoothDevice;
   AudioInputService? _input;
   Pcm16WavCapture? _capture;
   @override
@@ -22,10 +25,15 @@ class SourceNotebookAudioRecorder
 
   @override
   Future<Stream<Uint8List>> startPcm16Stream({required String path}) async {
-    final input =
-        source == AudioSourceType.phone
-            ? PhoneAudioService()
-            : GlassesAudioService();
+    final input = switch (source) {
+      AudioSourceType.phone => PhoneAudioService(),
+      AudioSourceType.glasses => GlassesAudioService(),
+      AudioSourceType.bluetooth => PhoneAudioService(
+        bluetoothDevice:
+            bluetoothDevice ??
+            (throw StateError('Bluetooth microphone disconnected')),
+      ),
+    };
     _input = input;
     try {
       final capture = await Pcm16WavCapture.create(path);
@@ -58,6 +66,12 @@ class SourceNotebookAudioRecorder
         const Duration(seconds: 5),
         onTimeout: capture.forceFinish,
       );
+      if (!capture.hasAudio) {
+        await capture.abort(deleteFile: true);
+        throw const AudioTranscriptionException(
+          'The microphone sent no audio. Please reconnect it and try again.',
+        );
+      }
       return capture.path;
     } finally {
       await _input?.dispose();

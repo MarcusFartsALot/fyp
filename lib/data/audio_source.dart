@@ -1,1 +1,1 @@
-enum AudioSourceType { phone, glasses }
+enum AudioSourceType { phone, glasses, bluetooth }

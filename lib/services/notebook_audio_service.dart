@@ -193,6 +193,7 @@ class Pcm16WavCapture {
     return Pcm16WavCapture._(path: file.path, file: output);
   }
 
+  bool get hasAudio => _dataLength > 0;
   Stream<Uint8List> get stream => _output.stream;
 
   Future<void> get completed => _completed.future;

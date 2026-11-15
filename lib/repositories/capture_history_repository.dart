@@ -41,16 +41,26 @@ class SupabaseCaptureHistoryRemote implements CaptureHistoryRemote {
           path.split('/').any((s) => s == '..' || s == '.')) {
         throw StateError('Invalid capture storage path');
       }
-      // The row can exist even if its file is missing. Reusing the same
-      // object key restores it without creating duplicate files.
-      await bucket.upload(
-        path,
-        File(source['local_path'] as String),
-        fileOptions: FileOptions(
-          upsert: true,
-          contentType: source['mime_type'] as String,
-        ),
-      );
+      // A stable object key and row id make interrupted uploads retryable.
+      final existing =
+          await client
+              .from(audio ? 'audio_captures' : 'image_captures')
+              .select('storage_path,file_size_bytes')
+              .eq('id', source['id'])
+              .maybeSingle();
+      checkOwner();
+      if (existing == null ||
+          existing['storage_path'] != path ||
+          existing['file_size_bytes'] != source['file_size_bytes']) {
+        await bucket.upload(
+          path,
+          File(source['local_path'] as String),
+          fileOptions: FileOptions(
+            upsert: true,
+            contentType: source['mime_type'] as String,
+          ),
+        );
+      }
       checkOwner();
       await client.from(audio ? 'audio_captures' : 'image_captures').upsert({
         'id': source['id'],
@@ -64,6 +74,8 @@ class SupabaseCaptureHistoryRemote implements CaptureHistoryRemote {
         'processing_status': 'completed',
         if (audio) ...{
           'duration_seconds': source['duration_seconds'],
+          // The legacy audio service does not return these values.
+          'transcript_language': null,
         } else ...{
           'width_px': source['width_px'],
           'height_px': source['height_px'],

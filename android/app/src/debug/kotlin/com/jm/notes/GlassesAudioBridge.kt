@@ -4,18 +4,22 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.SystemClock
+import android.util.Log
 import android.os.Build
 import com.meta.wearable.dat.camera.Camera
 import com.meta.wearable.dat.camera.addCamera
 import com.meta.wearable.dat.camera.types.AudioCodec
 import com.meta.wearable.dat.camera.types.AudioSampleRate
 import com.meta.wearable.dat.camera.types.StreamConfiguration
+import com.meta.wearable.dat.camera.types.StreamError
 import com.meta.wearable.dat.camera.types.StreamState
 import com.meta.wearable.dat.camera.types.VideoQuality
 import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.selectors.SpecificDeviceSelector
 import com.meta.wearable.dat.core.session.DeviceSession
 import com.meta.wearable.dat.core.session.DeviceSessionState
+import com.meta.wearable.dat.core.types.DeviceSessionError
 import com.meta.wearable.dat.core.types.DeviceCompatibility
 import com.meta.wearable.dat.core.types.LinkState
 import com.meta.wearable.dat.core.types.Permission
@@ -45,6 +49,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -97,6 +102,34 @@ class GlassesAudioBridge(private val activity: Activity, messenger: BinaryMessen
                             else -> connected.joinToString { "${it.name}: ${it.compatibility}" }
                         })
                     } catch (e: Exception) { reply.error("dat_unavailable", e.message ?: "Open Meta AI and check your glasses connection", null) }
+                }
+                "connectionInfo" -> scope.launch {
+                    try {
+                        if (!hasAndroidAudioPermissions()) {
+                            reply.success(mapOf("needsAndroidAccess" to true))
+                            return@launch
+                        }
+                        ensureInitialized()
+                        val registered = Wearables.registrationState.value == RegistrationState.REGISTERED
+                        val linked = Wearables.devicesMetadata.values.any { it.value.linkState == LinkState.CONNECTED }
+                        val permitted = registered && withTimeoutOrNull(4_000) {
+                            Wearables.checkPermissionStatus(Permission.CAMERA).getOrThrow() == PermissionStatus.Granted &&
+                                Wearables.checkPermissionStatus(Permission.MICROPHONE).getOrThrow() == PermissionStatus.Granted
+                        } == true
+                        reply.success(mapOf("registered" to registered, "connected" to linked, "permitted" to permitted))
+                    } catch (e: Exception) {
+                        reply.error("connection_unknown", "Could not check the connection. Open Meta AI and check the glasses pairing.", null)
+                    }
+                }
+                "isConnected" -> try {
+                    val connected = if (Build.VERSION.SDK_INT >= 31 && activity.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) false
+                    else {
+                        ensureInitialized()
+                        Wearables.devicesMetadata.values.any { it.value.linkState == LinkState.CONNECTED }
+                    }
+                    reply.success(connected)
+                } catch (e: Exception) {
+                    reply.error("connection_unknown", "Could not check the glasses connection", null)
                 }
                 "canListen" -> {
                     scope.launch {
@@ -166,12 +199,14 @@ class GlassesAudioBridge(private val activity: Activity, messenger: BinaryMessen
         }
     }
 
-    private suspend fun canListen(): Boolean {
-        val permitted = (Build.VERSION.SDK_INT < 31 ||
+    private fun hasAndroidAudioPermissions(): Boolean = (Build.VERSION.SDK_INT < 31 ||
             activity.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) &&
             activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        return permitted && session == null && startJob?.isActive != true && runCatching {
+
+    private suspend fun canListen(): Boolean {
+
+        return hasAndroidAudioPermissions() && session == null && startJob?.isActive != true && runCatching {
             ensureInitialized()
             Wearables.registrationState.value == RegistrationState.REGISTERED &&
                 Wearables.devicesMetadata.values.any {
@@ -260,7 +295,13 @@ class GlassesAudioBridge(private val activity: Activity, messenger: BinaryMessen
         } ?: error("No compatible glasses are connected. Check glasses firmware and Meta AI")
         val current = Wearables.createSession(SpecificDeviceSelector(device.key)).getOrThrow()
         session = current
-        collectors += scope.launch { current.errors.collect { fail("Glasses disconnected or session failed: ${it.description}") } }
+        collectors += scope.launch {
+            current.errors.collect { error ->
+                if (error != DeviceSessionError.DWA_OUT_OF_STU_RANGE) {
+                    fail("Glasses session ended: ${error.description}")
+                }
+            }
+        }
         current.start()
         withTimeout(20_000) { current.state.first { it == DeviceSessionState.STARTED } }
         return current
@@ -272,15 +313,21 @@ class GlassesAudioBridge(private val activity: Activity, messenger: BinaryMessen
         buttonPress = press
         val stop = CompletableDeferred<Unit>()
         stopPress = stop
+        // A session can stop delivering inputs without emitting an input error.
+        // Wake the foreground listener so it can release and reacquire DAT.
+        collectors += scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            current.state.first { it != DeviceSessionState.STARTED }
+            val failure = IllegalStateException("Glasses device session is no longer active")
+            press.completeExceptionally(failure)
+            stop.completeExceptionally(failure)
+        }
         val inputs = GlassesSdkExecutor.shared.call("enable the glasses capture button", timeoutMs = 4_000) {
             current.addInputs(InputsConfiguration(sources = setOf(InputSource.CAPTURE_BUTTON), consumeBack = false)).getOrThrow()
         }
         collectors += scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            var lastEvent = Long.MIN_VALUE
             inputs.events.collect { event ->
                 if (event is InputEvent.Capture && event.source == InputSource.CAPTURE_BUTTON &&
-                    inputs.state.value == InputsState.ACTIVE && event.timestampMs > lastEvent) {
-                    lastEvent = event.timestampMs
+                    inputs.state.value == InputsState.ACTIVE) {
                     when (event.pressType) {
                         CapturePressType.HOLD -> press.complete(Unit)
                         CapturePressType.SHORT_PRESS -> if (streaming) stop.complete(Unit)
@@ -295,7 +342,18 @@ class GlassesAudioBridge(private val activity: Activity, messenger: BinaryMessen
             press.completeExceptionally(failure)
             stop.completeExceptionally(failure)
         }
-        withTimeout(10_000) { inputs.state.first { it == InputsState.ACTIVE } }
+        val activated = CompletableDeferred<Unit>()
+        collectors += scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            inputs.state.collect { state ->
+                if (state == InputsState.ACTIVE) activated.complete(Unit)
+                else if (activated.isCompleted) {
+                    val failure = IllegalStateException("Glasses button input became inactive")
+                    press.completeExceptionally(failure)
+                    stop.completeExceptionally(failure)
+                }
+            }
+        }
+        withTimeout(10_000) { activated.await() }
     }
 
     private suspend fun start() {
@@ -307,26 +365,36 @@ class GlassesAudioBridge(private val activity: Activity, messenger: BinaryMessen
             videoQuality = VideoQuality.LOW, frameRate = 2,
         )).getOrThrow()
         camera = attached
+        var lastAudioMs = SystemClock.elapsedRealtime()
         collectors += scope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
-            var lastTimestamp = -1L
+            // Flow delivers frames serially. Equal presentation timestamps alone
+            // do not establish that two PCM buffers contain the same samples.
             attached.stream.audioStream.collect { frame ->
-                if (frame.presentationTimeUs <= lastTimestamp) {
-                    withContext(Dispatchers.Main) { fail("Glasses audio arrived out of order; retry") }
-                } else {
-                    lastTimestamp = frame.presentationTimeUs
-                    val buffer = frame.buffer.duplicate()
+                val buffer = frame.buffer.duplicate()
+                if (buffer.hasRemaining()) {
                     val bytes = ByteArray(buffer.remaining())
                     buffer.get(bytes)
-                    withContext(Dispatchers.Main) { sink?.success(bytes) }
+                    withContext(Dispatchers.Main) {
+                        lastAudioMs = SystemClock.elapsedRealtime()
+                        sink?.success(bytes)
+                    }
                 }
             }
         }
-        collectors += scope.launch { attached.stream.errorStream.collect { fail("DAT audio stream failed: ${it.description}") } }
+        collectors += scope.launch {
+            attached.stream.errorStream.collect { error ->
+                if (error == StreamError.STREAM_ERROR) {
+                    Log.w("JMGlassesAudio", "Stream warning; monitoring PCM delivery")
+                } else {
+                    fail("Glasses microphone stopped: ${error.description}")
+                }
+            }
+        }
         collectors += scope.launch {
             var wasStreaming = false
             attached.stream.state.collect { state ->
                 if (state == StreamState.STREAMING) wasStreaming = true
-                if (wasStreaming && state in listOf(StreamState.STOPPED, StreamState.CLOSED, StreamState.PAUSED)) {
+                if (wasStreaming && state in listOf(StreamState.STOPPED, StreamState.CLOSED)) {
                     fail("Glasses stream interrupted. Stop and restart the recording")
                 }
             }
@@ -334,9 +402,20 @@ class GlassesAudioBridge(private val activity: Activity, messenger: BinaryMessen
         attached.stream.start().getOrThrow()
         withTimeout(20_000) { attached.stream.state.first { it == StreamState.STREAMING } }
         streaming = true
+        lastAudioMs = SystemClock.elapsedRealtime()
+        collectors += scope.launch {
+            while (streaming) {
+                delay(2_000)
+                if (SystemClock.elapsedRealtime() - lastAudioMs >= 15_000) {
+                    fail("No audio received from the glasses for 15 seconds. Check the glasses connection.")
+                    break
+                }
+            }
+        }
     }
 
     private fun fail(message: String) {
+        Log.w("JMGlassesAudio", message)
         sink?.error("dat_audio", message, null)
         stop()
     }

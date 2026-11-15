@@ -12,9 +12,29 @@ abstract interface class AudioInputService {
 }
 
 class PhoneAudioService implements AudioInputService {
-  PhoneAudioService({AudioRecorder? recorder})
+  PhoneAudioService({AudioRecorder? recorder, this.bluetoothDevice})
     : _recorder = recorder ?? AudioRecorder();
   final AudioRecorder _recorder;
+  final InputDevice? bluetoothDevice;
+
+  static Future<({bool connected, InputDevice? microphone})>
+  bluetoothRoute() async {
+    final data = await _routing.invokeMapMethod<String, dynamic>(
+      'bluetoothMicrophone',
+    );
+    final id = data?['id'] as String?;
+    return (
+      connected: data?['connected'] == true,
+      microphone:
+          id == null
+              ? null
+              : InputDevice(
+                id: id,
+                label: data?['name'] as String? ?? 'Bluetooth microphone',
+              ),
+    );
+  }
+
   static const _routing = MethodChannel('jm_notes/audio_route');
   bool _paused = false;
   bool _stopped = true;
@@ -30,7 +50,9 @@ class PhoneAudioService implements AudioInputService {
     if (_disposed) {
       throw const AudioTranscriptionException('Recording cancelled.');
     }
-    final deviceId = await _routing.invokeMethod<String>('builtInMicrophone');
+    final deviceId =
+        bluetoothDevice?.id ??
+        await _routing.invokeMethod<String>('builtInMicrophone');
     if (deviceId == null) {
       throw const AudioTranscriptionException(
         'The phone microphone is unavailable.',
@@ -47,9 +69,11 @@ class PhoneAudioService implements AudioInputService {
         sampleRate: 16000,
         numChannels: 1,
         streamBufferSize: 3200,
-        device: InputDevice(id: deviceId, label: 'Phone microphone'),
-        androidConfig: const AndroidRecordConfig(
-          manageBluetooth: false,
+        device:
+            bluetoothDevice ??
+            InputDevice(id: deviceId, label: 'Phone microphone'),
+        androidConfig: AndroidRecordConfig(
+          manageBluetooth: bluetoothDevice != null,
           audioSource: AndroidAudioSource.mic,
         ),
       ),
@@ -58,10 +82,15 @@ class PhoneAudioService implements AudioInputService {
     // before forwarding each chunk and reject silencing or an external input.
     return stream.asyncMap((bytes) async {
       if (_paused || _stopped) return Uint8List(0);
-      final valid = await _routing.invokeMethod<bool>('verifyBuiltIn');
+      final valid =
+          bluetoothDevice == null
+              ? await _routing.invokeMethod<bool>('verifyBuiltIn')
+              : await _routing.invokeMethod<bool>('verifyBluetooth', {
+                'id': deviceId,
+              });
       if (valid != true) {
         throw const AudioTranscriptionException(
-          'Android interrupted the phone microphone or changed its input. Stop and retry; no source was switched.',
+          'Android interrupted the selected microphone or changed its input. Stop and retry; no source was switched.',
         );
       }
       return _paused || _stopped ? Uint8List(0) : bytes;
@@ -94,6 +123,14 @@ class PhoneAudioService implements AudioInputService {
   }
 }
 
+typedef GlassesConnectionInfo =
+    ({
+      bool registered,
+      bool connected,
+      bool permitted,
+      bool needsAndroidAccess,
+    });
+
 class GlassesAudioService implements AudioInputService {
   static const _methods = MethodChannel('jm_notes/glasses_audio');
   static const _audio = EventChannel('jm_notes/glasses_pcm');
@@ -103,6 +140,21 @@ class GlassesAudioService implements AudioInputService {
 
   static Future<String> status() async =>
       await _methods.invokeMethod<String>('status') ?? 'Glasses unavailable';
+  static Future<GlassesConnectionInfo> connectionInfo() async {
+    final result = await _methods.invokeMapMethod<String, dynamic>(
+      'connectionInfo',
+    );
+    return (
+      needsAndroidAccess: result?['needsAndroidAccess'] == true,
+      registered: result?['registered'] == true,
+      connected: result?['connected'] == true,
+      permitted: result?['permitted'] == true,
+    );
+  }
+
+  static Future<bool> isConnected() async =>
+      await _methods.invokeMethod<bool>('isConnected') ?? false;
+
   static Future<bool> canListen() async =>
       await _methods.invokeMethod<bool>('canListen') ?? false;
   static Future<void> armButton() => _methods.invokeMethod<void>('armButton');
@@ -146,6 +198,7 @@ class GlassesAudioService implements AudioInputService {
 
   @override
   Future<void> stop() async {
+    if (_controller == null) return;
     _paused = true;
     try {
       await _methods.invokeMethod<void>('stop');

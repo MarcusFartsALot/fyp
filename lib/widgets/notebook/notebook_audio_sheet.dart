@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:record/record.dart' show InputDevice;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
@@ -20,25 +22,13 @@ import '../pages/glasses_camera_widgets.dart';
 
 enum _AudioClipAction { rename, delete }
 
-enum _TranscriptionLanguage {
-  english('en', 'English'),
-  malay('ms', 'Bahasa Melayu'),
-  chinese('zh', '中文');
-
-  const _TranscriptionLanguage(this.code, this.label);
-
-  final String code;
-  final String label;
-
-  static _TranscriptionLanguage fromCode(String? value) {
-    final primaryCode =
-        value?.trim().toLowerCase().split(RegExp('[-_]')).firstOrNull;
-    return switch (primaryCode) {
-      'ms' || 'may' => _TranscriptionLanguage.malay,
-      'zh' || 'cmn' => _TranscriptionLanguage.chinese,
-      _ => _TranscriptionLanguage.english,
-    };
-  }
+/// Connects an already-open panel to the app's capture-button listener.
+class AudioPanelConnection {
+  AudioPanelConnection(this.acquire, this.refreshListener);
+  final VoidCallback refreshListener;
+  final Future<VoidCallback> Function() acquire;
+  bool preferGlasses = false;
+  Future<bool> Function()? startFromHold;
 }
 
 /// Device-local recording, playback, and Whisper transcription panel for a
@@ -48,7 +38,7 @@ class NotebookAudioSheet extends StatefulWidget {
     super.key,
     required this.notebookId,
     this.onPagesPressed,
-    this.initialTranscriptionLanguage = 'en',
+    this.connection,
     this.isTextDocument = false,
     this.startRecording = false,
     this.glassesHoldReceived = false,
@@ -63,7 +53,7 @@ class NotebookAudioSheet extends StatefulWidget {
   final bool startRecording;
   final bool glassesHoldReceived;
   final VoidCallback? onPagesPressed;
-  final String initialTranscriptionLanguage;
+  final AudioPanelConnection? connection;
 
   /// Optional dependencies keep the widget deterministic in tests.
   final NotebookAudioStore? store;
@@ -98,8 +88,10 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
   StreamSubscription<String>? _livePartialSubscription;
   String _liveTranscript = '';
   String? _liveTranscriptionWarning;
+  String? _captureFailure;
+  bool _whisperFailed = false;
   bool _recordingWithoutLiveTranscript = false;
-  late _TranscriptionLanguage _transcriptionLanguage;
+  VoidCallback? _releaseDevice;
   bool _isLoading = true;
   bool _isRecordBusy = false;
   String? _recordError;
@@ -114,6 +106,67 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
   double _playbackSpeed = 1;
   double _playbackVolume = 1;
 
+  Timer? _inputTimer;
+  bool _checkingInputs = false;
+  bool _glassesConnected = false;
+  bool _bluetoothConnected = false;
+  InputDevice? _externalMic;
+
+  Future<void> _refreshInputs() async {
+    final recorder = _sourceRecorder;
+    if (recorder == null ||
+        _checkingInputs ||
+        _isRecordBusy ||
+        _isRecording ||
+        _isDisposing ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) {
+      return;
+    }
+    _checkingInputs = true;
+    try {
+      var microphone = _externalMic;
+      var bluetooth = _bluetoothConnected;
+      var glasses = _glassesConnected;
+      try {
+        final route = await PhoneAudioService.bluetoothRoute();
+        microphone = route.microphone;
+        bluetooth = route.connected;
+      } on Exception {
+        /* Audio routing may be unavailable on this platform. */
+      }
+      try {
+        glasses = await GlassesAudioService.isConnected();
+      } on Exception {
+        /* DAT is available in supported Android builds. */
+      }
+      if (!mounted ||
+          _isDisposing ||
+          _isRecordBusy ||
+          _isRecording ||
+          _useReceivedHold) {
+        return;
+      }
+      if (_externalMic?.id == microphone?.id &&
+          _externalMic?.label == microphone?.label &&
+          _bluetoothConnected == bluetooth &&
+          _glassesConnected == glasses) {
+        return;
+      }
+      setState(() {
+        if (recorder.source == AudioSourceType.bluetooth &&
+            microphone?.id != recorder.bluetoothDevice?.id) {
+          recorder.source = AudioSourceType.phone;
+        }
+        _externalMic = microphone;
+        recorder.bluetoothDevice = microphone;
+        _bluetoothConnected = bluetooth;
+        _glassesConnected = glasses;
+      });
+    } finally {
+      _checkingInputs = false;
+    }
+  }
+
   bool get _isRecording => _captureService.isRecording;
 
   Duration get _recordingElapsed {
@@ -124,10 +177,10 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (_useReceivedHold) _sourceRecorder?.source = AudioSourceType.glasses;
-    _transcriptionLanguage = _TranscriptionLanguage.fromCode(
-      widget.initialTranscriptionLanguage,
-    );
+    if (_useReceivedHold || widget.connection?.preferGlasses == true) {
+      _sourceRecorder?.source = AudioSourceType.glasses;
+    }
+    widget.connection?.startFromHold = _startFromHold;
     _store = widget.store ?? LocalNotebookAudioStore();
     _ownsTranscriptionService = widget.transcriptionService == null;
     _transcriptionService =
@@ -143,6 +196,13 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
       store: _store,
       recorder: _recorder,
     );
+    if (_sourceRecorder != null) {
+      unawaited(_refreshInputs());
+      _inputTimer = Timer.periodic(
+        const Duration(seconds: 3),
+        (_) => unawaited(_refreshInputs()),
+      );
+    }
     _ownsPlayer = widget.player == null;
     _player = widget.player ?? JustAudioNotebookAudioPlayerController();
     unawaited(
@@ -157,13 +217,15 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
   @override
   void dispose() {
     _isDisposing = true;
+    _inputTimer?.cancel();
+    widget.connection?.startFromHold = null;
     if (_startingGlasses || _useReceivedHold) {
       unawaited(GlassesAudioService.cancelButton().catchError((Object _) {}));
     }
     WidgetsBinding.instance.removeObserver(this);
     _transcriptScroll.dispose();
     _recordingTicker?.cancel();
-    unawaited(_disposeCaptureAndTranscription());
+    unawaited(_disposeCaptureAndTranscription().whenComplete(_endDeviceUse));
     if (_ownsPlayer) {
       unawaited(_player.dispose());
     } else {
@@ -241,6 +303,30 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<bool> _startFromHold() async {
+    if (!mounted ||
+        _isDisposing ||
+        _isRecordBusy ||
+        _isRecording ||
+        _sourceRecorder == null) {
+      return false;
+    }
+    setState(() {
+      _sourceRecorder!.source = AudioSourceType.glasses;
+      _selectedRecording = null;
+    });
+    unawaited(_player.stop());
+    final operation = _toggleRecording();
+    _recordingOperation = operation;
+    await operation;
+    return true;
+  }
+
+  void _endDeviceUse() {
+    _releaseDevice?.call();
+    _releaseDevice = null;
+  }
+
   Future<void> _toggleRecording() async {
     if (_isRecordBusy) return;
     final wasRecording = _isRecording;
@@ -256,6 +342,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
         _recordingTicker?.cancel();
         if (!mounted) return;
         setState(() {
+          if (_captureFailure != null) _recordError = completed.message;
           _recordings = <NotebookAudioRecording>[
             recording,
             ..._recordings.where((item) => item.id != recording.id),
@@ -267,6 +354,8 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
           Navigator.pop(context);
         }
       } else {
+        _releaseDevice = await widget.connection?.acquire();
+        if (_isDisposing) return;
         _useReceivedHold = false;
         _startingGlasses = _sourceRecorder?.source == AudioSourceType.glasses;
         try {
@@ -303,6 +392,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
       if (mounted) setState(() => _recordError = message);
       if (wasRecording) _showMessage(message);
     } finally {
+      if (!_isRecording) _endDeviceUse();
       if (wasRecording && !_isRecording) {
         _recordingTicker?.cancel();
       }
@@ -373,6 +463,8 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
       _glassesSetupMessage = 'Checking registration with Meta AI…';
     });
     try {
+      _releaseDevice = await widget.connection?.acquire();
+      if (_isDisposing) return;
       await GlassesAudioService.register();
       if (mounted) _showMessage(await GlassesAudioService.status());
     } on PlatformException catch (error) {
@@ -400,6 +492,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
         );
       }
     } finally {
+      _endDeviceUse();
       if (mounted) {
         setState(() {
           _isRecordBusy = false;
@@ -448,6 +541,8 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
   Future<void> _startRecording() async {
     _liveTranscript = '';
     _liveTranscriptionWarning = null;
+    _captureFailure = null;
+    _whisperFailed = false;
     _recordingWithoutLiveTranscript = false;
 
     final liveTranscriptionService =
@@ -471,7 +566,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
       await liveTranscriptionService.prepareLiveTranscription();
       if (_isDisposing) return;
       final startedSession = await liveTranscriptionService
-          .startLiveTranscription(language: _transcriptionLanguage.code);
+          .startLiveTranscription(language: 'auto');
       if (_isDisposing) {
         await startedSession.stop();
         return;
@@ -498,7 +593,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
           }
         },
         onError: (Object error, StackTrace stackTrace) {
-          _handleLiveTranscriptionError();
+          _handleLiveTranscriptionError(error);
         },
       );
 
@@ -511,15 +606,16 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
       }
       _liveAudioSubscription = pcm16Stream.listen(
         (chunk) {
+          if (_whisperFailed) return;
           try {
             startedSession.addAudio(chunk);
-          } on Object {
-            _handleLiveTranscriptionError();
+          } catch (error) {
+            _handleLiveTranscriptionError(error);
           }
         },
-        onError: (Object error, StackTrace stackTrace) {
-          _handleLiveTranscriptionError();
-        },
+        onError:
+            (Object error, StackTrace stackTrace) =>
+                _handleCaptureFailure(error),
       );
     } on NotebookAudioPermissionException {
       await _discardLiveSession(session);
@@ -537,7 +633,11 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
       // Recording must remain usable even when model setup or live inference
       // fails. The saved clip can still use file transcription afterward.
       _showGlassesSetup('Checking the glasses connection and microphone…');
-      await _captureService.start(widget.notebookId);
+      final stream = await _captureService.startLive(widget.notebookId);
+      _liveAudioSubscription = stream.listen(
+        (_) {},
+        onError: (Object error) => _handleCaptureFailure(error),
+      );
       _showMessage(
         'Live transcription is unavailable; Audio will still be recorded',
       );
@@ -561,8 +661,8 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
       try {
         final transcript = (await session.stop()).trim();
         if (transcript.isNotEmpty) finalTranscript = transcript;
-      } on Object {
-        _handleLiveTranscriptionError(notify: false);
+      } catch (error) {
+        _handleLiveTranscriptionError(error, notify: false);
       }
     }
     _liveAudioSubscription = null;
@@ -585,7 +685,9 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
     }
 
     final message =
-        savedRecording.hasTranscript
+        _captureFailure != null
+            ? "Capture interrupted. ${_captureFailure!} Clip saved."
+            : savedRecording.hasTranscript
             ? _liveTranscriptionWarning != null
                 ? 'Audio saved with the received transcript; transcription was interrupted'
                 : 'Audio and live transcript saved'
@@ -620,15 +722,37 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
     _liveTranscriptionSession = null;
   }
 
-  void _handleLiveTranscriptionError({bool notify = true}) {
-    final alreadyReported = _liveTranscriptionWarning != null;
-    _liveTranscriptionWarning =
-        'Live transcription stopped; the audio recording is still safe';
-    if (mounted) setState(() {});
-    if (notify && !alreadyReported) {
-      _showMessage(
-        'Live transcription stopped, but audio recording will continue',
-      );
+  void _handleLiveTranscriptionError(Object error, {bool notify = true}) {
+    if (_whisperFailed || _captureFailure != null) return;
+    _whisperFailed = true;
+    final reason =
+        error is AudioTranscriptionException
+            ? error.message
+            : 'The Whisper connection was interrupted.';
+    _liveTranscriptionWarning = '$reason Audio capture continues.';
+    if (mounted && !_isDisposing) {
+      setState(() {});
+      if (notify) _showMessage(_liveTranscriptionWarning!);
+    }
+  }
+
+  Future<void> _handleCaptureFailure(Object error) async {
+    if (_captureFailure != null || _isDisposing || !mounted) return;
+    final reason = error is PlatformException ? error.message : null;
+    setState(() {
+      _captureFailure = reason ?? 'The microphone stream was interrupted.';
+      _liveTranscriptionWarning = _captureFailure;
+    });
+    // An input error may arrive while start/resume is still completing.
+    // Finalize through the usual Stop path so the listener lease is released.
+    final pending = _recordingOperation;
+    if (_isRecordBusy && pending != null) await pending;
+    if (mounted &&
+        !_isDisposing &&
+        _captureFailure != null &&
+        _isRecording &&
+        !_isRecordBusy) {
+      _beginRecordingToggle();
     }
   }
 
@@ -681,10 +805,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
     if (recording == null || _isTranscribing) return;
     setState(() => _isTranscribing = true);
     try {
-      final updated = await _repository.transcribe(
-        recording,
-        language: _transcriptionLanguage.code,
-      );
+      final updated = await _repository.transcribe(recording, language: 'auto');
       if (!mounted) return;
       setState(() {
         _selectedRecording = updated;
@@ -859,7 +980,10 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
         padding: const EdgeInsets.fromLTRB(12, 6, 8, 4),
         child: Row(
           children: [
-            const SizedBox(width: 48),
+            if (_sourceRecorder case final recorder?)
+              _inputMenu(recorder)
+            else
+              const SizedBox(width: 48),
             Expanded(
               child: Text(
                 widget.isTextDocument ? 'Audio' : 'Recordings & Transcripts',
@@ -1083,70 +1207,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
                 _recordError!,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-            if (!_isRecording) ...[
-              if (_sourceRecorder case final sourceRecorder?) ...[
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Audio source',
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
-                ),
-                const SizedBox(height: 7),
-                _buildPicker<AudioSourceType>(
-                  key: const ValueKey('notebook_audio_source'),
-                  value: sourceRecorder.source,
-                  items: [
-                    for (final source in AudioSourceType.values)
-                      DropdownMenuItem(
-                        value: source,
-                        child: Row(
-                          children: [
-                            Icon(
-                              source == AudioSourceType.phone
-                                  ? Icons.mic_none_rounded
-                                  : Icons.bluetooth_audio_rounded,
-                              size: 20,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: Text(
-                                source == AudioSourceType.phone
-                                    ? 'Phone microphone'
-                                    : 'Ray-Ban Meta (experimental)',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                  onChanged:
-                      (source) => setState(() {
-                        sourceRecorder.source = source;
-                        _recordError = null;
-                      }),
-                ),
-                if (_sourceRecorder?.source == AudioSourceType.glasses)
-                  TextButton.icon(
-                    onPressed: _isRecordBusy ? null : _registerGlasses,
-                    icon: const Icon(Icons.link),
-                    label: const Text('Register glasses'),
-                  ),
-                const SizedBox(height: 12),
-              ],
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Transcription language',
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-              ),
-              const SizedBox(height: 7),
-              _buildLanguageSelector(),
-              const SizedBox(height: 12),
-            ],
             Center(
               child: FilledButton.icon(
                 key: const ValueKey('notebook_record_button'),
@@ -1225,13 +1285,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
     );
     return Container(
       key: const ValueKey('notebook_live_transcript_preview'),
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceOf(context),
-        border: Border.all(color: AppColors.borderOf(context)),
-        borderRadius: BorderRadius.circular(22),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1255,6 +1309,8 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
           Text(
             _sourceRecorder?.source == AudioSourceType.glasses
                 ? 'Ray-Ban Meta microphone · Short press to stop and save'
+                : _sourceRecorder?.source == AudioSourceType.bluetooth
+                ? (_externalMic?.label ?? 'Bluetooth microphone')
                 : 'Phone microphone',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
@@ -1266,7 +1322,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Live transcript · ${_transcriptionLanguage.label}',
+                    'Live transcript',
                     style: Theme.of(context).textTheme.labelLarge,
                   ),
                   const SizedBox(height: 16),
@@ -1278,13 +1334,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
                           text: provisional,
                           style: TextStyle(color: green),
                         ),
-                        if (stable.isEmpty && provisional.isEmpty)
-                          TextSpan(
-                            text:
-                                hasLiveSession
-                                    ? 'Listening… Start speaking to see text here'
-                                    : 'Recording audio; A transcript can be created after saving',
-                          ),
                       ],
                     ),
                     key: const ValueKey('notebook_live_transcript_text'),
@@ -1387,59 +1436,95 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            _isRecordBusy
-                ? 'Please wait…'
-                : 'Stop saves your clip. Save also opens its transcript.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          if (_isRecordBusy) ...[
+            const SizedBox(height: 8),
+            const LinearProgressIndicator(),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildLanguageSelector() => _buildPicker<_TranscriptionLanguage>(
-    key: const ValueKey('notebook_transcription_language'),
-    value: _transcriptionLanguage,
-    items: [
-      for (final language in _TranscriptionLanguage.values)
-        DropdownMenuItem(value: language, child: Text(language.label)),
-    ],
-    onChanged: (language) => setState(() => _transcriptionLanguage = language),
-  );
-
-  Widget _buildPicker<T>({
-    required Key key,
-    required T value,
-    required List<DropdownMenuItem<T>> items,
-    required ValueChanged<T> onChanged,
-  }) => Container(
-    key: key,
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    decoration: BoxDecoration(
-      color: AppColors.subtleSurfaceOf(context),
-      border: Border.all(color: AppColors.borderOf(context)),
-      borderRadius: BorderRadius.circular(AppRadii.control),
-    ),
-    child: DropdownButtonHideUnderline(
-      child: DropdownButton<T>(
-        value: value,
-        isExpanded: true,
-        borderRadius: BorderRadius.circular(AppRadii.control),
-        dropdownColor: AppColors.surfaceOf(context),
-        icon: const Icon(Icons.expand_more_rounded),
-        items: items,
-        onChanged:
-            _isRecordBusy || _isRecording
-                ? null
-                : (item) {
-                  if (item != null) onChanged(item);
-                },
-      ),
-    ),
-  );
+  Widget _inputMenu(SourceNotebookAudioRecorder recorder) {
+    String label(AudioSourceType source) => switch (source) {
+      AudioSourceType.phone => 'Phone microphone',
+      AudioSourceType.glasses => 'Ray-Ban Meta microphone',
+      AudioSourceType.bluetooth =>
+        _externalMic?.label.isNotEmpty == true
+            ? _externalMic!.label
+            : 'Bluetooth microphone',
+    };
+    Widget icon(AudioSourceType source, double size) => switch (source) {
+      AudioSourceType.phone => Icon(Icons.mic_none_rounded, size: size),
+      AudioSourceType.glasses => FaIcon(FontAwesomeIcons.glasses, size: size),
+      AudioSourceType.bluetooth => Icon(Icons.headset_mic_outlined, size: size),
+    };
+    final choices = [
+      AudioSourceType.phone,
+      if (_glassesConnected && recorder.source != AudioSourceType.bluetooth)
+        AudioSourceType.glasses
+      else if (_externalMic != null)
+        AudioSourceType.bluetooth,
+    ];
+    return MenuAnchor(
+      onOpen: () => unawaited(_refreshInputs()),
+      menuChildren: [
+        for (final choice in choices)
+          MenuItemButton(
+            leadingIcon: icon(choice, 18),
+            trailingIcon:
+                recorder.source == choice
+                    ? const Icon(Icons.check, size: 18)
+                    : null,
+            onPressed:
+                () => setState(() {
+                  recorder.source = choice;
+                  widget.connection?.preferGlasses =
+                      choice == AudioSourceType.glasses;
+                  if (choice == AudioSourceType.glasses) {
+                    widget.connection?.refreshListener();
+                  }
+                  _recordError = null;
+                }),
+            child: Text(label(choice)),
+          ),
+        if (_glassesConnected || _bluetoothConnected)
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.link),
+            onPressed: _registerGlasses,
+            child: const Text('Register glasses'),
+          ),
+      ],
+      builder:
+          (_, menu, __) => IconButton(
+            key: const ValueKey('notebook_audio_source'),
+            tooltip: 'Choose input · ${label(recorder.source)}',
+            icon: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                icon(recorder.source, 21),
+                if (choices.length > 1) ...[
+                  const SizedBox(width: 4),
+                  IconTheme(
+                    data: IconThemeData(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    child: icon(
+                      choices.firstWhere((item) => item != recorder.source),
+                      16,
+                    ),
+                  ),
+                ],
+                const Icon(Icons.arrow_drop_down, size: 15),
+              ],
+            ),
+            onPressed:
+                _isRecording || _isRecordBusy
+                    ? null
+                    : () => menu.isOpen ? menu.close() : menu.open(),
+          ),
+    );
+  }
 
   Widget _buildRecordingDetail(NotebookAudioRecording recording) => Column(
     children: [
@@ -1547,11 +1632,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
                     ),
                   ),
                   const SizedBox(height: 18),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 300),
-                    child: _buildLanguageSelector(),
-                  ),
-                  const SizedBox(height: 12),
                   FilledButton.icon(
                     key: const ValueKey('notebook_transcribe_button'),
                     onPressed: _transcribeSelected,
