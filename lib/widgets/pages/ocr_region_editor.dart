@@ -16,6 +16,7 @@ Future<File?> selectOcrRegion(
   OcrLanguage language = OcrLanguage.english,
   ValueChanged<OcrLanguage>? onLanguageChanged,
   VoidCallback? onRetakeRequested,
+  bool addToBatch = false,
 }) async {
   if (!context.mounted) return null;
   // Enter the crop route before decoding, so returning from the camera cannot
@@ -27,6 +28,7 @@ Future<File?> selectOcrRegion(
           language: language,
           onLanguageChanged: onLanguageChanged,
           onRetakeRequested: onRetakeRequested,
+          addToBatch: addToBatch,
         ),
   );
   final region = await Navigator.of(context).push<Rect>(route);
@@ -92,11 +94,13 @@ class _OcrRegionPage extends StatefulWidget {
     required this.language,
     this.onLanguageChanged,
     this.onRetakeRequested,
+    required this.addToBatch,
   });
   final String path;
   final OcrLanguage language;
   final ValueChanged<OcrLanguage>? onLanguageChanged;
   final VoidCallback? onRetakeRequested;
+  final bool addToBatch;
   @override
   State<_OcrRegionPage> createState() => _OcrRegionPageState();
 }
@@ -138,6 +142,7 @@ class _OcrRegionPageState extends State<_OcrRegionPage> {
         language: widget.language,
         onLanguageChanged: widget.onLanguageChanged,
         onRetakeRequested: widget.onRetakeRequested,
+        addToBatch: widget.addToBatch,
       );
     }
     return Scaffold(
@@ -186,11 +191,13 @@ class OcrRegionEditor extends StatefulWidget {
     this.language = OcrLanguage.english,
     this.onLanguageChanged,
     this.onRetakeRequested,
+    this.addToBatch = false,
   });
   final ui.Image image;
   final OcrLanguage language;
   final ValueChanged<OcrLanguage>? onLanguageChanged;
   final VoidCallback? onRetakeRequested;
+  final bool addToBatch;
   @override
   State<OcrRegionEditor> createState() => OcrRegionEditorState();
 }
@@ -211,8 +218,14 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
       context: context,
       builder:
           (context) => AlertDialog(
-            title: const Text('Discard this scan?'),
-            content: const Text('Your note will stay unchanged'),
+            title: Text(
+              widget.addToBatch ? 'Discard this photo?' : 'Discard this scan?',
+            ),
+            content: Text(
+              widget.addToBatch
+                  ? 'Your other images will stay in the batch'
+                  : 'Your note will stay unchanged',
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -220,7 +233,9 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Discard scan'),
+                child: Text(
+                  widget.addToBatch ? 'Discard photo' : 'Discard scan',
+                ),
               ),
             ],
           ),
@@ -400,7 +415,9 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Edit before adding to your note',
+                      widget.addToBatch
+                          ? 'Frame the text you want in your study notes'
+                          : 'Edit before adding to your note',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
@@ -420,7 +437,9 @@ class OcrRegionEditorState extends State<OcrRegionEditor> {
                       // The frame enforces a minimum crop size during gestures.
                       onPressed: () => Navigator.pop(context, region),
                       icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-                      label: const Text('Extract text'),
+                      label: Text(
+                        widget.addToBatch ? 'Add photo' : 'Extract text',
+                      ),
                     ),
                   ],
                 ),

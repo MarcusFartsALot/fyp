@@ -117,7 +117,11 @@ class AiImageBatch {
         onProgress(i, paths.length);
         String text;
         try {
-          text = await recognizeMlKitText(recognizer, paths[i]);
+          text = await recognizeMlKitText(
+            recognizer,
+            paths[i],
+            usePageLayout: true,
+          );
         } catch (_) {
           if (cancelled()) throw const AiNotesCancelled();
           throw AiNotesException(
@@ -125,9 +129,9 @@ class AiImageBatch {
           );
         }
         if (cancelled()) throw const AiNotesCancelled();
-        if (text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length < 8) {
+        if (text.trim().isEmpty) {
           throw AiNotesException(
-            'Image ${i + 1} has too little readable text\nRetake it or remove it',
+            'No readable text found in image ${i + 1}\nRetake it or remove it',
           );
         }
         if (text.length > 40000) {

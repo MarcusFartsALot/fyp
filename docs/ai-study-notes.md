@@ -67,11 +67,13 @@ When AI notes are added to a document, SQLite saves the document content and que
 | --- | --- |
 | `capture_sessions` | Originating document, device type and session times |
 | `image_captures` | Source order, camera/gallery/glasses origin, image metadata and OCR text |
-| `audio_captures` | Source order, recording size, duration and selected transcript |
+| `audio_captures` | Source order, recording size, duration and file reference |
 | `structured_notes` | Session link, raw output, formatted content, version and available model metadata |
 | Private Storage buckets `image-captures` and `audio-captures` | Source files under `owner/document/session/source` |
 
 Uploads retry using the same IDs and object paths. After Supabase confirms the note, the app removes its local upload copies. Cancelling before saving leaves the gallery originals and saved recordings intact and queues no capture history.
+
+The audio transcript stays with its local recording. The live audio capture table has no column for transcript text.
 
 ### Deletion and retention
 

@@ -12,7 +12,9 @@ import 'package:jm_notes/data/structured_ocr.dart';
 import 'package:jm_notes/services/ai_image_batch.dart';
 import 'package:jm_notes/services/ai_notes_canvas_layout.dart';
 import 'package:jm_notes/services/ai_notes_client.dart';
+import 'package:jm_notes/services/ocr_image_file.dart';
 import 'package:jm_notes/widgets/pages/ai_notes_flow.dart';
+import 'support/pump_with_io.dart';
 
 const doc = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const job = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -189,7 +191,7 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final results = [
-      'Chapter 7: Ordinary words in a title\nA word split\nin the source',
+      'Salt dissolves in water',
       '# A literal label\n2. This line contains enough words for this image',
     ];
     var calls = 0;
@@ -210,6 +212,93 @@ void main() {
     expect(sources, results);
     expect(batch.captureSources(sources).map((source) => source.text), results);
     expect(closed, 1);
+  });
+
+  test('AI OCR keeps slide cards together in row order', () async {
+    const channel = MethodChannel('google_mlkit_text_recognizer');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    Map<String, Object> block(String text, Rect box) => {
+      'text': text,
+      'rect': {
+        'left': box.left,
+        'top': box.top,
+        'right': box.right,
+        'bottom': box.bottom,
+      },
+      'recognizedLanguages': <String>[],
+      'points': <Object>[],
+      'lines': <Object>[],
+    };
+    // ML Kit read the left column first on the captured 2×2 slide.
+    final title = block(
+      'Activity-based classification',
+      const Rect.fromLTRB(33, 16, 496, 48),
+    );
+    final corrections = block(
+      'Corrections',
+      const Rect.fromLTRB(256, 176, 377, 191),
+    );
+    final correctionText = block(
+      'Address a difference between expected\nand actual behaviour.',
+      const Rect.fromLTRB(74, 211, 554, 246),
+    );
+    final reactive = block('Reactive', const Rect.fromLTRB(272, 401, 361, 416));
+    final reactiveText = block(
+      'Respond to detected problems\nor environmental change.',
+      const Rect.fromLTRB(73, 437, 539, 472),
+    );
+    final enhancements = block(
+      'Enhancements',
+      const Rect.fromLTRB(805, 165, 960, 181),
+    );
+    final enhancementText = block(
+      'Add requirements or improve implementation\nwithin existing requirements.',
+      const Rect.fromLTRB(641, 201, 1047, 256),
+    );
+    final proactive = block(
+      'Proactive',
+      const Rect.fromLTRB(834, 401, 932, 416),
+    );
+    final proactiveText = block(
+      'Improve the system\nor reduce future risks.',
+      const Rect.fromLTRB(639, 437, 1107, 469),
+    );
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'vision#closeTextRecognizer') return null;
+      return {
+        'text': '',
+        'blocks': [
+          title,
+          corrections,
+          correctionText,
+          reactive,
+          reactiveText,
+          enhancements,
+          enhancementText,
+          proactive,
+          proactiveText,
+        ],
+      };
+    });
+    final batch = AiImageBatch()..paths.add('/local/slide.png');
+    final sources = await batch.recognize(
+      cancelled: () => false,
+      onProgress: (_, _) {},
+    );
+    final expected = [
+      title,
+      corrections,
+      correctionText,
+      enhancements,
+      enhancementText,
+      reactive,
+      reactiveText,
+      proactive,
+      proactiveText,
+    ].map((block) => block['text']).join('\n\n');
+    expect(sources.single, expected);
   });
 
   test('lost POST response retries the same request ID', () async {
@@ -332,7 +421,7 @@ void main() {
 
   Future<void> mount(
     WidgetTester tester,
-    Batch batch,
+    AiImageBatch batch,
     Client client,
     Future<void> Function(AiNotesResult) save, {
     Brightness brightness = Brightness.dark,
@@ -376,6 +465,89 @@ void main() {
     await tester.ensureVisible(find.text('Create study notes'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('AI camera adds only an accepted crop to the image batch', (
+    tester,
+  ) async {
+    final source = File('test/fixtures/ocr_input.png').absolute;
+    final temporary = Directory.systemTemp.createTempSync('jm-ai-camera-');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const permissions = MethodChannel(
+      'flutter.baseflow.com/permissions/methods',
+    );
+    const picker = MethodChannel('plugins.flutter.io/image_picker');
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    messenger.setMockMethodCallHandler(permissions, (call) async {
+      expect(call.method, 'requestPermissions');
+      return {for (final permission in call.arguments as List) permission: 1};
+    });
+    messenger.setMockMethodCallHandler(picker, (call) async {
+      expect(call.method, 'pickImage');
+      return source.path;
+    });
+    messenger.setMockMethodCallHandler(paths, (_) async => temporary.path);
+    addTearDown(() {
+      for (final channel in [permissions, picker, paths]) {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    });
+
+    final batch = AiImageBatch();
+    await mount(tester, batch, Client(), (_) async {});
+    bool hasCropTemporary() =>
+        temporary.listSync().any((entry) => entry.path.contains('jm-ocr-'));
+
+    Future<void> openCrop() async {
+      await tester.ensureVisible(find.text('Camera'));
+      await tester.tap(find.text('Camera'));
+      await pumpWithIo(tester);
+      expect(find.text('Add photo'), findsOneWidget);
+    }
+
+    await openCrop();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard photo'));
+    await tester.pumpAndSettle();
+    expect(batch.paths, isEmpty);
+
+    await openCrop();
+    await tester.drag(
+      find.byKey(const ValueKey('ocr_corner_0')),
+      const Offset(40, 35),
+    );
+    await tester.tap(find.text('Add photo'));
+    await pumpWithIo(tester);
+    for (
+      var i = 0;
+      i < 100 && (batch.paths.isEmpty || hasCropTemporary());
+      i++
+    ) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    expect(batch.paths, hasLength(1));
+    expect(hasCropTemporary(), isFalse);
+    await tester.runAsync(() async {
+      final original = await decodeOcrFile(source.path);
+      final cropped = await decodeOcrFile(batch.paths.single);
+      try {
+        expect(cropped.width, lessThan(original.width));
+        expect(cropped.height, lessThan(original.height));
+        expect(batch.captureSources(['text']).single.kind, 'camera');
+      } finally {
+        original.dispose();
+        cropped.dispose();
+      }
+    });
+    await pumpWithIo(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpWithIo(tester);
+  });
 
   testWidgets('automatic OCR to save uses no review step on small screens', (
     tester,

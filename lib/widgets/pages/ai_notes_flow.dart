@@ -17,6 +17,7 @@ import '../notebook/notebook_ai_sheet.dart';
 import '../notebook/notebook_tool_sheets.dart';
 import 'ai_notes_presentation.dart';
 import 'glasses_camera_launcher_screen.dart';
+import 'ocr_region_editor.dart';
 
 PageRoute<T> _fadeRoute<T>(WidgetBuilder builder) => PageRouteBuilder<T>(
   pageBuilder: (context, _, __) => builder(context),
@@ -218,6 +219,7 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
       _error = null;
     });
     GlassesCapture? capture;
+    File? cameraRegion;
     try {
       List<String> paths;
       if (source == 'glasses') {
@@ -240,7 +242,13 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
         }
         if (!mounted || _cancelled) return;
         final picked = await _picker.pickImage(source: ImageSource.camera);
-        paths = picked == null ? [] : [picked.path];
+        if (picked == null || !mounted || _cancelled) return;
+        cameraRegion = await selectOcrRegion(
+          context,
+          picked.path,
+          addToBatch: true,
+        );
+        paths = cameraRegion == null ? [] : [cameraRegion.path];
       } else {
         paths = (await _picker.pickMultiImage()).map((p) => p.path).toList();
       }
@@ -258,8 +266,18 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
         );
       }
     } finally {
-      await capture?.dispose();
-      if (mounted) setState(() => _adding = false);
+      try {
+        await capture?.dispose();
+        if (cameraRegion != null) {
+          try {
+            await cameraRegion.parent.delete(recursive: true);
+          } on FileSystemException {
+            // The temporary directory may already have been reclaimed.
+          }
+        }
+      } finally {
+        if (mounted) setState(() => _adding = false);
+      }
     }
   }
 
