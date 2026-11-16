@@ -74,7 +74,41 @@ class MemoryNotebookRepository implements NotebookRepository {
     required NotePage page,
     required List<NotebookPage> generated,
     AiNotesResult? aiResult,
+    String? targetPageId,
   }) async {
+    if (targetPageId != null) {
+      final target = snapshot.pages.firstWhere(
+        (page) => page.id == targetPageId,
+      );
+      final updated = target.copyWith(
+        elements: [...target.elements, ...generated.first.elements],
+      );
+      final overflow = [
+        for (var i = 1; i < generated.length; i++)
+          generated[i].copyWith(pageNumber: target.pageNumber + i),
+      ];
+      final saved = [
+        updated,
+        ...overflow,
+        ...snapshot.pages
+            .where((page) => page.pageNumber > target.pageNumber)
+            .map(
+              (page) =>
+                  page.copyWith(pageNumber: page.pageNumber + overflow.length),
+            ),
+      ];
+      snapshot = NotebookSnapshot(
+        notebook: snapshot.notebook,
+        pages: [
+          ...snapshot.pages.where(
+            (page) => page.pageNumber < target.pageNumber,
+          ),
+          ...saved,
+        ],
+      );
+      changes.add(snapshot);
+      return saved;
+    }
     final existing =
         snapshot.pages
             .where((p) => generated.any((g) => p.id == g.id))
@@ -508,7 +542,7 @@ void main() {
 
   for (final quickNote in [false, true]) {
     testWidgets(
-      'AI notes append movable pages in the same document: quick=$quickNote',
+      'AI notes insert into the selected page in the same document: quick=$quickNote',
       (tester) async {
         final flow = FakeAiNotesFlow(repeatDelivery: true);
         await pumpEditor(
@@ -521,13 +555,19 @@ void main() {
             repository.snapshot.pages.first.elements.first.toJson();
         await tester.tap(find.byTooltip('Ask AI'));
         await tester.pumpAndSettle();
+        expect(find.text('Choose a page'), findsOneWidget);
+        final target = repository.snapshot.pages[1];
+        await tester.tap(find.byKey(ValueKey('summary_target_${target.id}')));
+        await tester.pumpAndSettle();
         expect(flow.documents, [page.id]);
-        expect(repository.snapshot.pages, hasLength(4));
+        expect(repository.snapshot.pages, hasLength(3));
         expect(
           repository.snapshot.pages.first.elements.first.toJson(),
           original,
         );
-        final generated = repository.snapshot.pages.last;
+        final generated = repository.snapshot.pages.firstWhere(
+          (page) => page.id == target.id,
+        );
         expect(generated.notebookId, page.id);
         expect(
           generated.elements.whereType<TextElement>().any(

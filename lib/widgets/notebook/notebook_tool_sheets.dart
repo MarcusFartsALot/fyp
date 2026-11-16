@@ -24,9 +24,13 @@ class NotebookSettingsSheet extends StatelessWidget {
     super.key,
     required this.title,
     required this.children,
+    this.showBackButton = false,
+    this.onBack,
   });
   final String title;
   final List<Widget> children;
+  final bool showBackButton;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) => Builder(
@@ -70,10 +74,18 @@ class NotebookSettingsSheet extends StatelessWidget {
                       child: Row(
                         children: [
                           IconButton.filledTonal(
-                            key: const ValueKey('notebook_sheet_close'),
-                            tooltip: 'Close',
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(Icons.close),
+                            key: ValueKey(
+                              showBackButton
+                                  ? 'notebook_sheet_back'
+                                  : 'notebook_sheet_close',
+                            ),
+                            tooltip: showBackButton ? 'Back' : 'Close',
+                            onPressed: onBack ?? () => Navigator.pop(context),
+                            icon: Icon(
+                              showBackButton
+                                  ? Icons.arrow_back_rounded
+                                  : Icons.close,
+                            ),
                           ),
                           Expanded(
                             child: Text(

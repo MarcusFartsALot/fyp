@@ -1386,6 +1386,72 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                   'Save your current page before adding the AI notes',
                 );
               }
+              if (!mounted) throw const AiNotesCancelled();
+              if (_pages.any(
+                (page) => page.elements.any(
+                  (element) => element.id.startsWith('ai-${result.jobId}-'),
+                ),
+              )) {
+                return;
+              }
+              final targetId = await showJMBottomSheet<String>(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder:
+                    (sheetContext) => NotebookSettingsSheet(
+                      title: 'Choose a page',
+                      showBackButton: true,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            'Notes are added after existing content. Longer summaries continue on new pages after your selection.',
+                          ),
+                        ),
+                        for (final target in _pages.where(
+                          (page) =>
+                              page.deletedAt == null &&
+                              !NotebookPageSettings.of(page.elements).trashed,
+                        ))
+                          ListTile(
+                            key: ValueKey('summary_target_${target.id}'),
+                            leading: const Icon(Icons.description_outlined),
+                            title: Text('Page ${target.pageNumber}'),
+                            subtitle:
+                                NotebookPageSettings.of(
+                                      target.elements,
+                                    ).outline.isEmpty
+                                    ? null
+                                    : Text(
+                                      NotebookPageSettings.of(
+                                        target.elements,
+                                      ).outline,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                            trailing:
+                                target.id == _currentPageId
+                                    ? const Icon(Icons.check_rounded)
+                                    : null,
+                            onTap: () => Navigator.pop(sheetContext, target.id),
+                          ),
+                      ],
+                    ),
+              );
+              if (targetId == null || !mounted) throw const AiNotesCancelled();
+              if (ref.read(currentUserProvider)?.id != widget.page.userId) {
+                throw const AiNotesException(
+                  'Your account changed. Reopen AI study notes.',
+                );
+              }
+              final target =
+                  _pages.where((page) => page.id == targetId).firstOrNull;
+              if (target == null) {
+                throw const AiNotesException(
+                  'The selected page is no longer available.',
+                );
+              }
               final now = DateTime.now().toUtc();
               final prototype = NotebookPage.paper(
                 id: 'layout',
@@ -1396,7 +1462,12 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
               );
               final content = layoutAiNotes(
                 result,
-                pageAspectRatio: notebookDisplayRatio(notebook, prototype),
+                pageAspectRatio: notebookDisplayRatio(notebook, target),
+                existingElements: target.elements,
+                continuationAspectRatio: notebookDisplayRatio(
+                  notebook,
+                  prototype,
+                ),
               );
               if (content.isEmpty) {
                 throw const AiNotesException('The AI returned no notes to add');
@@ -1420,6 +1491,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                     page: widget.page,
                     generated: generated,
                     aiResult: result,
+                    targetPageId: targetId,
                   );
               if (result.sources.isNotEmpty) {
                 unawaited(

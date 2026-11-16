@@ -5,8 +5,127 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/data/page_model.dart';
 import 'package:jm_notes/widgets/pages/glasses_recording_host.dart';
 import 'package:jm_notes/widgets/notebook/notebook_audio_sheet.dart';
+import 'package:jm_notes/widgets/pages/glasses_capture_illustration.dart';
+import 'package:jm_notes/widgets/pages/glasses_connection_sheet.dart';
+import 'package:jm_notes/widgets/common/glasses_connection_icon.dart';
+import 'package:jm_notes/theme/app_theme.dart';
 
 void main() {
+  testWidgets(
+    'connection failures appear only after Connect and recover to green',
+    (tester) async {
+      const channel = MethodChannel('jm_notes/glasses_audio');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final status = ValueNotifier(GlassesButtonStatus.ready);
+      var reachable = false;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'connectionInfo') {
+          if (!reachable) {
+            throw PlatformException(
+              code: 'connection_unknown',
+              message:
+                  'Could not check the connection. Open Meta AI and check the glasses pairing.',
+            );
+          }
+          return {'registered': true, 'permitted': true, 'connected': true};
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        status.dispose();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: GlassesConnectionSheet(
+              status: status,
+              register: () async {},
+              retryButton: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.text('Could not connect'), findsNothing);
+      expect(find.textContaining('Open Meta AI'), findsNothing);
+      expect(find.text('Check again'), findsNothing);
+      expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
+      await tester.tap(find.text('Connect'));
+      await tester.pump();
+      expect(find.text('Could not connect'), findsOneWidget);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.error_outline_rounded)).color,
+        AppColors.error,
+      );
+      expect(find.textContaining('Open Meta AI'), findsNothing);
+      reachable = true;
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not connect'), findsNothing);
+      expect(find.text('Connected'), findsOneWidget);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.check_circle_rounded)).color,
+        AppColors.success,
+      );
+      expect(
+        tester.widget<Text>(find.text('Connected')).style?.color,
+        AppColors.success,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('registered glasses can reconnect from the connection panel', (
+    tester,
+  ) async {
+    const channel = MethodChannel('jm_notes/glasses_audio');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final status = ValueNotifier(GlassesButtonStatus.waiting);
+    var connected = false;
+    var retries = 0;
+    var registrations = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'connectionInfo') {
+        return {'registered': true, 'permitted': true, 'connected': connected};
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      status.dispose();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GlassesConnectionSheet(
+            status: status,
+            register: () async {
+              registrations++;
+            },
+            retryButton: () {
+              retries++;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Connect'));
+    await tester.pump();
+    expect(retries, 1);
+    expect(registrations, 0);
+    expect(find.text('Connected'), findsNothing);
+    expect(find.text('Connect'), findsOneWidget);
+    connected = true;
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected'), findsOneWidget);
+    expect(find.text('Connect'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'Home registers disconnected glasses and inspecting an established link keeps the button armed',
     (tester) async {
@@ -48,10 +167,20 @@ void main() {
       await tester.pump();
       final icon = find.byKey(const ValueKey('home_glasses_connection'));
       await tester.tap(icon);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(GlassesCaptureIllustration), findsOneWidget);
+      expect(
+        tester
+            .widget<GlassesCaptureIllustration>(
+              find.byType(GlassesCaptureIllustration),
+            )
+            .animate,
+        isTrue,
+      );
+      await tester.tap(find.text('Connect'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Register glasses'));
-      await tester.pumpAndSettle();
-      expect(find.text('Connection is already established.'), findsOneWidget);
+      expect(find.text('Connected'), findsOneWidget);
       expect(
         find.text('Capture button ready. Hold to record audio.'),
         findsOneWidget,
@@ -60,8 +189,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(icon);
       await tester.pumpAndSettle();
-      expect(find.text('Register glasses'), findsNothing);
-      expect(find.text('Connection is already established.'), findsOneWidget);
+      expect(find.text('Connect'), findsNothing);
+      expect(find.text('Connected'), findsOneWidget);
       expect(calls.where((method) => method == 'register'), hasLength(1));
       expect(calls.where((method) => method == 'armButton'), hasLength(1));
       expect(calls, isNot(contains('stop')));

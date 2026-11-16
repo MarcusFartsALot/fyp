@@ -281,10 +281,12 @@ void main() {
       await capture(tester, 'textdoc-format');
       await tester.tap(find.byKey(const ValueKey('notebook_sheet_close')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Outlines and audio'));
+      await tester.tap(find.byTooltip('Outlines'));
       await tester.pumpAndSettle();
       expect(find.text('Outlines'), findsOneWidget);
       expect(find.text('A section'), findsOneWidget);
+      expect(find.byTooltip('Audio'), findsNothing);
+      expect(find.byIcon(Icons.mic_none), findsNothing);
       await tester.tap(find.byKey(const ValueKey('notebook_sheet_close')));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Share and export'));

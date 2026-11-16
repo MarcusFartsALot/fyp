@@ -1081,7 +1081,6 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
       TextDocOutlineSheet(
         title: _documentTitle,
         entries: textDocOutline(_controller.document.toDelta().toJson()),
-        onAudio: _showAudio,
         onJump: (offset) {
           if (offset < 0) {
             _editorScrollController.animateTo(
@@ -1141,7 +1140,6 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
                 isTextDocument: true,
                 startRecording: startRecording,
                 connection: connection,
-                onPagesPressed: _showOutlines,
               ),
             ),
       );
@@ -1279,7 +1277,7 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
               onOutlines: _showOutlines,
               onFormat: _showFormat,
               onTable: _insertTable,
-              onAudio: _recordAudio,
+              onAudio: _showAudio,
               onImageToText: () => _scanText(documentMode: true),
               onAskAi: _showAiNotes,
               onShare: _showShare,

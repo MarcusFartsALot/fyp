@@ -971,6 +971,7 @@ class LocalDatabase {
     required String userId,
     required List<NotebookPage> pages,
     CaptureHistory? capture,
+    String? targetPageId,
   }) async {
     if (pages.isEmpty ||
         pages.length > 60 ||
@@ -990,6 +991,123 @@ class LocalDatabase {
         throw StateError('This document is no longer available');
       }
       await _queueCapture(txn, capture, notebookId);
+      if (targetPageId != null) {
+        final rows = await txn.query(
+          'notebook_pages',
+          where: 'notebook_id = ?',
+          whereArgs: [notebookId],
+          orderBy: 'page_number',
+        );
+        final current = rows.map(NotebookPage.fromLocalMap).toList();
+        final target =
+            current
+                .where(
+                  (page) => page.id == targetPageId && page.deletedAt == null,
+                )
+                .firstOrNull;
+        if (target == null) {
+          throw StateError('The selected page is no longer available');
+        }
+        final ids =
+            pages
+                .expand((page) => page.elements)
+                .map((element) => element.id)
+                .toSet();
+        if (ids.isEmpty) throw StateError('No notes to insert');
+        final existingIds =
+            current
+                .expand((page) => page.elements)
+                .map((element) => element.id)
+                .toSet();
+        if (ids.every(existingIds.contains)) {
+          return (
+            pages: [
+              target,
+              ...current.where(
+                (page) =>
+                    page.id != target.id &&
+                    page.deletedAt == null &&
+                    page.elements.any((element) => ids.contains(element.id)),
+              ),
+            ],
+            inserted: false,
+          );
+        }
+        if (ids.any(existingIds.contains)) {
+          throw StateError('These notes were already partially added');
+        }
+        final now = DateTime.now().toUtc();
+        final saved = <NotebookPage>[];
+        final overflow = pages.length - 1;
+        if (overflow > 0) {
+          final rows = await txn.query(
+            'notebooks',
+            where: 'page_id = ?',
+            whereArgs: [notebookId],
+          );
+          if (rows.isNotEmpty) {
+            final notebook = Notebook.fromLocalMap(rows.single);
+            final updated = notebook.copyWith(
+              orderSyncPending: true,
+              updatedAt: now,
+              syncStatus:
+                  notebook.syncStatus == SyncStatus.pendingCreate
+                      ? SyncStatus.pendingCreate
+                      : SyncStatus.pendingUpdate,
+            );
+            await txn.update(
+              'notebooks',
+              updated.toLocalMap(),
+              where: 'page_id = ?',
+              whereArgs: [notebookId],
+            );
+          }
+        }
+        // Move highest numbers first to preserve the notebook's unique order.
+        for (final page in current.reversed.where(
+          (page) => page.pageNumber > target.pageNumber,
+        )) {
+          if (overflow == 0) break;
+          final shifted = page.copyWith(
+            pageNumber: page.pageNumber + overflow,
+            revision: page.revision + 1,
+            updatedAt: now,
+            syncStatus:
+                page.syncStatus == SyncStatus.synced
+                    ? SyncStatus.pendingUpdate
+                    : page.syncStatus,
+          );
+          await txn.update(
+            'notebook_pages',
+            shifted.toLocalMap(),
+            where: 'id = ?',
+            whereArgs: [page.id],
+          );
+          if (shifted.deletedAt == null) saved.add(shifted);
+        }
+        final updated = target.copyWith(
+          elements: [...target.elements, ...pages.first.elements],
+          revision: target.revision + 1,
+          updatedAt: now,
+          syncStatus:
+              target.syncStatus == SyncStatus.pendingCreate
+                  ? SyncStatus.pendingCreate
+                  : SyncStatus.pendingUpdate,
+        );
+        await txn.update(
+          'notebook_pages',
+          updated.toLocalMap(),
+          where: 'id = ?',
+          whereArgs: [target.id],
+        );
+        final inserted = <NotebookPage>[];
+        for (var i = 1; i < pages.length; i++) {
+          final page = pages[i].copyWith(pageNumber: target.pageNumber + i);
+          await txn.insert('notebook_pages', page.toLocalMap());
+          inserted.add(page);
+        }
+        return (pages: [updated, ...inserted, ...saved], inserted: true);
+      }
       final existing = <NotebookPage>[];
       for (final page in pages) {
         final rows = await txn.query(

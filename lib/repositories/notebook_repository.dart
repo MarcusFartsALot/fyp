@@ -258,6 +258,7 @@ class NotebookRepository {
     required NotePage page,
     required List<NotebookPage> generated,
     AiNotesResult? aiResult,
+    String? targetPageId,
   }) async {
     if (page.pageType != PageType.notebook &&
         page.pageType != PageType.quicknote) {
@@ -272,6 +273,7 @@ class NotebookRepository {
         userId: page.userId,
         pages: generated,
         capture: capture,
+        targetPageId: targetPageId,
       );
     } catch (_) {
       await historyRepository.discardUncommitted(capture);

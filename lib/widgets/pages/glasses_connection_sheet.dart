@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../services/audio_input_service.dart';
+import '../../theme/app_theme.dart';
 import '../common/glasses_connection_icon.dart';
+import 'glasses_capture_illustration.dart';
 
 class GlassesConnectionSheet extends StatefulWidget {
   const GlassesConnectionSheet({
@@ -24,11 +25,16 @@ class GlassesConnectionSheet extends StatefulWidget {
 
 class _GlassesConnectionSheetState extends State<GlassesConnectionSheet> {
   GlassesConnectionInfo? _info;
-  String? _checkError;
-  String? _registrationError;
+  bool _connectionFailed = false;
   Timer? _timer;
   bool _checking = false;
   bool _registering = false;
+  bool _isConnected(GlassesConnectionInfo? info) =>
+      info != null &&
+      info.registered &&
+      info.connected &&
+      info.permitted &&
+      !info.needsAndroidAccess;
   bool get _supported =>
       kDebugMode && defaultTargetPlatform == TargetPlatform.android;
 
@@ -52,14 +58,13 @@ class _GlassesConnectionSheetState extends State<GlassesConnectionSheet> {
       if (mounted && !_registering) {
         setState(() {
           _info = info;
-          _checkError = null;
+          if (_isConnected(info)) _connectionFailed = false;
         });
       }
-    } on Exception catch (e) {
+    } on Exception {
       if (mounted && !_registering) {
         setState(() {
           _info = null;
-          _checkError = _message(e);
         });
       }
     } finally {
@@ -67,29 +72,40 @@ class _GlassesConnectionSheetState extends State<GlassesConnectionSheet> {
     }
   }
 
-  String _message(Exception e) =>
-      e is PlatformException && e.message != null
-          ? e.message!
-          : 'Could not check the glasses. Open Meta AI and check the pairing.';
-
   Future<void> _register() async {
     if (_registering) return;
     setState(() {
       _registering = true;
-      _registrationError = null;
+      _connectionFailed = false;
     });
     try {
       // Recheck before taking ownership of DAT. A ready listener must keep
       // receiving holds while this sheet is open.
       final latest = await GlassesAudioService.connectionInfo();
       if (!mounted) return;
-      if (!latest.registered || !latest.permitted) await widget.register();
-    } on Exception catch (e) {
-      if (mounted) setState(() => _registrationError = _message(e));
+      if (latest.needsAndroidAccess ||
+          !latest.registered ||
+          !latest.permitted) {
+        await widget.register();
+      }
+      if (mounted) widget.retryButton();
+      final info = await GlassesAudioService.connectionInfo();
+      if (mounted) {
+        setState(() {
+          _info = info;
+          _connectionFailed = !_isConnected(info);
+        });
+      }
+    } on Exception {
+      if (mounted) {
+        setState(() {
+          _info = null;
+          _connectionFailed = true;
+        });
+      }
     } finally {
       if (mounted) {
         setState(() => _registering = false);
-        await _refresh();
       }
     }
   }
@@ -100,31 +116,14 @@ class _GlassesConnectionSheetState extends State<GlassesConnectionSheet> {
     super.dispose();
   }
 
-  String _connectionMessage(GlassesConnectionInfo? info) {
-    if (_registering) return 'Complete registration in Meta AI…';
-    if (info == null) return _checkError ?? 'Checking glasses…';
-    if (info.needsAndroidAccess) {
-      return 'Allow Nearby devices, camera and microphone access to check your glasses.';
-    }
-    if (info.registered && info.connected) {
-      return 'Connection is already established.';
-    }
-    if (info.registered) {
-      return 'App registered. Connect your glasses in Meta AI.';
-    }
-    if (info.connected) {
-      return 'Glasses connected. Register J&M Notes to use them.';
-    }
-    return 'Pair your glasses in Meta AI, then register J&M Notes.';
-  }
-
   @override
   Widget build(BuildContext context) {
     final info = _info;
+    final connected = _isConnected(info);
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -147,7 +146,72 @@ class _GlassesConnectionSheetState extends State<GlassesConnectionSheet> {
             if (!_supported)
               const Text('Glasses recording requires the Android debug build.')
             else ...[
-              Text(_connectionMessage(info)),
+              const SizedBox(height: 4),
+              Center(
+                child: GlassesCaptureIllustration(
+                  animate: !connected || _registering,
+                  width: 200,
+                ),
+              ),
+              if (connected && !_registering)
+                Semantics(
+                  liveRegion: true,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.check_circle_rounded,
+                        color: AppColors.success,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Connected',
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          color: AppColors.success,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Center(
+                    child: FilledButton(
+                      key: const ValueKey('glasses_connect'),
+                      onPressed: _registering ? null : _register,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(112, 44),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 12,
+                        ),
+                      ),
+                      child: const Text('Connect'),
+                    ),
+                  ),
+                ),
+                if (_connectionFailed && !_registering) ...[
+                  const SizedBox(height: 8),
+                  Semantics(
+                    liveRegion: true,
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          color: AppColors.error,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Could not connect',
+                          style: TextStyle(color: AppColors.error),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
               if (info != null &&
                   info.connected &&
                   info.registered &&
@@ -159,7 +223,7 @@ class _GlassesConnectionSheetState extends State<GlassesConnectionSheet> {
                       (_, status, __) => Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 8),
                           Text(
                             status == GlassesButtonStatus.ready
                                 ? 'Capture button ready. Hold to record audio.'
@@ -174,27 +238,6 @@ class _GlassesConnectionSheetState extends State<GlassesConnectionSheet> {
                             ),
                         ],
                       ),
-                ),
-              if (info != null && (!info.registered || !info.permitted)) ...[
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: _registering ? null : _register,
-                  child: Text(
-                    info.registered || info.needsAndroidAccess
-                        ? 'Allow recording access'
-                        : 'Register glasses',
-                  ),
-                ),
-              ],
-              if (_checkError != null)
-                TextButton(
-                  onPressed: _refresh,
-                  child: const Text('Check again'),
-                ),
-              if (_registrationError != null)
-                Text(
-                  _registrationError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
             ],
           ],

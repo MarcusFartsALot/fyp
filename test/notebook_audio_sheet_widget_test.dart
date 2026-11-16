@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel, PlatformException;
+import 'package:flutter/services.dart'
+    show MethodChannel, PlatformException, TextInputAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/data/notebook_audio_recording.dart';
 import 'package:jm_notes/services/audio_transcription_service.dart';
@@ -17,6 +18,95 @@ import 'package:jm_notes/theme/app_theme.dart';
 import 'package:jm_notes/widgets/notebook/notebook_audio_sheet.dart';
 
 void main() {
+  for (final textDocument in [false, true]) {
+    testWidgets(
+      'renaming a clip closes safely and refreshes its name in textdoc=$textDocument',
+      (tester) async {
+        final now = DateTime.utc(2026);
+        final store = _MemoryAudioStore([
+          NotebookAudioRecording(
+            id: 'rename-clip',
+            notebookId: 'document',
+            title: 'Audio Clip 1',
+            localPath: 'C:/test/audio.wav',
+            durationMilliseconds: 1000,
+            sizeBytes: 20,
+            createdAt: now,
+            updatedAt: now,
+            transcript: 'Saved transcript',
+          ),
+        ]);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: NotebookAudioSheet(
+                notebookId: 'document',
+                isTextDocument: textDocument,
+                store: store,
+                player: _FakeAudioPlayer(),
+                recorder: _FakeRecorder(),
+                transcriptionService: _FakeTranscriptionService(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Audio Clip 1'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Audio clip options'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Rename'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '  Lecture overview  ');
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(store.recordings.single.title, 'Lecture overview');
+        await tester.tap(find.byTooltip('Audio clip options'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Rename'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '   ');
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(find.text('Enter a clip name'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(store.recordings.single.title, 'Lecture overview');
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byTooltip('Audio clip options'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Rename'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Lecture key points');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(store.recordings.single.title, 'Lecture key points');
+        expect(tester.takeException(), isNull);
+        store.failWrites = true;
+        await tester.tap(find.byTooltip('Audio clip options'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Rename'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Unsaved title');
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Could not rename this clip. Please try again.'),
+          findsOneWidget,
+        );
+        expect(store.recordings.single.title, 'Lecture key points');
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byTooltip('Back to audio clips'));
+        await tester.pumpAndSettle();
+        expect(find.text('Lecture key points'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+    );
+  }
+
   for (final inputFailed in [true, false]) {
     testWidgets(
       inputFailed
@@ -264,7 +354,6 @@ void main() {
           body: NotebookAudioSheet(
             notebookId: 'notebook',
             isTextDocument: true,
-            onPagesPressed: () {},
             store: _MemoryAudioStore([]),
             player: _FakeAudioPlayer(),
             transcriptionService: _FakeTranscriptionService(),
@@ -346,7 +435,6 @@ void main() {
           home: Scaffold(
             body: NotebookAudioSheet(
               notebookId: 'notebook',
-              onPagesPressed: () {},
               store: store,
               recorder: recorder,
               player: _FakeAudioPlayer(),
@@ -408,7 +496,6 @@ void main() {
             body: NotebookAudioSheet(
               notebookId: 'textdoc_doc',
               isTextDocument: true,
-              onPagesPressed: () {},
               store: _MemoryAudioStore([recording]),
               transcriptionService: _FakeTranscriptionService(),
               recorder: _FakeRecorder(),
@@ -418,7 +505,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Outlines'), findsOneWidget);
+      expect(find.byTooltip('Outlines'), findsNothing);
+      expect(find.text('Recordings & Transcripts'), findsOneWidget);
+      expect(find.byKey(const ValueKey('notebook_pages_tab')), findsNothing);
       await tester.tap(find.text('Audio Clip 1'));
       await tester.pumpAndSettle();
       expect(find.text('Marcus discussed the project.'), findsOneWidget);
@@ -464,7 +553,6 @@ void main() {
               notebookId: 'textdoc_doc',
               isTextDocument: true,
               startRecording: true,
-              onPagesPressed: () {},
               store: store,
               transcriptionService: _FakeTranscriptionService(),
               recorder: _FakeRecorder(),
@@ -508,7 +596,6 @@ void main() {
           home: Scaffold(
             body: NotebookAudioSheet(
               notebookId: 'notebook-1',
-              onPagesPressed: () {},
               store: store,
               transcriptionService: transcriber,
               recorder: _FakeRecorder(),
@@ -591,7 +678,6 @@ void main() {
         home: Scaffold(
           body: NotebookAudioSheet(
             notebookId: 'notebook-1',
-            onPagesPressed: () {},
             store: _MemoryAudioStore([recording]),
             transcriptionService: _FakeTranscriptionService(),
             recorder: _FakeRecorder(),
@@ -645,7 +731,6 @@ void main() {
         home: Scaffold(
           body: NotebookAudioSheet(
             notebookId: 'notebook-1',
-            onPagesPressed: () {},
             store: store,
             transcriptionService: transcriber,
             recorder: recorder,
@@ -724,6 +809,7 @@ class _MemoryAudioStore implements NotebookAudioStore {
 
   List<NotebookAudioRecording> recordings;
   int upsertCalls = 0;
+  bool failWrites = false;
 
   @override
   Future<String> createRecordingPath(String notebookId) async =>
@@ -767,6 +853,7 @@ class _MemoryAudioStore implements NotebookAudioStore {
 
   @override
   Future<void> upsert(NotebookAudioRecording recording) async {
+    if (failWrites) throw StateError('Storage unavailable');
     upsertCalls += 1;
     final index = recordings.indexWhere((item) => item.id == recording.id);
     if (index == -1) {

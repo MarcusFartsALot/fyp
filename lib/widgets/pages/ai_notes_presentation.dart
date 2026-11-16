@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../../theme/app_theme.dart';
+import '../common/jm_surface_card.dart';
 
 class AiImageSelectionView extends StatelessWidget {
   const AiImageSelectionView({
@@ -31,44 +33,43 @@ class AiImageSelectionView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Start with your images',
-            style: theme.textTheme.headlineSmall?.copyWith(
+            'From images',
+            style: theme.textTheme.titleLarge?.copyWith(
               fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            'Capture a page or choose photos you already have',
+            'Add up to 20 images to generate study notes.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           AiImageSources(
             enabled: !adding && paths.length < 20,
             onSelect: onSource,
             glassesAvailable: glassesAvailable,
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
           if (paths.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 30),
+            JMSurfaceCard(
+              color: AppColors.subtleSurfaceOf(context),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 28),
               child: Column(
                 children: [
-                  Icon(
-                    Icons.collections_outlined,
-                    size: 44,
-                    color: colors.primary.withValues(alpha: .65),
-                  ),
+                  const JMIconBadge(icon: Icons.collections_outlined),
                   const SizedBox(height: 16),
                   Text(
-                    'A few photos, a clearer set of notes',
+                    'No images selected',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.titleMedium,
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Add up to 20 images to get started',
+                    glassesAvailable
+                        ? 'Choose Camera, Gallery or Glasses to add images.'
+                        : 'Choose Camera or Gallery to add images.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colors.onSurfaceVariant,
@@ -115,10 +116,8 @@ class AiImageSelectionView extends StatelessWidget {
                 childAspectRatio: .78,
               ),
               itemBuilder:
-                  (context, index) => Material(
-                    borderRadius: BorderRadius.circular(18),
-                    clipBehavior: Clip.antiAlias,
-                    color: colors.surfaceContainerLow,
+                  (context, index) => JMSurfaceCard(
+                    padding: EdgeInsets.zero,
                     child: Column(
                       children: [
                         Expanded(
@@ -273,34 +272,29 @@ class AiImageSources extends StatelessWidget {
   ) {
     final colors = Theme.of(context).colorScheme;
     return Expanded(
-      child: Material(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(22),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: enabled ? () => onSelect(value) : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
-            child: Column(
-              children: [
-                IconTheme(
-                  data: IconThemeData(
-                    color:
-                        enabled
-                            ? colors.primary
-                            : colors.onSurfaceVariant.withValues(alpha: .4),
-                  ),
-                  child: icon,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-              ],
+      child: JMSurfaceCard(
+        color: AppColors.primarySoftOf(context),
+        radius: AppRadii.control,
+        onTap: enabled ? () => onSelect(value) : null,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 16),
+        child: Column(
+          children: [
+            IconTheme(
+              data: IconThemeData(
+                color:
+                    enabled
+                        ? colors.primary
+                        : colors.onSurfaceVariant.withValues(alpha: .4),
+              ),
+              child: icon,
             ),
-          ),
+            const SizedBox(height: 12),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+          ],
         ),
       ),
     );

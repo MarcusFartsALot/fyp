@@ -32,12 +32,11 @@ class AudioPanelConnection {
 }
 
 /// Device-local recording, playback, and Whisper transcription panel for a
-/// Notebook. The panel deliberately has only Pages and Audio destinations.
+/// Notebook or TextDoc in its own bottom sheet.
 class NotebookAudioSheet extends StatefulWidget {
   const NotebookAudioSheet({
     super.key,
     required this.notebookId,
-    this.onPagesPressed,
     this.connection,
     this.isTextDocument = false,
     this.startRecording = false,
@@ -52,7 +51,6 @@ class NotebookAudioSheet extends StatefulWidget {
   final bool isTextDocument;
   final bool startRecording;
   final bool glassesHoldReceived;
-  final VoidCallback? onPagesPressed;
   final AudioPanelConnection? connection;
 
   /// Optional dependencies keep the widget deterministic in tests.
@@ -841,41 +839,66 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
   }
 
   Future<void> _renameRecording(NotebookAudioRecording recording) async {
-    final controller = TextEditingController(text: recording.title);
+    final formKey = GlobalKey<FormState>();
+    var editedTitle = recording.title;
+    var submitted = false;
     final title = await showDialog<String>(
       context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('Rename audio clip'),
-            content: TextField(
-              controller: controller,
+      builder: (dialogContext) {
+        void save() {
+          if (submitted || !formKey.currentState!.validate()) return;
+          submitted = true;
+          Navigator.pop(dialogContext, editedTitle.trim());
+        }
+
+        return AlertDialog(
+          title: const Text('Rename audio clip'),
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              initialValue: recording.title,
               autofocus: true,
               textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.done,
               decoration: const InputDecoration(labelText: 'Clip name'),
-              onSubmitted: (value) => Navigator.pop(dialogContext, value),
+              onChanged: (value) => editedTitle = value,
+              validator:
+                  (value) =>
+                      value == null || value.trim().isEmpty
+                          ? 'Enter a clip name'
+                          : null,
+              onFieldSubmitted: (_) => save(),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, controller.text),
-                child: const Text('Save'),
-              ),
-            ],
           ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                if (submitted) return;
+                submitted = true;
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Cancel'),
+            ),
+            FilledButton(onPressed: save, child: const Text('Save')),
+          ],
+        );
+      },
     );
-    controller.dispose();
-    if (title == null || title.trim().isEmpty || !mounted) return;
-    final updated = await _repository.rename(recording, title);
-    if (!mounted) return;
-    setState(() {
-      _selectedRecording = updated;
-      _recordings = _recordings
-          .map((item) => item.id == updated.id ? updated : item)
-          .toList(growable: false);
-    });
+    if (title == null || title == recording.title || !mounted) return;
+    try {
+      final updated = await _repository.rename(recording, title);
+      if (!mounted) return;
+      setState(() {
+        _selectedRecording = updated;
+        _recordings = _recordings
+            .map((item) => item.id == updated.id ? updated : item)
+            .toList(growable: false);
+      });
+    } on Object {
+      if (mounted) {
+        _showMessage('Could not rename this clip. Please try again.');
+      }
+    }
   }
 
   Future<void> _deleteRecording(NotebookAudioRecording recording) async {
@@ -911,12 +934,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
           .toList(growable: false);
       _selectedRecording = null;
     });
-  }
-
-  void _closeThen(VoidCallback action) {
-    unawaited(_player.stop());
-    Navigator.of(context).pop();
-    action();
   }
 
   void _returnToAudioList() {
@@ -986,7 +1003,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
               const SizedBox(width: 48),
             Expanded(
               child: Text(
-                widget.isTextDocument ? 'Audio' : 'Recordings & Transcripts',
+                'Recordings & Transcripts',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
@@ -1006,13 +1023,6 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
           ],
         ),
       ),
-      if (widget.isTextDocument && widget.onPagesPressed != null)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-          child: _AudioModeSelector(
-            onPagesPressed: () => _closeThen(widget.onPagesPressed!),
-          ),
-        ),
     ],
   );
 
@@ -1942,52 +1952,6 @@ class _CompletedAudioCapture {
 
   final NotebookAudioRecording recording;
   final String message;
-}
-
-class _AudioModeSelector extends StatelessWidget {
-  const _AudioModeSelector({required this.onPagesPressed});
-
-  final VoidCallback onPagesPressed;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    height: 44,
-    padding: const EdgeInsets.all(3),
-    decoration: BoxDecoration(
-      color: AppColors.subtleSurfaceOf(context),
-      border: Border.all(color: AppColors.borderOf(context)),
-      borderRadius: BorderRadius.circular(AppRadii.control),
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: IconButton(
-            key: const ValueKey('notebook_pages_tab'),
-            tooltip: 'Outlines',
-            onPressed: onPagesPressed,
-            icon: const Icon(Icons.format_list_bulleted),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Expanded(
-          child: Material(
-            key: const ValueKey('notebook_audio_tab'),
-            color: AppColors.surfaceOf(context),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadii.small),
-              side: BorderSide(color: AppColors.borderOf(context)),
-            ),
-            child: const SizedBox.expand(
-              child: Tooltip(
-                message: 'Recorded audio',
-                child: Icon(Icons.mic_none_rounded),
-              ),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 String _formatDuration(Duration duration) {

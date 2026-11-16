@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:math' as math;
 import '../data/ai_notes.dart';
 import '../data/notebook_element.dart';
 import '../widgets/notebook/notebook_view_transform.dart';
@@ -8,12 +9,37 @@ import '../widgets/notebook/notebook_text_editor.dart';
 List<List<TextElement>> layoutAiNotes(
   AiNotesResult notes, {
   required double pageAspectRatio,
+  List<NotebookElement> existingElements = const [],
+  double? continuationAspectRatio,
 }) {
   final pages = <List<TextElement>>[[]];
-  final height = notebookReferenceWidth / pageAspectRatio;
+  var height = notebookReferenceWidth / pageAspectRatio;
   const left = .09;
   const width = .82;
   var top = .08;
+  var baseZ = 0;
+  for (final element in existingElements) {
+    baseZ = math.max(baseZ, element.zIndex + 1);
+    if (element is StrokeElement && element.points.isNotEmpty) {
+      top = math.max(
+        top,
+        element.points.map((point) => point.y).reduce(math.max) + .03,
+      );
+    } else {
+      final json = element.toJson();
+      if (json['y'] is! num || json['height'] is! num) continue;
+      final y = (json['y'] as num).toDouble();
+      final h = (json['height'] as num).toDouble();
+      final w = (json['width'] as num? ?? 0).toDouble();
+      final rotation = (json['rotation'] as num? ?? 0).toDouble();
+      final bottom =
+          y +
+          h / 2 +
+          (h * math.cos(rotation)).abs() / 2 +
+          (w * pageAspectRatio * math.sin(rotation)).abs() / 2;
+      top = math.max(top, bottom + .03);
+    }
+  }
   var count = 0;
   var ordered = 0;
   final painter = TextPainter(textDirection: TextDirection.ltr);
@@ -25,6 +51,8 @@ List<List<TextElement>> layoutAiNotes(
     }
     pages.add([]);
     top = .08;
+    height =
+        notebookReferenceWidth / (continuationAspectRatio ?? pageAspectRatio);
   }
 
   try {
@@ -47,7 +75,7 @@ List<List<TextElement>> layoutAiNotes(
           y: top,
           width: width,
           height: 0,
-          zIndex: count,
+          zIndex: baseZ + count,
           fontFamily: 'Roboto',
           headingLevel: block.headingLevel,
         );
@@ -86,7 +114,7 @@ List<List<TextElement>> layoutAiNotes(
           prototype.copyWith(
             id: 'ai-${notes.jobId}-${count++}',
             height: boxHeight,
-            zIndex: count,
+            zIndex: baseZ + count,
             text: piece,
           ),
         );
@@ -98,5 +126,5 @@ List<List<TextElement>> layoutAiNotes(
   } finally {
     painter.dispose();
   }
-  return pages.where((page) => page.isNotEmpty).toList();
+  return pages.any((page) => page.isNotEmpty) ? pages : [];
 }

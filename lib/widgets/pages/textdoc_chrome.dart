@@ -70,7 +70,7 @@ class TextDocNavigation extends StatelessWidget {
                     child: Row(
                       children: [
                         button(
-                          'Outlines and audio',
+                          'Outlines',
                           Icons.vertical_split_outlined,
                           onOutlines,
                         ),
@@ -105,7 +105,11 @@ class TextDocNavigation extends StatelessWidget {
                           Icons.table_chart_outlined,
                           onTable,
                         ),
-                        button('Record audio', Icons.mic_none_rounded, onAudio),
+                        button(
+                          'Recordings & Transcripts',
+                          Icons.mic_none_rounded,
+                          onAudio,
+                        ),
                         if (onImageToText != null)
                           button(
                             'Image to text',
@@ -373,46 +377,14 @@ class TextDocOutlineSheet extends StatelessWidget {
     required this.title,
     required this.entries,
     required this.onJump,
-    required this.onAudio,
   });
   final String title;
   final List<TextDocOutlineEntry> entries;
   final ValueChanged<int> onJump;
-  final VoidCallback onAudio;
   @override
   Widget build(BuildContext context) => NotebookSettingsSheet(
     title: 'Outlines',
     children: [
-      Container(
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          children: [
-            const Expanded(
-              child: Tooltip(
-                message: 'Outlines',
-                child: Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Icon(Icons.format_list_bulleted, color: textDocBlue),
-                ),
-              ),
-            ),
-            Expanded(
-              child: IconButton(
-                tooltip: 'Audio',
-                onPressed: () {
-                  Navigator.pop(context);
-                  onAudio();
-                },
-                icon: const Icon(Icons.mic_none),
-              ),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 18),
       ListTile(
         title: Text(title),
         onTap: () {

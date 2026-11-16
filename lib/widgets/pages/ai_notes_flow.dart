@@ -1,4 +1,5 @@
 import '../common/jm_bottom_sheet.dart';
+import '../common/jm_surface_card.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -13,11 +14,13 @@ import '../../services/ai_image_batch.dart';
 import '../../services/ai_notes_client.dart';
 import '../../services/ai_notes_connection.dart';
 import '../../services/glasses_capture_service.dart';
+import '../../services/summarized_notes_store.dart';
 import '../notebook/notebook_ai_sheet.dart';
 import '../notebook/notebook_tool_sheets.dart';
 import 'ai_notes_presentation.dart';
 import 'glasses_camera_launcher_screen.dart';
 import 'ocr_region_editor.dart';
+import 'summarized_notes_sheet.dart';
 
 PageRoute<T> _fadeRoute<T>(WidgetBuilder builder) => PageRouteBuilder<T>(
   pageBuilder: (context, _, __) => builder(context),
@@ -32,7 +35,12 @@ PageRoute<T> _fadeRoute<T>(WidgetBuilder builder) => PageRouteBuilder<T>(
 
 /// One entry point for Text Docs, Notebooks and Quick Notes.
 class AiNotesFlow {
-  AiNotesFlow({required this.session, this.audioBuilder});
+  AiNotesFlow({
+    required this.session,
+    this.audioBuilder,
+    SummarizedNotesStore? notesStore,
+  }) : notesStore = notesStore ?? LocalSummarizedNotesStore();
+  final SummarizedNotesStore notesStore;
   final Widget Function(String documentId)? audioBuilder;
   final AiNotesSession? Function() session;
   bool _running = false;
@@ -51,94 +59,162 @@ class AiNotesFlow {
       );
     }
     _running = true;
-    try {
-      final choice = await showJMBottomSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder:
-            (sheet) => SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'AI study notes',
-                      style: Theme.of(sheet).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 16),
-                    ListTile(
-                      leading: const Icon(Icons.photo_library_outlined),
-                      title: const Text('From images'),
-                      subtitle: const Text(
-                        'Take photos or choose up to 20 images',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.pop(sheet, 'images'),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.mic_none_rounded),
-                      title: const Text('From audio'),
-                      subtitle: const Text('Use your transcribed recordings'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.pop(sheet, 'audio'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-      );
-      if (choice == null || !context.mounted) return;
-      if (choice == 'audio') {
-        List<NotebookAudioRecording> selectedClips = [];
-        final notes = await showNotebookSheet<String>(
-          context,
-          audioBuilder?.call(documentId) ??
-              NotebookAiSheet(
-                notebookId: documentId,
-                pageText: const [],
-                onAcceptedSources: (clips) => selectedClips = clips,
-              ),
+    void checkOwner() {
+      if (session()?.userId != userId) {
+        throw const AiNotesException(
+          'Your account changed\nReopen AI study notes',
         );
-        if (notes == null || notes.trim().isEmpty || !context.mounted) return;
-        if (session()?.userId != userId) {
-          throw const AiNotesException(
-            'Your account changed\nReopen AI study notes',
-          );
-        }
-        await onSave(
-          AiNotesResult(
-            jobId: const Uuid().v4(),
-            documentId: documentId,
-            markdown: notes,
-            sourceCount: selectedClips.length,
-            modelUsed: selectedClips.isEmpty ? null : 'BART (audio service)',
-            sources: [
-              for (final clip in selectedClips)
-                CaptureSource(
-                  path: clip.localPath,
-                  text: clip.transcript!.trim(),
-                  kind: 'audio',
-                  capturedAt: clip.createdAt,
-                  durationSeconds: (clip.durationMilliseconds / 1000).ceil(),
-                ),
-            ],
-          ),
-        );
-        return;
       }
-      await Navigator.of(context).push<void>(
-        _fadeRoute(
-          (_) => AiNotesScreen(
-            documentId: documentId,
-            userId: userId,
-            title: title,
-            session: session,
-            onSave: onSave,
-          ),
+    }
+
+    Future<void> saveGenerated(AiNotesResult result) async {
+      checkOwner();
+      if (result.documentId != documentId) {
+        throw const AiNotesException(
+          'The document changed. Reopen AI study notes.',
+        );
+      }
+      await notesStore.save(
+        SummarizedNote(
+          userId: userId,
+          result: result,
+          createdAt: DateTime.now().toUtc(),
         ),
       );
+      checkOwner();
+    }
+
+    Future<void> showSummaries() async {
+      checkOwner();
+      if (!context.mounted) return;
+      await showNotebookSheet<void>(
+        context,
+        SummarizedNotesSheet(
+          userId: userId,
+          documentId: documentId,
+          store: notesStore,
+          onAdd: (result) async {
+            checkOwner();
+            await onSave(result);
+          },
+        ),
+      );
+    }
+
+    try {
+      while (true) {
+        if (!context.mounted) return;
+        final choice = await showJMBottomSheet<String>(
+          context: context,
+          isScrollControlled: true,
+          builder:
+              (sheet) => NotebookSettingsSheet(
+                title: 'AI study notes',
+                children: [
+                  JMSurfaceCard(
+                    padding: EdgeInsets.zero,
+                    onTap: () => Navigator.pop(sheet, 'images'),
+                    child: const ListTile(
+                      leading: JMIconBadge(icon: Icons.photo_library_outlined),
+                      title: Text('From images'),
+                      subtitle: Text('Take photos or choose up to 20 images'),
+                      trailing: Icon(Icons.chevron_right),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  JMSurfaceCard(
+                    padding: EdgeInsets.zero,
+                    onTap: () => Navigator.pop(sheet, 'summaries'),
+                    child: const ListTile(
+                      leading: JMIconBadge(icon: Icons.description_outlined),
+                      title: Text('Summarized Notes'),
+                      subtitle: Text('Review and add saved notes'),
+                      trailing: Icon(Icons.chevron_right),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  JMSurfaceCard(
+                    padding: EdgeInsets.zero,
+                    onTap: () => Navigator.pop(sheet, 'audio'),
+                    child: const ListTile(
+                      leading: JMIconBadge(icon: Icons.mic_none_rounded),
+                      title: Text('Choose from recordings'),
+                      trailing: Icon(Icons.chevron_right),
+                    ),
+                  ),
+                ],
+              ),
+        );
+        if (choice == null || !context.mounted) return;
+        checkOwner();
+        if (choice == 'summaries') {
+          await showSummaries();
+          continue;
+        }
+        if (choice == 'audio') {
+          final jobId = const Uuid().v4();
+          var saved = false;
+          Future<void> saveAudio(
+            String notes,
+            List<NotebookAudioRecording> selectedClips,
+          ) async {
+            await saveGenerated(
+              AiNotesResult(
+                jobId: jobId,
+                documentId: documentId,
+                markdown: notes,
+                sourceCount: selectedClips.length,
+                modelUsed:
+                    selectedClips.isEmpty ? null : 'BART (audio service)',
+                sources: [
+                  for (final clip in selectedClips)
+                    CaptureSource(
+                      path: clip.localPath,
+                      text: clip.transcript!.trim(),
+                      kind: 'audio',
+                      capturedAt: clip.createdAt,
+                      durationSeconds:
+                          (clip.durationMilliseconds / 1000).ceil(),
+                    ),
+                ],
+              ),
+            );
+            saved = true;
+          }
+
+          final notes = await showNotebookSheet<String>(
+            context,
+            audioBuilder?.call(documentId) ??
+                NotebookAiSheet(
+                  notebookId: documentId,
+                  pageText: const [],
+                  onGenerated: saveAudio,
+                ),
+          );
+          if (notes == null || notes.trim().isEmpty || !context.mounted) {
+            continue;
+          }
+          if (!saved) await saveAudio(notes, []);
+          await showSummaries();
+          continue;
+        }
+        var savedImages = false;
+        await Navigator.of(context).push<void>(
+          _fadeRoute(
+            (_) => AiNotesScreen(
+              documentId: documentId,
+              userId: userId,
+              title: title,
+              session: session,
+              onSave: (result) async {
+                await saveGenerated(result);
+                savedImages = true;
+              },
+            ),
+          ),
+        );
+        if (savedImages && context.mounted) await showSummaries();
+      }
     } finally {
       _running = false;
     }

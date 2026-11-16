@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jm_notes/config/ai_notes_config.dart';
 import 'package:jm_notes/data/ai_notes.dart';
+import 'package:jm_notes/data/notebook_element.dart';
 import 'package:jm_notes/data/structured_ocr.dart';
 import 'package:jm_notes/services/ai_image_batch.dart';
 import 'package:jm_notes/services/ai_notes_canvas_layout.dart';
@@ -91,6 +92,36 @@ class Client extends AiNotesClient {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'summary layout keeps occupied space and continues after a full page',
+    () {
+      const original = TextElement(
+        id: 'existing',
+        x: .1,
+        y: .1,
+        width: .8,
+        height: .15,
+        zIndex: 5,
+        text: 'Existing notes',
+      );
+      final inserted = layoutAiNotes(
+        result,
+        pageAspectRatio: .7,
+        existingElements: [original],
+      );
+      expect(inserted.first.first.y, greaterThan(original.y + original.height));
+      expect(inserted.first.first.zIndex, greaterThan(original.zIndex));
+      final overflow = layoutAiNotes(
+        result,
+        pageAspectRatio: 1.4,
+        continuationAspectRatio: .7,
+        existingElements: [original.copyWith(y: .85)],
+      );
+      expect(overflow.first, isEmpty);
+      expect(overflow[1], isNotEmpty);
+      expect(overflow[1].first.y, .08);
+    },
+  );
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(
