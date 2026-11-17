@@ -1,10 +1,10 @@
-import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import '../../data/text_document_model.dart';
 import '../../data/textdoc_content.dart';
 import '../../data/table_embed_model.dart';
+import '../../services/document_media.dart';
 import '../../theme/textdoc_theme.dart';
 
 /// A miniature of the saved document, rendered by the editor's rich-text engine.
@@ -157,18 +157,19 @@ class _PreviewEmbedBuilder extends quill.EmbedBuilder {
         ],
       );
     }
-    if (value.type == 'image' &&
-        value.data is String &&
-        !Uri.parse(value.data as String).hasScheme) {
-      return Image.file(
-        File(value.data as String),
+    final imagePath =
+        value.type == 'image' ? localDocumentMediaPath(value.data) : null;
+    if (imagePath != null) {
+      return Image(
+        image: documentImage(imagePath, maxPixels: 480),
         fit: BoxFit.contain,
         errorBuilder: (_, __, ___) => const Icon(Icons.image_outlined),
       );
     }
-    return Icon(
-      value.type == 'video' ? Icons.videocam_outlined : Icons.attach_file,
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
-    );
+    return Icon(switch (value.type) {
+      'video' => Icons.videocam_outlined,
+      'image' => Icons.image_outlined,
+      _ => Icons.attach_file,
+    }, color: Theme.of(context).colorScheme.onSurfaceVariant);
   }
 }

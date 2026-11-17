@@ -25,7 +25,6 @@ import '../../../providers/ai_notes_provider.dart';
 import '../../../data/ai_notes.dart';
 import '../../../data/text_document_model.dart';
 import '../../../providers/providers.dart';
-import '../../../providers/notification_provider.dart';
 import '../../../repositories/textdoc_repository.dart';
 import '../../../search/search_controller.dart';
 import '../../../search/search_models.dart';
@@ -35,6 +34,7 @@ import '../../../widgets/pages/textdoc_grid_editor.dart';
 import '../../../widgets/notebook/notebook_audio_sheet.dart';
 import '../../../widgets/notebook/notebook_tool_sheets.dart';
 import '../../../services/textdoc_attachment_storage.dart';
+import '../../../services/document_media.dart';
 import '../../../theme/app_theme.dart';
 import '../../../theme/textdoc_theme.dart';
 import '../../../data/textdoc_content.dart';
@@ -523,13 +523,13 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
 
   void _insertBlockEmbed(quill.BlockEmbed embed) {
     final selection = _controller.selection;
+    final lastOffset = math.max(0, _controller.document.length - 1);
     final index =
-        selection.isValid
-            ? selection.start
-            : math.max(0, _controller.document.length - 1);
+        selection.isValid ? math.min(selection.start, lastOffset) : lastOffset;
+    final end = selection.isValid ? math.min(selection.end, lastOffset) : index;
     _controller.replaceText(
       index,
-      selection.isValid ? selection.end - selection.start : 0,
+      end - index,
       embed,
       TextSelection.collapsed(offset: index + 1),
     );
@@ -569,10 +569,24 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
     required String sourcePath,
     required bool isVideo,
   }) async {
+    if (!mounted || _isExiting || !_loaded) return;
+    if (!isVideo) {
+      try {
+        await checkDocumentImage(sourcePath);
+      } catch (_) {
+        _showEditorMessage('Could not read this image. Try another photo.');
+        return;
+      }
+    }
+    if (!mounted || _isExiting) return;
     final file = await _attachmentStorage.persistPickedFile(
       pageId: widget.page.id,
       sourcePath: sourcePath,
     );
+    if (!mounted || _isExiting) {
+      await file.delete();
+      return;
+    }
     _insertBlockEmbed(
       isVideo
           ? quill.BlockEmbed.video(file.path)
@@ -1020,14 +1034,12 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   }
 
   Future<void> _shareCurrentDocument() async {
-    final inbox = ref.read(notificationServiceProvider(widget.page.userId));
     final title = _documentTitle;
     try {
       await TextDocExportService().share(
         title: title,
         delta: _currentSnapshot.delta,
         sharePositionOrigin: _sharePositionOrigin(),
-        onPrepared: () => unawaited(inbox.pdfReady(title)),
       );
     } catch (error) {
       _showEditorMessage('Could not share this document: $error');
@@ -1035,15 +1047,12 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
   }
 
   Future<void> _exportDocument() async {
-    final inbox = ref.read(notificationServiceProvider(widget.page.userId));
-    final title = _documentTitle;
     try {
       final path = await TextDocExportService().save(
         title: _documentTitle,
         delta: _currentSnapshot.delta,
       );
       if (path != null) {
-        unawaited(inbox.pdfExported(title));
         _showEditorMessage('PDF exported');
       }
     } catch (error) {
@@ -1208,15 +1217,21 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
           ),
     );
     if (video == null || !mounted) return;
-    await _runAttachmentTask(() async {
-      final result = await FilePicker.platform.pickFiles(
-        type: video ? FileType.video : FileType.image,
-      );
-      final path = result?.files.single.path;
-      if (path != null) {
-        await _persistAndInsertMedia(sourcePath: path, isVideo: video);
-      }
-    }, failureMessage: 'Could not insert media');
+    await _runAttachmentTask(
+      () async {
+        final path =
+            video
+                ? (await FilePicker.platform.pickFiles(
+                  type: FileType.video,
+                ))?.files.single.path
+                : (await pickDocumentImage())?.path;
+        if (path != null) {
+          await _persistAndInsertMedia(sourcePath: path, isVideo: video);
+        }
+      },
+      failureMessage: 'Could not insert the selected media',
+      includeErrorDetails: false,
+    );
   }
 
   void _indent(int change) {
@@ -1609,13 +1624,14 @@ class _LocalImageEmbedBuilder extends quill.EmbedBuilder {
 
   @override
   Widget build(BuildContext context, quill.EmbedContext embedContext) {
-    final source = embedContext.node.value.data as String;
-    final path =
-        source.startsWith('file:') ? Uri.parse(source).toFilePath() : source;
+    final path = localDocumentMediaPath(embedContext.node.value.data);
+    if (path == null || path.isEmpty) {
+      return const Text('Image file is unavailable');
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Image.file(
-        File(path),
+      child: Image(
+        image: documentImage(path),
         fit: BoxFit.contain,
         frameBuilder:
             (context, child, frame, _) =>
@@ -1749,7 +1765,12 @@ class _LocalVideoEmbedBuilder extends quill.EmbedBuilder {
 
   @override
   Widget build(BuildContext context, quill.EmbedContext embedContext) {
-    final path = embedContext.node.value.data as String;
+    final path = localDocumentMediaPath(embedContext.node.value.data);
+    if (path == null || path.isEmpty) {
+      return const _UnavailableAttachmentCard(
+        message: 'Video file is unavailable',
+      );
+    }
     final filename =
         File(path).uri.pathSegments.isEmpty
             ? 'Video'

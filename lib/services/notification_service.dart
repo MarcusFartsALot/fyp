@@ -1,211 +1,96 @@
 import 'dart:async';
-import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
+
 import '../data/app_notification.dart';
 
-/// OS alerts are separate from the always-available local inbox.
-class NotificationAlerts {
-  static const _channel = MethodChannel('jm_notes/notifications');
-  bool get supported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-  Future<bool> allowed() async {
-    if (!supported) return false;
-    try {
-      return await _channel.invokeMethod<bool>('allowed') ?? false;
-    } on PlatformException {
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
-  }
-
-  Future<bool> request() async {
-    if (!supported) return false;
-    await Permission.notification.request();
-    return allowed();
-  }
-
-  Future<void> show(AppNotification item) async {
-    if (!await allowed()) return;
-    await _channel.invokeMethod<void>('show', {
-      'id': item.id.hashCode & 0x7fffffff,
-      'title': item.title,
-      'body': item.body,
-    });
-  }
-
-  Future<void> clear() async {
-    if (!supported) return;
-    try {
-      await _channel.invokeMethod<void>('clear');
-    } on PlatformException {
-      /* The local inbox remains available. */
-    } on MissingPluginException {
-      /* Unsupported host. */
-    }
-  }
-}
-
 class NotificationService extends ChangeNotifier {
-  NotificationService(this.userId, {NotificationAlerts? alerts})
-    : alerts = alerts ?? NotificationAlerts() {
-    ready = _load();
+  NotificationService(this.userId, {required this.watchAnnouncements}) {
+    ready = _loadReadIds();
+    unawaited(refresh());
   }
+
   final String userId;
-  final NotificationAlerts alerts;
+  final Stream<List<AppAnnouncement>> Function() watchAnnouncements;
   late final Future<void> ready;
   SharedPreferences? _prefs;
-  List<AppNotification> _items = [];
-  bool enabled = false, _disposed = false;
-  bool active = true;
-  Future<void> _writes = Future.value();
-  String get _key => 'notifications_v1_$userId';
-  List<AppNotification> get items => List.unmodifiable(_items);
-  int get unread => _items.where((item) => !item.read).length;
-  void _notify() {
+  Set<String> _readIds = {};
+  StreamSubscription<List<AppAnnouncement>>? _subscription;
+  bool _disposed = false;
+  int _generation = 0;
+  String get _readKey => 'announcement_reads_$userId';
+
+  List<AppAnnouncement> items = const [];
+  bool loading = true;
+  bool failed = false;
+
+  int get unread => items.where((item) => !_readIds.contains(item.id)).length;
+
+  Future<void> _loadReadIds() async {
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      _readIds.addAll(_prefs!.getStringList(_readKey) ?? const []);
+    } catch (_) {
+      // The announcement feed is available even if local read state is lost.
+    }
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> _load() async {
+  Future<void> refresh() async {
+    final generation = ++_generation;
+    final previous = _subscription;
+    _subscription = null;
     try {
-      _prefs = await SharedPreferences.getInstance();
-      enabled = _prefs!.getBool('${_key}_alerts') ?? false;
-      for (final raw in _prefs!.getStringList(_key) ?? <String>[]) {
-        try {
-          _items.add(
-            AppNotification.fromJson(jsonDecode(raw) as Map<String, dynamic>),
-          );
-        } catch (_) {
-          /* Skip an obsolete or damaged entry, not the whole inbox. */
-        }
-      }
-      _items = _items.take(100).toList();
+      await previous?.cancel();
     } catch (_) {
-      // Storage must not block access to the in-memory inbox or document export.
+      // A disconnected channel must not prevent a fresh feed.
     }
-    _notify();
-  }
+    if (_disposed || generation != _generation) return;
 
-  Future<void> _persist() {
-    final entries = _items.map((item) => jsonEncode(item.toJson())).toList();
-    final allow = enabled;
-    return _writes = _writes.catchError((Object _) {}).then((_) async {
-      _prefs ??= await SharedPreferences.getInstance();
-      await _prefs!.setStringList(_key, entries);
-      await _prefs!.setBool('${_key}_alerts', allow);
-    });
-  }
+    loading = items.isEmpty;
+    failed = false;
+    notifyListeners();
 
-  Future<bool> setEnabled(bool value) async {
-    await ready;
-    if (value && !await alerts.request()) return false;
-    final previous = enabled;
-    enabled = value;
+    void onError(Object error) {
+      if (_disposed || generation != _generation) return;
+      failed = true;
+      loading = false;
+      notifyListeners();
+    }
+
     try {
-      await _persist();
-    } catch (_) {
-      enabled = previous;
-      rethrow;
-    }
-    _notify();
-    if (!value) await alerts.clear();
-    return true;
-  }
-
-  Future<void> add({
-    required String title,
-    required String body,
-    required NotificationKind kind,
-  }) async {
-    await ready;
-    if (_disposed || !active) return;
-    final now = DateTime.now();
-    if (_items.any(
-      (item) =>
-          item.title == title &&
-          item.body == body &&
-          now.difference(item.createdAt) < const Duration(seconds: 30),
-    )) {
-      return;
-    }
-    final item = AppNotification(
-      id: const Uuid().v4(),
-      title: title,
-      body: body,
-      createdAt: now,
-      kind: kind,
-    );
-    _items = [item, ..._items].take(100).toList();
-    _notify();
-    await _persistQuietly();
-    final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (enabled &&
-        active &&
-        !_disposed &&
-        (lifecycle == AppLifecycleState.paused ||
-            lifecycle == AppLifecycleState.hidden)) {
-      try {
-        await alerts.show(item);
-      } on PlatformException {
-        /* OS delivery must not fail the completed task. */
-      } on MissingPluginException {
-        /* Unsupported host. */
-      }
+      _subscription = watchAnnouncements().listen((next) {
+        if (_disposed || generation != _generation) return;
+        items = List.unmodifiable(next);
+        loading = false;
+        failed = false;
+        notifyListeners();
+      }, onError: onError);
+    } catch (error) {
+      onError(error);
     }
   }
 
-  Future<void> markAllRead() async {
+  Future<void> markRead(Iterable<String> ids) async {
     await ready;
-    if (unread == 0) return;
-    _items = _items.map((item) => item.markRead()).toList();
-    _notify();
-    await _persistQuietly();
-    if (active) await alerts.clear();
-  }
-
-  Future<void> clear() async {
-    await ready;
-    _items.clear();
-    _notify();
-    await _persistQuietly();
-    if (active) await alerts.clear();
-  }
-
-  Future<void> remove(String id) async {
-    await ready;
-    _items.removeWhere((item) => item.id == id);
-    _notify();
-    await _persistQuietly();
-  }
-
-  Future<void> pdfReady(String title) => add(
-    title: 'PDF ready',
-    body: '“$title” has been prepared as a PDF',
-    kind: NotificationKind.export,
-  );
-
-  Future<void> pdfExported(String title) => add(
-    title: 'PDF exported',
-    body: '“$title” was saved as a PDF',
-    kind: NotificationKind.export,
-  );
-
-  Future<void> _persistQuietly() async {
+    if (_disposed) return;
+    final visible = items.map((item) => item.id).toSet();
+    final next = {..._readIds, ...ids}.intersection(visible);
+    if (setEquals(_readIds, next)) return;
+    _readIds = next;
+    notifyListeners();
     try {
-      await _persist();
+      await _prefs?.setStringList(_readKey, next.toList());
     } catch (_) {
-      debugPrint('Notification history could not be saved on this device.');
+      // Keep the read state in memory for this session.
     }
   }
 
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_subscription?.cancel());
     super.dispose();
   }
 }

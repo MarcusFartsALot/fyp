@@ -20,7 +20,7 @@ Sources: [Tailscale quickstart](https://tailscale.com/docs/how-to/quickstart), [
 
 ## Developer-only routing file
 
-The real file is `.local/ai-notes.json`. The whole `.local/` directory is ignored by Git. The committable template is `config/ai-notes.example.json` and contains placeholders only.
+The real file is `config/ai-notes.json` and Git ignores it. Qwen and personal BART share this file. See [model setup and host switching](ai-models.md). The committable template is `config/ai-notes.example.json` and contains placeholders only.
 
 From the FYP repository, configure the current PC automatically using its Tailscale hostname:
 
@@ -57,7 +57,7 @@ Run or build with that file automatically:
 .\tools\ai-notes.ps1 -Action Build -Mode profile
 ```
 
-On Android, a normal Android Studio run or `flutter build apk` also packages the host list from `.local/ai-notes.json`. An explicit Dart define still takes precedence. After adding or changing a host, build and install the APK again so the phone gets the new list.
+On Android, a normal Android Studio run or `flutter build apk` also packages the host list from `config/ai-notes.json`. An explicit Dart define still takes precedence. After adding or changing a host, build and install the APK again so the phone gets the new list.
 
 Changing this file affects the next build. It is not remote configuration. If both addresses were included before installation, that APK can use either machine without asking the user anything. Adding a brand-new host later requires rebuilding and updating the app. Previously saved in-app addresses are no longer read, so an old preference cannot override the build's routing.
 
@@ -80,7 +80,7 @@ The Check action shows Tailscale status, the local Windows AI server, and each c
 
 | Message or symptom | What to check |
 | --- | --- |
-| **AI notes isn’t set up in this app version** | The build has no valid AI service address. Verify `.local/ai-notes.json`, then rebuild or run with the command above. |
+| **AI notes isn’t set up in this app version** | The build has no valid AI service address. Verify `config/ai-notes.json`, then rebuild or run with the command above. |
 | **Could not reach AI notes** | Check Tailscale on both devices and try the health URL from the phone. If the phone browser works, verify that J&M Notes is included in Android Tailscale's app-based split tunneling. If private HTTPS fails, run `tailscale serve status` on the model host. |
 | **The AI service is temporarily unavailable** | The private route returned an upstream error. Run the Check action and start the AI server if the local check fails. |
 | **Sign in again to create your notes** | The server responded and rejected the app session. Sign in again before retrying. |
@@ -129,11 +129,11 @@ For a future public deployment, ordinary users should not need Tailscale setup. 
 
 | File | Purpose |
 | --- | --- |
-| `.local/ai-notes.json` | Real developer-only addresses, ignored by Git |
+| `config/ai-notes.json` | Real developer-only addresses, ignored by Git |
 | `config/ai-notes.example.json` | Safe template for teammates |
 | `tools/ai-notes.ps1` | Start the Windows server, diagnose connectivity, configure, run and build |
 | `lib/config/ai_notes_config.dart` | Compile-time endpoint parsing |
 | `lib/services/ai_notes_connection.dart` | Bounded host selection and cleanup |
 | `lib/services/ai_notes_client.dart` | Authenticated jobs bound to the selected host |
 
-Use `git check-ignore -v .local/ai-notes.json` to verify exclusion. Nothing in the app UI lets an end user edit or add model hosts.
+Use `git check-ignore -v config/ai-notes.json` to verify exclusion. Nothing in the app UI lets an end user edit or add model hosts.

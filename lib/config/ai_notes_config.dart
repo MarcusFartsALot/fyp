@@ -9,24 +9,48 @@ class AiNotesConfig {
   static const maxImageBytes = 25 * 1024 * 1024;
   static const maxBatchBytes = 200 * 1024 * 1024;
   static const _urls = String.fromEnvironment('AI_NOTES_API_URLS');
+  static const _bartUrl = String.fromEnvironment('BART_API_URL');
   // Retains compatibility with existing developer build commands.
   static const defaultUrl = String.fromEnvironment('AI_NOTES_API_URL');
   static Future<List<Uri>> loadEndpoints() async {
     final definedUrls = _urls.isEmpty ? defaultUrl : _urls;
     if (definedUrls.isNotEmpty) return parseEndpoints(definedUrls);
 
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return [];
+    final config = await _loadPackagedConfig();
+    if (config == null) return [];
+    final urls = config['AI_NOTES_API_URLS'];
+    if (urls is! String) {
+      throw const FormatException('Invalid packaged AI routing');
+    }
+    return parseEndpoints(urls);
+  }
+
+  static Future<Uri?> loadBartEndpoint() async {
+    final config = _bartUrl.isEmpty ? await _loadPackagedConfig() : null;
+    final value = _bartUrl.isNotEmpty ? _bartUrl : config?['BART_API_URL'];
+    if (value == null) return null;
+    if (value is! String) throw const FormatException('Invalid BART routing');
+    if (value.trim().isEmpty) return null;
+    final url = parseUrl(value);
+    if (url.scheme != 'https') {
+      throw const FormatException('BART requires private HTTPS');
+    }
+    return url;
+  }
+
+  static Future<Map<String, dynamic>?> _loadPackagedConfig() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
     final String asset;
     try {
       asset = await rootBundle.loadString('config/ai-notes.json');
     } on FlutterError {
-      return [];
+      return null;
     }
     final config = jsonDecode(asset);
-    if (config is! Map || config['AI_NOTES_API_URLS'] is! String) {
+    if (config is! Map<String, dynamic>) {
       throw const FormatException('Invalid packaged AI routing');
     }
-    return parseEndpoints(config['AI_NOTES_API_URLS'] as String);
+    return config;
   }
 
   static List<Uri> parseEndpoints(String value) {

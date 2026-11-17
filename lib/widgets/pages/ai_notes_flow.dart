@@ -123,6 +123,7 @@ class AiNotesFlow {
               padding: EdgeInsets.zero,
               onTap: () => Navigator.pop(sheet, value),
               child: ListTile(
+                minTileHeight: 80,
                 leading: JMIconBadge(icon: icon),
                 title: Text(label),
                 subtitle: description == null ? null : Text(description),
@@ -151,6 +152,7 @@ class AiNotesFlow {
                   'audio',
                   Icons.mic_none_rounded,
                   'Choose from recordings',
+                  'Use a saved transcript',
                 ),
                 const SizedBox(height: 12),
                 option(

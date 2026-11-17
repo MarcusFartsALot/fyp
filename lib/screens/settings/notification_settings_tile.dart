@@ -1,72 +1,76 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:permission_handler/permission_handler.dart';
-import '../../providers/notification_provider.dart';
+import 'dart:async';
 
-class NotificationSettingsTile extends ConsumerStatefulWidget {
-  const NotificationSettingsTile({super.key, required this.userId});
-  final String userId;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+class NotificationSettingsTile extends StatefulWidget {
+  const NotificationSettingsTile({super.key});
+
   @override
-  ConsumerState<NotificationSettingsTile> createState() =>
+  State<NotificationSettingsTile> createState() =>
       _NotificationSettingsTileState();
 }
 
-class _NotificationSettingsTileState
-    extends ConsumerState<NotificationSettingsTile>
+class _NotificationSettingsTileState extends State<NotificationSettingsTile>
     with WidgetsBindingObserver {
+  static const _channel = MethodChannel('jm_notes/notifications');
+  bool _configured = false;
+  bool _enabled = false;
+  bool _allowed = false;
   bool _busy = false;
-  bool _blocked = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _checkPermission();
+    unawaited(_refresh());
   }
 
-  Future<void> _checkPermission() async {
-    final service = ref.read(notificationServiceProvider(widget.userId));
-    await service.ready;
-    final blocked = service.enabled && !await service.alerts.allowed();
-    if (mounted && blocked != _blocked) setState(() => _blocked = blocked);
+  Future<void> _refresh() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final status = await _channel.invokeMapMethod<String, bool>('status');
+      if (!mounted || status == null) return;
+      setState(() {
+        _configured = status['configured'] ?? false;
+        _enabled = status['enabled'] ?? false;
+        _allowed = status['allowed'] ?? false;
+      });
+    } on MissingPluginException {
+      // Background announcements require an Android build with the native bridge.
+    } on PlatformException {
+      // The feed in the app remains available.
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _checkPermission();
+    if (state == AppLifecycleState.resumed) unawaited(_refresh());
   }
 
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  Future<void> _change(bool value) async {
+  Future<void> _change(bool enabled) async {
     setState(() => _busy = true);
     try {
-      final saved = await ref
-          .read(notificationServiceProvider(widget.userId))
-          .setEnabled(value);
-      if (!saved && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Allow notifications in your phone settings to receive background alerts',
-            ),
-            action: SnackBarAction(
-              label: 'Settings',
-              onPressed: openAppSettings,
-            ),
-          ),
-        );
-      }
-      await _checkPermission();
+      if (enabled && !_allowed) await Permission.notification.request();
+      if (!mounted) return;
+      final saved = await _channel.invokeMethod<bool>('setEnabled', {
+        'enabled': enabled,
+      });
+      await _refresh();
+      if (!mounted || saved == true) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Allow notifications in your phone settings.'),
+          action: SnackBarAction(label: 'Settings', onPressed: openAppSettings),
+        ),
+      );
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Could not save this setting; please try again'),
+            content: Text('Could not update background notifications.'),
           ),
         );
       }
@@ -76,56 +80,24 @@ class _NotificationSettingsTileState
   }
 
   @override
-  Widget build(BuildContext context) {
-    final service = ref.watch(notificationServiceProvider(widget.userId));
-    return SwitchListTile(
-      key: const ValueKey('settings_background_alerts'),
-      contentPadding: EdgeInsets.zero,
-      secondary: Icon(
-        Icons.notifications_outlined,
-        size: 23,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
-      title: Text(
-        'Background alerts',
-        style: Theme.of(
-          context,
-        ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
-      ),
-      thumbIcon: WidgetStateProperty.resolveWith(
-        (states) => Icon(
-          states.contains(WidgetState.selected)
-              ? Icons.check_rounded
-              : Icons.close_rounded,
-          size: 16,
-        ),
-      ),
-      subtitle: DefaultTextStyle.merge(
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-        child:
-            _blocked
-                ? const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Blocked in phone settings — your in-app inbox stays available',
-                    ),
-                    TextButton(
-                      onPressed: openAppSettings,
-                      child: Text('Open phone settings'),
-                    ),
-                  ],
-                )
-                : Text(
-                  service.alerts.supported
-                      ? 'Receive alerts outside the app'
-                      : 'Background alerts are available on Android; your in-app inbox stays available',
-                ),
-      ),
-      value: service.enabled,
-      onChanged: _busy || !service.alerts.supported ? null : _change,
-    );
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    key: const ValueKey('settings_background_alerts'),
+    contentPadding: EdgeInsets.zero,
+    title: const Text('Background notifications'),
+    subtitle: Text(
+      !_configured
+          ? 'Background alerts are unavailable on this build.'
+          : _enabled && !_allowed
+          ? 'Notifications are blocked in phone settings.'
+          : 'Get developer announcements when the app is closed.',
+    ),
+    value: _enabled,
+    onChanged: !_configured || _busy ? null : _change,
+  );
 }

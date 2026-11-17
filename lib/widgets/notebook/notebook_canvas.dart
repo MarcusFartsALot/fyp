@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -15,6 +14,7 @@ import 'notebook_laser_sheet.dart';
 import 'notebook_text_editor.dart';
 import '../../data/notebook_ink_style.dart';
 import '../../services/notebook_ink_eraser.dart';
+import '../../services/document_media.dart';
 import 'notebook_ink_painter.dart';
 import 'notebook_view_transform.dart';
 
@@ -972,8 +972,8 @@ class _NotebookCanvasState extends State<NotebookCanvas>
                 color: Color(0xFFE9EDF3),
                 child: Center(child: Icon(Icons.image_not_supported_outlined)),
               )
-              : Image.file(
-                File(image.localPath!),
+              : Image(
+                image: documentImage(image.localPath!),
                 fit: BoxFit.contain,
                 errorBuilder:
                     (_, __, ___) => const ColoredBox(

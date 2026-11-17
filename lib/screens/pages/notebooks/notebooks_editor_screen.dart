@@ -19,6 +19,7 @@ import '../../../data/notebook_model.dart';
 import '../../../data/notebook_page_model.dart';
 import '../../../data/notebook_page_settings.dart';
 import '../../../services/notebook_export_service.dart';
+import '../../../services/document_media.dart';
 import '../../../search/search_controller.dart';
 import '../../../search/search_models.dart';
 import '../../../search/notebook_search.dart';
@@ -28,7 +29,6 @@ import '../../../widgets/notebook/notebook_page_browser.dart';
 import '../../../widgets/notebook/notebook_presentation.dart';
 import '../../../data/page_model.dart';
 import '../../../providers/providers.dart';
-import '../../../providers/notification_provider.dart';
 import '../../../repositories/notebook_repository.dart';
 import '../../../services/notebook_save_coordinator.dart';
 import '../../../widgets/notebook/notebook_background.dart';
@@ -823,9 +823,10 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     final currentPage = _currentPage;
     if (currentPage == null) return;
     try {
-      final result = await FilePicker.platform.pickFiles(type: FileType.image);
-      final sourcePath = result?.files.single.path;
+      final sourcePath = (await pickDocumentImage())?.path;
       if (sourcePath == null || !mounted) return;
+      await checkDocumentImage(sourcePath);
+      if (!mounted || !_pages.any((page) => page.id == currentPage.id)) return;
       final assetId = _uuid.v4();
       final repository = ref.read(notebookRepositoryProvider);
       final localPath = await repository.cacheImage(
@@ -2098,7 +2099,6 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
             ? '$_displayTitle - Page ${pages.first.pageNumber}'
             : _displayTitle;
     final service = ref.read(notebookExportServiceProvider);
-    final inbox = ref.read(notificationServiceProvider(widget.page.userId));
     final control = NotebookExportControl();
     _exportControl = control;
     setState(() {
@@ -2129,10 +2129,6 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       // Its completion can depend on how long the user keeps that window open.
       setState(() => _isExporting = false);
       _exportHandoff = true;
-      if (action == NotebookDocumentAction.share ||
-          action == NotebookDocumentAction.print) {
-        unawaited(inbox.pdfReady(title));
-      }
       if (action == NotebookDocumentAction.share) {
         final size = MediaQuery.sizeOf(context);
         await service.share(
@@ -2145,7 +2141,6 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
       } else {
         final saved = await service.save(bytes, title);
         if (saved != null) {
-          unawaited(inbox.pdfExported(title));
           _documentMessage('Annotated PDF exported');
         }
       }

@@ -34,7 +34,7 @@ two runners. The inputs were a project fixture, two supplied slide images,
 and one synthetic workshop sheet tilted by six degrees and reduced in
 contrast and resolution. This was a small test of printed English text.
 The input images, reference text, scores and raw outputs are archived locally
-in `.local/ocr-benchmark`.
+in the Desktop FYP LLM Lab under `experiments/FYP archive/ocr-benchmark`.
 
 The **word score** is word-level F1. It compares the recognized and reference
 word counts without using word order, ignoring capitalization and punctuation.

@@ -1,8 +1,9 @@
 param(
-    [ValidateSet('Start', 'Configure', 'Validate', 'Check', 'Run', 'Build')]
+    [ValidateSet('Start', 'StartBart', 'Configure', 'ConfigureBart', 'Validate', 'Check', 'Run', 'Build')]
     [string]$Action = 'Run',
     [string]$PrimaryUrl,
     [string[]]$BackupUrl = @(),
+    [string]$BartUrl,
     [ValidateSet('debug', 'profile', 'release')]
     [string]$Mode = 'debug',
     [string]$Device
@@ -11,8 +12,8 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repoPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$localPath = Join-Path $repoPath '.local'
-$configPath = Join-Path $localPath 'ai-notes.json'
+$configPath = Join-Path $repoPath 'config/ai-notes.json'
+$desktopLab = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'FYP LLM Lab'
 $localAddress = 'http://127.0.0.1:8765/'
 
 function Test-AiHealth([string]$Address, [string]$Label, [int]$TimeoutSeconds = 8) {
@@ -50,6 +51,15 @@ function Test-AiHealth([string]$Address, [string]$Label, [int]$TimeoutSeconds = 
     return $false
 }
 
+if ($Action -eq 'StartBart') {
+    $launcher = Join-Path $desktopLab 'BART/run.ps1'
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        throw "BART launcher is missing at $launcher. See docs/ai-models.md"
+    }
+    & $launcher -Personal
+    return
+}
+
 if ($Action -eq 'Start') {
     $localUri = [Uri]::new($localAddress)
     $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
@@ -63,8 +73,7 @@ if ($Action -eq 'Start') {
         }
         throw "Port $($localUri.Port) is occupied by a listener that did not respond as J&M Notes. Check the process using that port before starting the AI server"
     }
-    $desktopPath = [Environment]::GetFolderPath('DesktopDirectory')
-    $launcher = Join-Path $desktopPath 'FYP LLM Lab\api\Start_AI_Server.ps1'
+    $launcher = Join-Path $desktopLab 'api/Start_AI_Server.ps1'
     if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
         throw "AI server launcher is missing at $launcher"
     }
@@ -86,39 +95,71 @@ function ConvertTo-AiAddress([string]$Value) {
     return $address.AbsoluteUri
 }
 
-if ($Action -eq 'Configure') {
-    if (-not $PrimaryUrl) {
-        $tailscale = Get-Command tailscale -ErrorAction SilentlyContinue
-        if (-not $tailscale) { throw 'Supply -PrimaryUrl or install and connect Tailscale first' }
-        $status = & $tailscale.Source status --json | ConvertFrom-Json
-        if ($status.BackendState -ne 'Running' -or -not $status.Self.DNSName) {
-            throw 'Connect Tailscale or supply -PrimaryUrl'
-        }
-        $PrimaryUrl = 'https://' + $status.Self.DNSName.TrimEnd('.') + '/'
+function Get-LocalAiAddress {
+    $tailscale = Get-Command tailscale -ErrorAction SilentlyContinue
+    if (-not $tailscale) { throw 'Install and connect Tailscale, or supply the private URL explicitly' }
+    $status = & $tailscale.Source status --json | ConvertFrom-Json
+    if ($status.BackendState -ne 'Running' -or -not $status.Self.DNSName) {
+        throw 'Connect Tailscale or supply the private URL explicitly'
     }
-    $addresses = @(@($PrimaryUrl) + $BackupUrl | ForEach-Object { ConvertTo-AiAddress $_ } | Select-Object -Unique)
-    if ($addresses.Count -gt 3) { throw 'Configure at most three model hosts' }
-    [void][IO.Directory]::CreateDirectory($localPath)
-    $json = @{ AI_NOTES_API_URLS = ($addresses -join ',') } | ConvertTo-Json
+    return 'https://' + $status.Self.DNSName.TrimEnd('.') + '/'
+}
+
+function Read-AiConfig([string]$Path) {
+    if ((Get-Item -LiteralPath $Path).Length -gt 16384) { throw 'The AI endpoint configuration is too large' }
+    $settings = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    if ($settings -isnot [pscustomobject]) { throw 'The AI endpoint configuration must be a JSON object' }
+    $keys = @($settings.PSObject.Properties.Name)
+    $qwen = $settings.PSObject.Properties['AI_NOTES_API_URLS']
+    if (($keys | Where-Object { $_ -notin @('AI_NOTES_API_URLS', 'BART_API_URL') }) -or
+        !$qwen -or $qwen.Value -isnot [string]) {
+        throw 'Use AI_NOTES_API_URLS and optional BART_API_URL only. Keep credentials out of this file'
+    }
+    $values = @($qwen.Value.Split(',') | ForEach-Object { ConvertTo-AiAddress $_ } | Select-Object -Unique)
+    if ($values.Count -lt 1 -or $values.Count -gt 3) { throw 'Configure between one and three Qwen hosts' }
+    $bart = $settings.PSObject.Properties['BART_API_URL']
+    $result = @{ AI_NOTES_API_URLS = ($values -join ',') }
+    if ($bart) {
+        if ($bart.Value -isnot [string]) { throw 'BART_API_URL must be a private Tailscale HTTPS address' }
+        $result.BART_API_URL = if ($bart.Value.Trim()) { ConvertTo-AiAddress $bart.Value } else { '' }
+    }
+    return $result
+}
+
+if ($Action -in @('Configure', 'ConfigureBart')) {
+    $existing = @{}
+    if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+        $existing = Read-AiConfig $configPath
+    }
+    if ($Action -eq 'ConfigureBart') {
+        if (-not $BartUrl) { $BartUrl = Get-LocalAiAddress }
+        if (-not $existing['AI_NOTES_API_URLS']) {
+            $existing.AI_NOTES_API_URLS = ConvertTo-AiAddress (Get-LocalAiAddress)
+        }
+    } else {
+        if (-not $PrimaryUrl) { $PrimaryUrl = Get-LocalAiAddress }
+        $addresses = @(@($PrimaryUrl) + $BackupUrl | ForEach-Object { ConvertTo-AiAddress $_ } | Select-Object -Unique)
+        if ($addresses.Count -gt 3) { throw 'Configure at most three Qwen hosts' }
+        $existing.AI_NOTES_API_URLS = $addresses -join ','
+    }
+    if ($BartUrl) { $existing.BART_API_URL = ConvertTo-AiAddress $BartUrl }
+    $json = $existing | ConvertTo-Json
     [IO.File]::WriteAllText($configPath, $json, [Text.UTF8Encoding]::new($false))
-    Write-Output "Saved $($addresses.Count) model host(s) in $configPath"
+    Write-Output "Saved model addresses in $configPath"
     return
 }
 
 if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
     throw 'Run .\tools\ai-notes.ps1 -Action Configure before building or running the app'
 }
-if ((Get-Item -LiteralPath $configPath).Length -gt 16384) { throw 'The AI endpoint configuration is too large' }
-$config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-$keys = @($config.PSObject.Properties.Name)
-if ($keys.Count -ne 1 -or $keys[0] -ne 'AI_NOTES_API_URLS' -or $config.AI_NOTES_API_URLS -isnot [string]) {
-    throw 'The local file must contain only AI_NOTES_API_URLS, never passwords or access tokens'
-}
-$addresses = @($config.AI_NOTES_API_URLS.Split(',') | ForEach-Object { ConvertTo-AiAddress $_ } | Select-Object -Unique)
-if ($addresses.Count -lt 1 -or $addresses.Count -gt 3) { throw 'Configure between one and three model hosts' }
+$config = Read-AiConfig $configPath
+$addresses = @($config.AI_NOTES_API_URLS.Split(','))
 
 if ($Action -eq 'Validate') {
-    Write-Output "Valid developer configuration: $($addresses.Count) model host(s)"
+    Write-Output "Valid developer configuration: $($addresses.Count) Qwen host(s)"
+    $bartRoute = $config['BART_API_URL']
+    if (!$bartRoute) { $bartRoute = 'team audio route' }
+    Write-Output "BART route: $bartRoute"
     return
 }
 if ($Action -eq 'Check') {
@@ -143,8 +184,15 @@ if ($Action -eq 'Check') {
     foreach ($address in $addresses) {
         if (Test-AiHealth $address "Private route $address") { $reachable++ }
     }
+    if ($config['BART_API_URL']) {
+        $health = Invoke-RestMethod -Uri ($config.BART_API_URL + 'bart/health') -TimeoutSec 8 -MaximumRedirection 0
+        if ($health.service -ne 'jm-bart') { throw 'The private BART route did not return the expected service' }
+        Write-Host 'Configured BART is reachable through Tailscale'
+    } else {
+        Write-Host 'BART uses the team audio route. Check it from the signed-in app.'
+    }
     if ($reachable -eq 0) {
-        throw 'No configured private route reached the AI server. On the model host, check tailscale serve status'
+        throw 'No configured private route reached Qwen. Start Qwen on one of its configured hosts'
     }
     return
 }

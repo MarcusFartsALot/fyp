@@ -74,13 +74,21 @@ void main() {
   );
 
   test('an ordinary Android build reads its packaged routing', () async {
+    var bartUrl = '$pc';
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMessageHandler('flutter/assets', (message) async {
       final key = utf8.decode(message!.buffer.asUint8List());
       if (key != 'config/ai-notes.json') return null;
       return ByteData.sublistView(
-        Uint8List.fromList(utf8.encode('{"AI_NOTES_API_URLS":"$pc,$laptop"}')),
+        Uint8List.fromList(
+          utf8.encode(
+            jsonEncode({
+              'AI_NOTES_API_URLS': '$pc,$laptop',
+              'BART_API_URL': bartUrl,
+            }),
+          ),
+        ),
       );
     });
     addTearDown(() {
@@ -88,6 +96,13 @@ void main() {
       rootBundle.evict('config/ai-notes.json');
     });
     expect(await AiNotesConfig.loadEndpoints(), [pc, laptop]);
+    expect(await AiNotesConfig.loadBartEndpoint(), pc);
+    bartUrl = '';
+    rootBundle.evict('config/ai-notes.json');
+    expect(await AiNotesConfig.loadBartEndpoint(), isNull);
+    bartUrl = 'https://untrusted.example.com/';
+    rootBundle.evict('config/ai-notes.json');
+    await expectLater(AiNotesConfig.loadBartEndpoint(), throwsFormatException);
   });
 
   test(

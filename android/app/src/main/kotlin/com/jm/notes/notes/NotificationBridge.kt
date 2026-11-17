@@ -5,49 +5,98 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.util.Log
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
-/** Immediate local activity alerts. No network service or background scheduler. */
+private const val CHANNEL = "app_announcements"
+private const val TOPIC = "app_announcements"
+private const val ENABLED = "enabled"
+
+private fun pushPreferences(context: Context) =
+    context.getSharedPreferences("announcement_push", Context.MODE_PRIVATE)
+
+private fun announcementManager(context: Context): NotificationManager =
+    context.getSystemService(NotificationManager::class.java).apply {
+        createNotificationChannel(
+            NotificationChannel(CHANNEL, "App announcements", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+    }
+
+private fun NotificationManager.allowsAnnouncements() =
+    areNotificationsEnabled() && getNotificationChannel(CHANNEL).importance != NotificationManager.IMPORTANCE_NONE
+
 class NotificationBridge(activity: Activity, messenger: BinaryMessenger) {
-    private val manager = activity.getSystemService(NotificationManager::class.java)
-    private val channelId = "document_activity"
-
     init {
-        manager.createNotificationChannel(NotificationChannel(
-            channelId, "Document activity", NotificationManager.IMPORTANCE_DEFAULT
-        ).apply { description = "Export completion and sync notices" })
-
+        val manager = announcementManager(activity)
+        manager.deleteNotificationChannel("document_activity")
+        val preferences = pushPreferences(activity)
         MethodChannel(messenger, "jm_notes/notifications").setMethodCallHandler { call, reply ->
+            val configured = FirebaseApp.getApps(activity).isNotEmpty()
             when (call.method) {
-                "allowed" -> reply.success(manager.areNotificationsEnabled() &&
-                    manager.getNotificationChannel(channelId)?.importance != NotificationManager.IMPORTANCE_NONE)
-                "clear" -> { manager.cancelAll(); reply.success(null) }
-                "show" -> {
-                    if (!manager.areNotificationsEnabled()) {
-                        reply.success(null)
+                "status" -> reply.success(mapOf(
+                    "configured" to configured,
+                    "allowed" to manager.allowsAnnouncements(),
+                    "enabled" to preferences.getBoolean(ENABLED, false)
+                ))
+                "setEnabled" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    if (!configured || (enabled && !manager.allowsAnnouncements())) {
+                        reply.success(false)
                     } else {
-                        val id = call.argument<Int>("id") ?: 0
-                        val launch = Intent(activity, MainActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                        val pending = PendingIntent.getActivity(activity, 0, launch,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                        val notification = Notification.Builder(activity, channelId)
-                            .setSmallIcon(R.drawable.ic_notification)
-                            .setContentTitle(call.argument<String>("title"))
-                            .setContentText(call.argument<String>("body"))
-                            .setStyle(Notification.BigTextStyle().bigText(call.argument<String>("body")))
-                            .setContentIntent(pending)
-                            .setVisibility(Notification.VISIBILITY_PRIVATE)
-                            .setAutoCancel(true)
-                            .build()
-                        try { manager.notify(id, notification); reply.success(null) }
-                        catch (e: SecurityException) { reply.error("permission", "Notifications are not allowed", null) }
+                        val messaging = FirebaseMessaging.getInstance()
+                        preferences.edit().putBoolean(ENABLED, enabled).apply()
+                        messaging.isAutoInitEnabled = enabled
+                        val subscription = if (enabled) {
+                            messaging.subscribeToTopic(TOPIC)
+                        } else {
+                            manager.activeNotifications.filter { it.notification.channelId == CHANNEL }
+                                .forEach { manager.cancel(it.tag, it.id) }
+                            messaging.unsubscribeFromTopic(TOPIC)
+                        }
+                        subscription.addOnFailureListener {
+                            Log.w("Announcements", "Could not update the FCM topic subscription.", it)
+                        }
+                        reply.success(true)
                     }
                 }
                 else -> reply.notImplemented()
             }
+        }
+    }
+}
+
+class AnnouncementMessagingService : FirebaseMessagingService() {
+    override fun onMessageReceived(message: RemoteMessage) {
+        if (!pushPreferences(this).getBoolean(ENABLED, false)) return
+        val id = message.data["id"] ?: return
+        val title = message.data["title"] ?: return
+        val body = message.data["body"] ?: return
+        val manager = announcementManager(this)
+        if (!manager.allowsAnnouncements()) return
+
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val openApp = PendingIntent.getActivity(this, 0, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val alert = Notification.Builder(this, CHANNEL)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentIntent(openApp)
+            .setAutoCancel(true)
+            .build()
+        try {
+            manager.notify(id, 0, alert)
+        } catch (_: SecurityException) {
+            // The user may have revoked permission while the message was arriving.
         }
     }
 }

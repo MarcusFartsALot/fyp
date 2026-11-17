@@ -4,7 +4,6 @@ import 'package:jm_notes/providers/ai_notes_provider.dart';
 import 'package:jm_notes/widgets/pages/ai_notes_flow.dart';
 import 'support/fake_ai_notes_flow.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:jm_notes/providers/notification_provider.dart';
 import 'package:jm_notes/screens/pages/quicknote/quicknote_editor_screen.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:jm_notes/providers/ocr_provider.dart';
@@ -945,10 +944,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(export.actions, isEmpty);
-      final inbox = ProviderScope.containerOf(
-        tester.element(find.byType(NotebooksEditorScreen)),
-      ).read(notificationServiceProvider(page.userId));
-      expect(inbox.items, isEmpty);
       export.pendingBuild!.complete(Uint8List.fromList([37, 80, 68, 70]));
       await tester.pumpAndSettle();
       expect(export.actions, isEmpty);
@@ -959,34 +954,29 @@ void main() {
       );
       await tapControl(tester, find.text('Share…'));
       expect(export.actions, ['share']);
-      expect(inbox.items.single.title, 'PDF ready');
       expect(tester.takeException(), isNull);
     },
   );
 
   for (final quickNote in [false, true]) {
     testWidgets(
-      'PDF save emits only saved success; cancel emits none, quickNote=$quickNote',
+      'PDF save confirms successful exports only, quickNote=$quickNote',
       (tester) async {
         final export = RecordingNotebookExport()..cancelSave = true;
         await pumpEditor(tester, quickNote: quickNote, exportService: export);
-        final inbox = ProviderScope.containerOf(
-          tester.element(find.byType(NotebooksEditorScreen)),
-        ).read(notificationServiceProvider(page.userId));
         await tapControl(
           tester,
           find.byKey(const ValueKey('notebook_share_export')),
         );
         await tapControl(tester, find.text('Export All'));
-        expect(inbox.items, isEmpty);
+        expect(find.text('Annotated PDF exported'), findsNothing);
         export.cancelSave = false;
         await tapControl(
           tester,
           find.byKey(const ValueKey('notebook_share_export')),
         );
         await tapControl(tester, find.text('Export All'));
-        expect(inbox.items.single.title, 'PDF exported');
-        expect(inbox.items.single.body, contains('was saved as a PDF'));
+        expect(find.text('Annotated PDF exported'), findsOneWidget);
       },
     );
   }

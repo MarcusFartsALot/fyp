@@ -8,3 +8,7 @@ verify_jwt = true
 # The handler verifies the caller against Supabase Auth. This supports both
 # legacy and asymmetric Supabase session JWTs without trusting an anon API key.
 verify_jwt = false
+
+[functions.push-announcement]
+# The database webhook authenticates with its own secret header.
+verify_jwt = false

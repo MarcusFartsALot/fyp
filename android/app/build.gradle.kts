@@ -10,9 +10,13 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+if (file("google-services.json").isFile) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Package only the developer's AI host list. Keeping it in the Android assets
 // also makes it available to Flutter runs that omit --dart-define-from-file.
-val aiRoutingFile = rootProject.file("../.local/ai-notes.json")
+val aiRoutingFile = rootProject.file("../config/ai-notes.json")
 val aiRoutingAssets = layout.buildDirectory.dir("generated/aiNotes/assets")
 val prepareAiRouting = tasks.register("prepareAiRouting") {
     inputs.files(aiRoutingFile)
@@ -25,19 +29,32 @@ val prepareAiRouting = tasks.register("prepareAiRouting") {
         }
         require(aiRoutingFile.length() <= 16384) { "The AI endpoint configuration is too large" }
         val config = JsonSlurper().parse(aiRoutingFile) as? Map<*, *>
-            ?: error(".local/ai-notes.json must be a JSON object")
+            ?: error("config/ai-notes.json must be a JSON object")
         val urls = config["AI_NOTES_API_URLS"] as? String
-            ?: error(".local/ai-notes.json must contain AI_NOTES_API_URLS")
-        require(config.size == 1) { ".local/ai-notes.json must contain only AI_NOTES_API_URLS" }
-        val addresses = urls.split(',').map(String::trim).distinct()
-        require(addresses.size in 1..3 && addresses.all { address ->
+            ?: error("config/ai-notes.json must contain AI_NOTES_API_URLS")
+        require(config.keys.all { it == "AI_NOTES_API_URLS" || it == "BART_API_URL" }) {
+            "config/ai-notes.json accepts only AI_NOTES_API_URLS and BART_API_URL"
+        }
+        fun isPrivateHost(address: String): Boolean {
             val uri = runCatching { URI(address) }.getOrNull()
-            uri != null && uri.scheme == "https" && uri.host?.endsWith(".ts.net", ignoreCase = true) == true &&
+            return uri != null && uri.scheme == "https" && uri.host?.endsWith(".ts.net", ignoreCase = true) == true &&
                 uri.port in listOf(-1, 443) && uri.userInfo == null && uri.query == null &&
                 uri.fragment == null && uri.path in listOf("", "/")
-        }) { "Configure up to three private Tailscale HTTPS addresses in .local/ai-notes.json" }
+        }
+        val addresses = urls.split(',').map(String::trim).distinct()
+        require(addresses.size in 1..3 && addresses.all(::isPrivateHost)) {
+            "Configure up to three private Tailscale HTTPS addresses in config/ai-notes.json"
+        }
+        val packaged = mutableMapOf("AI_NOTES_API_URLS" to addresses.joinToString(","))
+        if (config.containsKey("BART_API_URL")) {
+            val bart = (config["BART_API_URL"] as? String)?.trim()
+            require(bart != null && (bart.isEmpty() || isPrivateHost(bart))) {
+                "BART_API_URL must be blank for team routing or a private Tailscale HTTPS address"
+            }
+            packaged["BART_API_URL"] = bart
+        }
         output.parentFile.mkdirs()
-        output.writeText(JsonOutput.toJson(mapOf("AI_NOTES_API_URLS" to addresses.joinToString(","))))
+        output.writeText(JsonOutput.toJson(packaged))
     }
 }
 tasks.named("preBuild") { dependsOn(prepareAiRouting) }
@@ -111,6 +128,7 @@ dependencies {
     // Bundled model: available offline immediately, including first use.
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("com.google.android.gms:play-services-auth:21.6.0")
+    implementation("com.google.firebase:firebase-messaging:26.0.2")
 }
 
 flutter {

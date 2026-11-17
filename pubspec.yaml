@@ -57,6 +57,7 @@ dependencies:
   # share_plus 10+ uses web ^1.0.0, compatible with record 6.x
   # share_plus 12 changed API to SharePlus.instance.share(ShareParams(...))
   share_plus: ^10.0.0
+  url_launcher: ^6.3.2
   open_filex: ^4.5.0
 
   # Permissions

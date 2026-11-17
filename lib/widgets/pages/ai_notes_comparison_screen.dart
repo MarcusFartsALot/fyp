@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/ai_notes_config.dart';
 import '../../data/ai_notes.dart';
@@ -188,10 +189,26 @@ class _AiNotesComparisonScreenState extends State<AiNotesComparisonScreen> {
   }
 
   static const _criteria = {
-    'faithfulness': 'Faithfulness',
-    'coverage': 'Coverage',
-    'clarity': 'Clarity',
-    'concision': 'Concision',
+    'faithfulness': (
+      'Source consistency',
+      '40%',
+      'Claims agree with the source.',
+    ),
+    'coverage': ('Coverage', '30%', 'Key points and caveats are included.'),
+    'clarity': ('Clarity', '20%', 'The notes are easy to follow.'),
+    'concision': (
+      'Concision',
+      '10%',
+      'The notes avoid padding and repetition.',
+    ),
+  };
+
+  static const _references = {
+    'SummEval · Fabbri et al. (2021)':
+        'https://aclanthology.org/2021.tacl-1.24/',
+    'G-Eval · Liu et al. (2023)':
+        'https://aclanthology.org/2023.emnlp-main.153/',
+    'LLM-as-a-judge · Zheng et al. (2023)': 'https://arxiv.org/abs/2306.05685',
   };
 
   bool _validRating(Object? rating) =>
@@ -200,35 +217,209 @@ class _AiNotesComparisonScreenState extends State<AiNotesComparisonScreen> {
       rating['total'] is num &&
       _criteria.keys.every((key) => rating[key] is int);
 
-  Widget _output(String name, String text) {
-    final scores = (_verdict?['ratings'] as Map?)?[name] as Map?;
+  Widget _output(String name, String text) => Card(
+    margin: const EdgeInsets.only(top: 8),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('$name summary', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          SelectableText(text),
+        ],
+      ),
+    ),
+  );
+
+  Widget _scoreCard(Map<String, dynamic> verdict) {
+    final ratings = verdict['ratings'] as Map;
+    final qwen = ratings['Qwen'] as Map;
+    final bart = ratings['BART'] as Map;
+    final theme = Theme.of(context);
+    final tied = verdict['winner'] == 'Tie';
+    String overall(Map rating) =>
+        '${(rating['total'] as num).toStringAsFixed(1)} / 10';
+    TableRow row(
+      String label,
+      String left,
+      String right, {
+      bool emphasis = false,
+      int? higherColumn,
+    }) {
+      final style =
+          emphasis ? theme.textTheme.titleSmall : theme.textTheme.bodyMedium;
+      return TableRow(
+        decoration:
+            emphasis
+                ? BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest,
+                )
+                : null,
+        children: [
+          for (final (index, value) in [label, left, right].indexed)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color:
+                      index == higherColumn
+                          ? theme.colorScheme.primaryContainer
+                          : null,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    value,
+                    style:
+                        index == higherColumn
+                            ? style?.copyWith(
+                              color: theme.colorScheme.onPrimaryContainer,
+                              fontWeight: FontWeight.w700,
+                            )
+                            : style,
+                    textAlign: index == 0 ? TextAlign.start : TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
     return Card(
+      margin: const EdgeInsets.only(top: 16),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(name, style: Theme.of(context).textTheme.titleMedium),
-            if (scores is Map) ...[
-              Text('${(scores['total'] as num).toStringAsFixed(1)} / 10'),
-              Wrap(
-                spacing: 12,
-                runSpacing: 4,
+            Text('Score comparison', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Table(
+                border: TableBorder(
+                  horizontalInside: BorderSide(
+                    color: theme.colorScheme.outlineVariant,
+                  ),
+                ),
+                columnWidths: const {0: FlexColumnWidth(1.8)},
+                defaultColumnWidth: const FlexColumnWidth(),
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
                 children: [
+                  row('Criterion', 'Qwen', 'BART', emphasis: true),
                   for (final criterion in _criteria.entries)
-                    Text('${criterion.value} ${scores[criterion.key]}/5'),
+                    row(
+                      criterion.value.$1,
+                      '${qwen[criterion.key]} / 5',
+                      '${bart[criterion.key]} / 5',
+                      higherColumn: switch ((qwen[criterion.key] as int)
+                          .compareTo(bart[criterion.key] as int)) {
+                        > 0 => 1,
+                        < 0 => 2,
+                        _ => null,
+                      },
+                    ),
+                  row(
+                    'Weighted total',
+                    overall(qwen),
+                    overall(bart),
+                    emphasis: true,
+                    higherColumn:
+                        tied
+                            ? null
+                            : verdict['winner'] == 'Qwen'
+                            ? 1
+                            : 2,
+                  ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Text(scores['reason'] as String),
-            ],
-            const SizedBox(height: 8),
-            SelectableText(text),
+            ),
+            const SizedBox(height: 14),
+            if (tied) ...[
+              Text('Same overall score', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text(
+                'Both summaries earned ${overall(qwen)} on this source. Individual criteria can still differ.',
+              ),
+            ] else
+              Text(verdict['explanation'] as String),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              leading: const Icon(Icons.rate_review_outlined),
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              title: const Text('Judge’s notes'),
+              children: [
+                Text('Qwen', style: theme.textTheme.titleSmall),
+                Text(qwen['reason'] as String),
+                const SizedBox(height: 8),
+                Text('BART', style: theme.textTheme.titleSmall),
+                Text(bart['reason'] as String),
+              ],
+            ),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              leading: const Icon(Icons.info_outline),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              title: const Text('How scores are calculated'),
+              children: [
+                Text('Judge · ${verdict['judge']}'),
+                const SizedBox(height: 8),
+                const Text(
+                  'The judge scores each summary separately against the same source, with the model names hidden. '
+                  'Each criterion is rated out of 5 and contributes to a weighted score out of 10.',
+                ),
+                const SizedBox(height: 8),
+                for (final (label, weight, description) in _criteria.values)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text('$label ($weight). $description'),
+                  ),
+                const SizedBox(height: 8),
+                const Text(
+                  'This app uses a custom study-note rubric informed by the research below. '
+                  'These scores reflect the judge’s assessment of this source.',
+                ),
+                for (final reference in _references.entries)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      onPressed: () => _openReference(reference.value),
+                      child: Text(reference.key),
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
     );
   }
+
+  Future<void> _openReference(String url) async {
+    if (await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) ||
+        !mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Could not open the reference')),
+    );
+  }
+
+  Widget _sourceField() => TextField(
+    controller: _source,
+    enabled: !_busy,
+    minLines: 3,
+    maxLines: 8,
+    decoration: const InputDecoration(
+      labelText: 'Shared source text',
+      border: OutlineInputBorder(),
+    ),
+    onChanged: (_) => setState(_resetSource),
+  );
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -259,33 +450,18 @@ class _AiNotesComparisonScreenState extends State<AiNotesComparisonScreen> {
               ),
             ],
           ),
-          if (_sourceKind != null) ...[
+          if (_sourceKind != null && _verdict == null) ...[
             const SizedBox(height: 16),
-            TextField(
-              controller: _source,
-              enabled: !_busy,
-              minLines: 3,
-              maxLines: 8,
-              decoration: const InputDecoration(
-                labelText: 'Shared source text',
-                border: OutlineInputBorder(),
-              ),
-              onChanged: (_) => setState(_resetSource),
-            ),
+            _sourceField(),
             const SizedBox(height: 16),
             FilledButton.icon(
-              onPressed:
-                  _busy || _verdict != null || _source.text.trim().isEmpty
-                      ? null
-                      : _run,
+              onPressed: _busy || _source.text.trim().isEmpty ? null : _run,
               icon: const Icon(Icons.compare_arrows_rounded),
               label: Text(
                 _busy
                     ? 'Comparing…'
                     : _bart != null && _qwen != null
-                    ? (_verdict == null
-                        ? 'Retry evaluation'
-                        : 'Comparison complete')
+                    ? 'Retry evaluation'
                     : 'Run comparison',
               ),
             ),
@@ -300,31 +476,28 @@ class _AiNotesComparisonScreenState extends State<AiNotesComparisonScreen> {
               _error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          if (_bart != null) _output('BART', _bart!),
-          if (_qwen != null) _output('Qwen', _qwen!.markdown),
-          if (_verdict case final verdict?)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      verdict['winner'] == 'Tie'
-                          ? 'Tie on this source'
-                          : "${verdict['winner']} scored higher",
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(verdict['explanation'] as String),
-                    const SizedBox(height: 8),
-                    Text('Judge · ${verdict['judge']}'),
-                    const Text(
-                      'AI assessment for this source. Check the reasons against the shared text.',
-                    ),
-                  ],
-                ),
+          if (_verdict case final verdict?) _scoreCard(verdict),
+          if (_qwen != null || _bart != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 20),
+              child: Text(
+                'Generated summaries',
+                style: Theme.of(context).textTheme.titleLarge,
               ),
+            ),
+          if (_qwen != null) _output('Qwen', _qwen!.markdown),
+          if (_bart != null) _output('BART', _bart!),
+          if (_verdict != null)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Review source text'),
+              children: [
+                SelectableText(_source.text),
+                TextButton(
+                  onPressed: () => setState(_resetSource),
+                  child: const Text('Edit source text'),
+                ),
+              ],
             ),
         ],
       ),

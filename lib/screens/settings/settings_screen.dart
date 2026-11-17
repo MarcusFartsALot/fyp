@@ -188,7 +188,7 @@ class SettingsScreen extends ConsumerWidget {
                 ],
                 if (userId != null) ...[
                   const _SectionHeader(title: 'Notifications'),
-                  NotificationSettingsTile(userId: userId),
+                  const NotificationSettingsTile(),
                 ],
                 const _SectionHeader(title: 'About'),
                 const _SettingsTile(

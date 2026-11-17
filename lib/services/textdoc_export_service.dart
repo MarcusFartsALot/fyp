@@ -239,10 +239,8 @@ class TextDocExportService {
     required String title,
     required List<dynamic> delta,
     Rect? sharePositionOrigin,
-    void Function()? onPrepared,
   }) async {
     final bytes = await buildPdf(title: title, delta: delta);
-    onPrepared?.call();
     await Printing.sharePdf(
       bytes: bytes,
       filename: '${NoteExportService.sanitizeFileName(title)}.pdf',

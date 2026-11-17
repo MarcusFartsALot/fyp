@@ -127,6 +127,43 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('media embeds use a bounded preview and handle invalid URIs', (
+    tester,
+  ) async {
+    final repo = MemoryTextDocRepo();
+    repo.document = repo.document.copyWith(
+      contentDelta: [
+        {
+          'insert': {
+            'image': File('test/fixtures/ocr_input.png').absolute.path,
+          },
+        },
+        {'insert': '\n'},
+        {
+          'insert': {'image': 'file:///photo.png?invalid=1'},
+        },
+        {'insert': '\n'},
+        {
+          'insert': {'video': 'file:///video.mp4?invalid=1'},
+        },
+        {'insert': '\n'},
+      ],
+    );
+    await mount(tester, repo);
+    final image = tester.widget<Image>(
+      find.byWidgetPredicate(
+        (widget) => widget is Image && widget.image is ResizeImage,
+      ),
+    );
+    final preview = image.image as ResizeImage;
+    expect(preview.width, 1600);
+    expect(preview.height, 1600);
+    expect(preview.policy, ResizeImagePolicy.fit);
+    expect(find.text('Image file is unavailable'), findsOneWidget);
+    expect(find.text('Video file is unavailable'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'a library result opens the selected occurrence across formatting',
     (tester) async {

@@ -44,7 +44,8 @@ void main() {
               return {
                 'judge': 'Local judge',
                 'winner': 'Qwen',
-                'explanation': 'Qwen retained the order of the steps.',
+                'explanation':
+                    'Qwen scored higher on this source. It retained the order of the steps.',
                 'ratings': {
                   for (final name in ['BART', 'Qwen'])
                     name: {
@@ -81,7 +82,7 @@ void main() {
       );
       expect(evaluations.last['source'], input);
       await tester.scrollUntilVisible(
-        find.text('Qwen scored higher'),
+        find.textContaining('Qwen scored higher'),
         150,
         scrollable:
             find
@@ -91,7 +92,123 @@ void main() {
                 )
                 .first,
       );
-      expect(find.text('Qwen scored higher'), findsOneWidget);
+      expect(find.textContaining('Qwen scored higher'), findsOneWidget);
+      final table = find.byType(Table);
+      Finder cell(String label) =>
+          find.descendant(of: table, matching: find.text(label));
+      expect(
+        tester.getCenter(cell('Qwen')).dx,
+        lessThan(tester.getCenter(cell('BART')).dx),
+      );
+      expect(cell('Source consistency'), findsOneWidget);
+      expect(cell('9.0 / 10'), findsOneWidget);
+      expect(cell('8.0 / 10'), findsOneWidget);
+
+      final method = find.text('How scores are calculated');
+      await tester.ensureVisible(method);
+      await tester.pumpAndSettle();
+      await tester.tap(method);
+      await tester.pumpAndSettle();
+      expect(find.text('SummEval · Fabbri et al. (2021)'), findsOneWidget);
+      expect(find.text('G-Eval · Liu et al. (2023)'), findsOneWidget);
+      await tester.tap(method);
+      await tester.pumpAndSettle();
+
+      final summaryTitle = find.text('Qwen summary');
+      await tester.scrollUntilVisible(
+        summaryTitle,
+        120,
+        scrollable:
+            find
+                .descendant(
+                  of: find.byType(ListView),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+      );
+      final summaryCard = find.ancestor(
+        of: summaryTitle,
+        matching: find.byType(Card),
+      );
+      expect(
+        find.descendant(of: summaryCard, matching: find.text('9.0 / 10')),
+        findsNothing,
+      );
     },
   );
+
+  testWidgets('same weighted total is explained on a narrow screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AiNotesComparisonScreen(
+          documentId: 'doc',
+          userId: 'owner',
+          title: 'Workshop',
+          session: () => const AiNotesSession('owner', 'token'),
+          pickImages: (_) async => 'Measure light and record the result.',
+          pickRecordings: (_) async => null,
+          summarizeWithBart: (_) async => 'Measure light.',
+          summarizeWithQwen:
+              (_) async => const AiNotesResult(
+                jobId: 'job',
+                documentId: 'doc',
+                markdown: 'Measure light and record it.',
+                sourceCount: 1,
+              ),
+          evaluate:
+              (_) async => {
+                'judge': 'Local judge',
+                'winner': 'Tie',
+                'explanation': 'Same total.',
+                'ratings': {
+                  'Qwen': {
+                    'total': 8.0,
+                    'faithfulness': 4,
+                    'coverage': 4,
+                    'clarity': 4,
+                    'concision': 4,
+                    'reason': 'Includes the recording step.',
+                  },
+                  'BART': {
+                    'total': 8.0,
+                    'faithfulness': 5,
+                    'coverage': 3,
+                    'clarity': 4,
+                    'concision': 3,
+                    'reason': 'Omits the recording step.',
+                  },
+                },
+              },
+        ),
+      ),
+    );
+    await tester.tap(find.text('From images'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Run comparison'));
+    await tester.pumpAndSettle();
+    final result = find.text('Same overall score');
+    await tester.scrollUntilVisible(
+      result,
+      180,
+      scrollable:
+          find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+    );
+    expect(result, findsOneWidget);
+    expect(
+      find.textContaining('Individual criteria can still differ'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

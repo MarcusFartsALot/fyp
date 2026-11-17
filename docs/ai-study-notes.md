@@ -11,17 +11,25 @@ recording has no transcript yet, create one through **Recordings & transcripts**
 with the Whisper service running.
 
 Review the shared source text, then tap **Run comparison**. Both models receive
-the same source. The screen shows their outputs, the judge's scores out of 10,
-and the reason for the verdict. Use a shorter source if the complete text and
+the same source. The score table puts Qwen on the left and BART on the right.
+It shows criterion scores out of 5 and a weighted total out of 10. Equal
+totals apply to the current source and can result from different criterion
+scores. The two summary texts appear separately below the table. Use a shorter source if the complete text and
 summary exceed the judge's context window. Keep both model services running
-and restart BART after updating the [BART host](../BART/README.md).
+and restart BART after updating the [BART host](ai-models.md).
 
 SmolLM2-1.7B-Instruct grades each summary independently against the same source
-and rubric, with candidate names hidden. The four criteria are faithfulness
-(40%), coverage (30%), clarity (20%), and concision (10%). For the FYP, compare
-several unseen examples and cross-check a sample of scores against human
-judgments. [Judge model](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) ·
-[LLM-as-a-judge research](https://arxiv.org/abs/2306.05685)
+and rubric, with candidate names hidden. **How scores are calculated** in the
+app links to the evaluation research. The backend implements a custom
+study-note rubric. Source consistency (faithfulness, 40%) follows the idea of
+factual agreement with the source. Coverage (30%) and concision (10%) assess
+which important details are retained and whether the summary repeats them.
+Clarity (20%) assesses readability and organization. The published studies
+provide evaluation concepts. The app uses its own weights, prompt and local
+judge. [SummEval](https://aclanthology.org/2021.tacl-1.24/),
+[G-Eval](https://aclanthology.org/2023.emnlp-main.153/),
+[LLM-as-a-judge research](https://arxiv.org/abs/2306.05685),
+[Judge model](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct)
 
 ## Using images
 
@@ -64,7 +72,7 @@ Long inputs are partitioned without silent truncation. Small image texts are pac
 
 ## Wireless setup
 
-The real model addresses are held only in the Git-ignored `.local/ai-notes.json` developer file and supplied at build time. The app has no address-entry menu. Before a job starts, it chooses an available approved host and keeps that host for the entire request.
+The real model addresses are in the Git-ignored `config/ai-notes.json` file and are supplied at build time. The app has no address-entry menu. Before a Qwen job starts, it chooses an available approved host and keeps that host for the entire request. When `BART_API_URL` is set, the app sends all BART summaries and comparisons to that host. [Model setup and host switching](ai-models.md)
 
 Use `tools/ai-notes.ps1` to configure, validate, check, run or build. See [ai-demo-setup.md](ai-demo-setup.md) for exact PC/laptop migration steps, required services, free-plan details and security boundaries. No real private hostname belongs in the committable guide or example.
 
@@ -78,7 +86,7 @@ Use `tools/ai-notes.ps1` to configure, validate, check, run or build. See [ai-de
 | `lib/services/notebook_notes_service.dart` | `generateNotebookNotes`: request `transcription-session` with `purpose: notes`, then call `/bart/summarize` |
 | `lib/services/notebook_audio_storage.dart` | Document-scoped recording and transcript storage |
 
-The accepted result passes through the same owner-checked document insertion callbacks as image notes. The BART server and Edge Function remain the audio team's responsibility. The image API does not replace them.
+The accepted result passes through the same owner-checked document insertion callbacks as image notes. A configured personal BART host handles summarization and comparison. The team audio configuration continues to provide transcription and can provide BART when there is no personal host configured.
 
 ## Supabase capture history
 

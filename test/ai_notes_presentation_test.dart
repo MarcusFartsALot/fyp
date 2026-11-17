@@ -129,6 +129,12 @@ void main() {
     await tester.tap(find.text('Open AI'));
     await tester.pumpAndSettle();
     expect(find.text('Use your transcribed recordings'), findsNothing);
+    Finder tile(String label) =>
+        find.ancestor(of: find.text(label), matching: find.byType(ListTile));
+    expect(
+      tester.getSize(tile('Choose from recordings')),
+      tester.getSize(tile('Summarized Notes')),
+    );
     await tester.tap(find.text('Choose from recordings'));
     await tester.pumpAndSettle();
     expect(find.text('Audio notes'), findsOneWidget);

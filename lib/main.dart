@@ -122,6 +122,10 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(ref.read(connectivityServiceProvider).checkNow());
+      final userId = ref.read(currentUserProvider)?.id;
+      if (userId != null) {
+        unawaited(ref.read(notificationServiceProvider(userId)).refresh());
+      }
       // Refresh before Settings is opened; the card retains the same account's
       // known status while this request is running or the device is offline.
       ref.invalidate(googleAccountStatusProvider);
@@ -149,7 +153,7 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp>
   Widget build(BuildContext context) {
     // Provision a missing profile after any authenticated entry point,
     // including email verification and browser OAuth callbacks.
-    ref.watch(notificationEventsProvider);
+    ref.watch(announcementFeedProvider);
     ref.watch(automaticSyncProvider);
     ref.watch(profileProvider);
     ref.watch(googleAccountStatusProvider);

@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../config/ai_notes_config.dart';
+
 Future<String> generateNotebookNotes(
   String text, {
   HttpClient? transport,
@@ -27,17 +29,9 @@ Future<Map<String, dynamic>> judgeComparison(
   required HttpClient transport,
 }) => _requestAudioNotes('comparison-judge', payload, transport: transport);
 
-Future<Map<String, dynamic>> _requestAudioNotes(
-  String operation,
-  Map<String, Object?> payload, {
-  HttpClient? transport,
-}) async {
-  final judging = operation == 'comparison-judge';
-  final supabase = Supabase.instance.client;
-  final user = supabase.auth.currentUser?.id;
-  if (user == null) {
-    throw const FormatException('Sign in to create audio notes');
-  }
+Future<({Uri url, String token})> _teamBartRoute(
+  SupabaseClient supabase,
+) async {
   final FunctionResponse session;
   try {
     session = await supabase.functions.invoke(
@@ -58,28 +52,52 @@ Future<Map<String, dynamic>> _requestAudioNotes(
       url.userInfo.isNotEmpty ||
       url.hasQuery ||
       url.hasFragment ||
-      data['token'] is! String ||
-      supabase.auth.currentUser?.id != user) {
+      data['token'] is! String) {
     throw const FormatException(
       'Could not connect to audio notes\nPlease try again',
     );
   }
+  return (url: url, token: data['token'] as String);
+}
+
+Future<Map<String, dynamic>> _requestAudioNotes(
+  String operation,
+  Map<String, Object?> payload, {
+  HttpClient? transport,
+}) async {
+  final judging = operation == 'comparison-judge';
+  final supabase = Supabase.instance.client;
+  final user = supabase.auth.currentUser?.id;
+  if (user == null) {
+    throw const FormatException('Sign in to create audio notes');
+  }
+  final localHost = await AiNotesConfig.loadBartEndpoint();
+  // A configured personal host uses the identity supplied by Tailscale Serve.
+  final route = localHost == null ? await _teamBartRoute(supabase) : null;
+  if (supabase.auth.currentUser?.id != user) {
+    throw const FormatException('Your account changed. Reopen AI summarize.');
+  }
+  final url = (localHost ?? route!.url).replace(path: '/bart/$operation');
   final client =
       transport ??
       (HttpClient()..connectionTimeout = const Duration(seconds: 12));
   try {
-    final request = await client.postUrl(url.replace(path: '/bart/$operation'));
+    final request = await client.postUrl(url);
     request.followRedirects = false;
     request.headers.contentType = ContentType.json;
-    request.headers.set(
-      HttpHeaders.authorizationHeader,
-      'Bearer ${data['token']}',
-    );
+    if (route != null) {
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer ${route.token}',
+      );
+    }
     request.add(utf8.encode(jsonEncode(payload)));
     final response = await request.close().timeout(const Duration(minutes: 10));
     if (response.statusCode != 200) {
       await response.drain<void>().timeout(const Duration(seconds: 5));
       throw FormatException(switch (response.statusCode) {
+        401 || 403 when localHost != null =>
+          'Connect this phone to Tailscale with the account running your BART host.',
         401 || 403 =>
           'BART rejected the sign-in ticket. Check the audio host’s signing configuration.',
         404 when judging =>

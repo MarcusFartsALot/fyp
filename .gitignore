@@ -47,5 +47,7 @@ app.*.map.json
 # Allow the shared team debug keystore
 !debug.keystore
 
-# Developer-only endpoint configuration; commit the example, never this folder.
+# Developer-only endpoint configuration; commit only the example.
+/config/ai-notes.json
+/android/app/google-services.json
 /.local/
