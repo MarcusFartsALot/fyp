@@ -135,7 +135,7 @@ void main() {
     expect(find.byTooltip('Close'), findsNothing);
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.text('AI study notes'), findsOneWidget);
+    expect(find.text('AI summarize'), findsOneWidget);
     await tester.tap(find.text('Summarized Notes'));
     await tester.pumpAndSettle();
     expect(find.text('No summarized notes yet'), findsOneWidget);
@@ -455,7 +455,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         final sources = <String>[];
-        await tester.pumpWidget(
+        Future<void> showSelection(List<String> paths) => tester.pumpWidget(
           MaterialApp(
             theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
             home: MediaQuery(
@@ -465,7 +465,7 @@ void main() {
               ),
               child: Scaffold(
                 body: AiImageSelectionView(
-                  paths: const [],
+                  paths: paths,
                   onSource: sources.add,
                   onRemove: (_) {},
                   onMove: (_, __) {},
@@ -476,10 +476,14 @@ void main() {
             ),
           ),
         );
+        await showSelection(const []);
+        expect(find.textContaining('20'), findsNothing);
         for (final label in ['Camera', 'Gallery', 'Glasses']) {
           await tester.tap(find.text(label));
         }
         expect(sources, ['camera', 'gallery', 'glasses']);
+        await showSelection(const ['missing-photo.jpg']);
+        expect(find.text('1 / 20'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

@@ -48,12 +48,8 @@ class Batch extends AiImageBatch {
   bool disposed = false;
   int reads = 0;
   @override
-  Future<List<String>> recognize({
-    required bool Function() cancelled,
-    required void Function(int, int) onProgress,
-  }) async {
+  Future<List<String>> recognize({required bool Function() cancelled}) async {
     reads++;
-    onProgress(1, 1);
     return [
       'Software security protects software against attacks throughout its development lifecycle',
     ];
@@ -82,7 +78,6 @@ class Client extends AiNotesClient {
     required String documentId,
     required String title,
     required List<String> sources,
-    required void Function(AiNotesProgress) onProgress,
   }) => ready.future;
   @override
   Future<void> close() async {
@@ -236,10 +231,7 @@ void main() {
     });
     final batch =
         AiImageBatch()..paths.addAll(['/local/first.png', '/local/second.png']);
-    final sources = await batch.recognize(
-      cancelled: () => false,
-      onProgress: (_, _) {},
-    );
+    final sources = await batch.recognize(cancelled: () => false);
     expect(sources, results);
     expect(batch.captureSources(sources).map((source) => source.text), results);
     expect(closed, 1);
@@ -314,10 +306,7 @@ void main() {
       };
     });
     final batch = AiImageBatch()..paths.add('/local/slide.png');
-    final sources = await batch.recognize(
-      cancelled: () => false,
-      onProgress: (_, _) {},
-    );
+    final sources = await batch.recognize(cancelled: () => false);
     final expected = [
       title,
       corrections,
@@ -361,7 +350,6 @@ void main() {
       documentId: doc,
       title: 'Security',
       sources: ['Eight readable words from a security workshop are here'],
-      onProgress: (_) {},
     );
     await expectLater(generate(), throwsA(isA<AiNotesException>()));
     expect((await generate()).documentId, doc);
@@ -442,7 +430,6 @@ void main() {
           documentId: doc,
           title: 'Workshop',
           sources: ['One image of readable workshop text is given here'],
-          onProgress: (_) {},
         ),
         throwsA(isA<AiNotesException>()),
       );

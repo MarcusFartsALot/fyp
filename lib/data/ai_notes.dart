@@ -23,13 +23,6 @@ class AiNotesSession {
   final String accessToken;
 }
 
-class AiNotesProgress {
-  const AiNotesProgress(this.stage, {this.completed = 0, this.total = 0});
-  final String stage;
-  final int completed;
-  final int total;
-}
-
 class AiNotesResult {
   const AiNotesResult({
     required this.jobId,
@@ -57,7 +50,7 @@ class AiNotesResult {
     promptVersion: promptVersion,
   );
 
-  List<AiNoteBlock> get blocks => parseAiNoteBlocks(markdown);
+  List<AiNoteBlock> get blocks => _parseAiNoteBlocks(markdown);
   List<dynamic> get delta {
     final result = Delta();
     for (final block in blocks) {
@@ -101,7 +94,7 @@ class AiNoteBlock {
       .replaceAll('`', '');
 }
 
-List<AiNoteBlock> parseAiNoteBlocks(String markdown) {
+List<AiNoteBlock> _parseAiNoteBlocks(String markdown) {
   final blocks = <AiNoteBlock>[];
   final paragraph = <String>[];
   var code = false;

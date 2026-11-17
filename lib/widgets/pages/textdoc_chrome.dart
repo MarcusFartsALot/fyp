@@ -76,7 +76,7 @@ class TextDocNavigation extends StatelessWidget {
                         ),
                         if (onAskAi != null)
                           button(
-                            'AI study notes',
+                            'AI summarize',
                             Icons.auto_awesome_outlined,
                             onAskAi!,
                           ),

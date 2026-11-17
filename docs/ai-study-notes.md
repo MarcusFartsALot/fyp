@@ -1,6 +1,27 @@
 # AI study notes
 
-The sparkle menu is shared by Text Docs, Notebooks and Quick Notes. **From images** runs the automatic image-to-summary pipeline. **From audio** opens the restored BART transcript summarization path for the audio team. Ordinary **Image to text** remains a separate crop-and-review tool.
+The **AI summarize** menu is shared by Text Docs, Notebooks and Quick Notes. **From images** runs the automatic image-to-summary pipeline. **Choose from recordings** opens the BART transcript summarization path. Ordinary **Image to text** remains a separate crop-and-review tool.
+
+## Compare BART and Qwen
+
+Open **AI summarize → Comparison** in a document. Select **From images** to use
+the existing camera, gallery, or glasses image flow and ML Kit OCR. Select
+**From recordings** to use the saved Whisper transcripts in that document. If the
+recording has no transcript yet, create one through **Recordings & transcripts**
+with the Whisper service running.
+
+Review the shared source text, then tap **Run comparison**. Both models receive
+the same source. The screen shows their outputs, the judge's scores out of 10,
+and the reason for the verdict. Use a shorter source if the complete text and
+summary exceed the judge's context window. Keep both model services running
+and restart BART after updating the [BART host](../BART/README.md).
+
+SmolLM2-1.7B-Instruct grades each summary independently against the same source
+and rubric, with candidate names hidden. The four criteria are faithfulness
+(40%), coverage (30%), clarity (20%), and concision (10%). For the FYP, compare
+several unseen examples and cross-check a sample of scores against human
+judgments. [Judge model](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) ·
+[LLM-as-a-judge research](https://arxiv.org/abs/2306.05685)
 
 ## Using images
 
