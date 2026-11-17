@@ -41,7 +41,7 @@ class FakeEngine:
         self.calls = []
     def load(self):
         pass
-    def transcribe(self, audio, language):
+    def transcribe(self, audio, language, *, final=False):
         self.calls.append((len(audio), language))
         if self.fail:
             raise RuntimeError('Simulated GPU out of memory')
@@ -141,10 +141,10 @@ def test_invalid_audio_frames(data):
 def test_health_remains_responsive_during_inference_and_slot_is_held():
     entered, release = threading.Event(), threading.Event()
     class SlowEngine(FakeEngine):
-        def transcribe(self, audio, language):
+        def transcribe(self, audio, language, *, final=False):
             entered.set()
             assert release.wait(5)
-            return super().transcribe(audio, language)
+            return super().transcribe(audio, language, final=final)
     with TestClient(create_app(Settings(), SlowEngine())) as client:
         try:
             with client.websocket_connect('/ws/transcribe') as ws:
@@ -174,17 +174,16 @@ def test_model_failure_health_remains_available():
 def test_slow_inference_rejects_excess_audio_instead_of_growing_ram():
     entered, release = threading.Event(), threading.Event()
     class SlowEngine(FakeEngine):
-        def transcribe(self, audio, language):
+        def transcribe(self, audio, language, *, final=False):
             entered.set()
             assert release.wait(5)
-            return super().transcribe(audio, language)
+            return super().transcribe(audio, language, final=final)
     with TestClient(create_app(Settings(max_queued_seconds=4), SlowEngine())) as client:
         try:
             with client.websocket_connect('/ws/transcribe') as ws:
                 ws.send_json(START)
                 ws.receive_json()
-                for _ in range(4):
-                    ws.send_bytes(b'\0\0' * 16000)
+                ws.send_bytes(b'\0\0' * 16000)
                 assert entered.wait(3)
                 for _ in range(5):
                     ws.send_bytes(b'\0\0' * 16000)
@@ -192,5 +191,39 @@ def test_slow_inference_rejects_excess_audio_instead_of_growing_ram():
                 assert event['type'] == 'error'
                 assert 'keep up' in event['message']
                 release.set()
+        finally:
+            release.set()
+
+
+def test_backlog_is_combined_without_losing_audio_and_stop_is_final():
+    entered, release = threading.Event(), threading.Event()
+    modes = []
+    class SlowFirstEngine(FakeEngine):
+        def transcribe(self, audio, language, *, final=False):
+            modes.append(final)
+            if len(modes) == 1:
+                entered.set()
+                assert release.wait(5)
+            return super().transcribe(audio, language, final=final)
+    engine = SlowFirstEngine()
+    with TestClient(create_app(Settings(), engine)) as client:
+        try:
+            with client.websocket_connect('/ws/transcribe') as ws:
+                ws.send_json(START)
+                ws.receive_json()
+                ws.send_bytes(b'\0\0' * 16000)
+                assert entered.wait(3)  # First preview needs only one second.
+                for _ in range(4):
+                    ws.send_bytes(b'\0\0' * 16000)
+                ws.send_json({'type': 'stop'})
+                # A ping/health round trip gives the receiver time to enqueue.
+                assert client.get('/health').json()['busy']
+                release.set()
+                events = finish(ws)
+                assert events[-1]['type'] == 'completed'
+                assert events[-1]['duration'] == 5
+                assert modes[-1] is True
+                assert engine.calls[-1] == (80000, 'en')
+                assert all('queued_audio_seconds' in e for e in events if e['type'] == 'metrics')
         finally:
             release.set()

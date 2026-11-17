@@ -72,16 +72,39 @@ does not pass through Supabase; only connection setup does.
 | `WHISPER_DEVICE` | `cuda` |
 | `WHISPER_COMPUTE_TYPE` | `int8_float16` |
 | `WHISPER_WINDOW_SECONDS` | `5` |
-| `WHISPER_INTERVAL_SECONDS` | `1.5` |
+| `WHISPER_INTERVAL_SECONDS` | `1` |
 | `WHISPER_OVERLAP_SECONDS` | `1.5` |
+| `WHISPER_FIRST_PREVIEW_SECONDS` | `1` |
+| `WHISPER_BEAM_SIZE` | `5` (live decoding) |
+| `WHISPER_FINAL_BEAM_SIZE` | `5` (remaining audio on stop) |
 | `WHISPER_MODEL_DIR` | `models` |
 | `WHISPER_TICKET_SECRET` | Required, same random secret as Supabase |
 
 This PC has an RTX 3050 Ti Laptop GPU with 4 GB VRAM. Quantized GPU weights reduce
-memory demand, but performance must be measured on the target GPU. Beam search
-remains 5 for accuracy. First text needs roughly four seconds of captured audio
-plus inference time. Select the spoken language explicitly and test actual
-speech/noise conditions before claiming an accuracy improvement.
+memory demand, but performance must be measured on the target GPU. Live decoding
+uses beam size 5 with deterministic temperature 0 for both live and final decoding. The first
+preview is attempted after one second of audio, then refreshed approximately
+every second when inference keeps up. Text remains provisional during the first
+four seconds and recent words retain 1.5 seconds of correction context. Older
+words must also agree at the beginning of two consecutive hypotheses (with nearby
+timestamps) before becoming permanent. A revised guess therefore stays editable
+until confirmed with more audio. Agreement reduces premature commits but does
+not prove recognition correctness.
+Stopping uses beam size 5 for the remaining window only; it does not regenerate
+previously committed text or upload the saved file again. If an unstable prefix
+reaches the rolling window's retention boundary, its latest beam-5 result is
+flushed before that audio is removed. The terminal's `boundary_words` count
+identifies these forced commits. Memory stays bounded during long recordings.
+Test actual speech/noise conditions before claiming an accuracy improvement.
+
+Already queued frames are combined before the next inference, within the bounded
+window, rather than processing each outdated interval separately. No queued audio
+is discarded. The terminal prints inference milliseconds, window duration and
+queued audio seconds and boundary-committed word counts after each pass; text
+and audio contents are not logged.
+Sustained growth in `queued` means inference is not keeping up. These measurements
+are server processing/backlog measurements, not phone-to-screen network latency.
+Restart `run.ps1` after changing `.env` to apply settings.
 
 Only one session is admitted at a time. Use one Uvicorn worker. CUDA/cuDNN and
 memory failures are explicit; no silent model switching occurs. Optional CPU use

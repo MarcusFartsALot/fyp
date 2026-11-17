@@ -1,9 +1,9 @@
 """Bounded PCM windows with timestamp commits and replaceable provisional text.
 
-Whisper is not a streaming model. Words behind the overlap horizon are committed;
-the trailing hypothesis is replaced on every inference. A timestamp watermark
-and matching boundary tokens suppress re-emission of overlap. Boundary quality
-and multilingual accuracy still need physical microphone evaluation.
+Whisper is not a streaming model. Consecutive hypotheses must agree before old
+words are committed. Stop and the bounded audio retention limit flush the latest
+hypothesis. A timestamp watermark and matching boundary tokens suppress overlap.
+Boundary quality and multilingual accuracy still need microphone evaluation.
 """
 import re
 import numpy as np
@@ -31,6 +31,7 @@ class RollingTranscript:
         self.segment_id = 0
         self.parts: list[str] = []
         self.recent: list[Word] = []
+        self.previous_hypothesis: list[Word] = []
 
     @property
     def duration(self):
@@ -49,8 +50,9 @@ class RollingTranscript:
         self.total_samples += len(data) // 2
 
     def ready(self):
-        # Offer one early, replaceable preview before the first full pass.
-        minimum = min(2.0 if self.last_inference_samples == 0 else 4.0, self.settings.window)
+        # Keep early guesses replaceable, but refresh them at the normal cadence
+        # instead of leaving the first preview unchanged until four seconds.
+        minimum = self.settings.first_preview
         return (self.duration >= minimum and
                 self.total_samples - self.last_inference_samples >= self.settings.interval * SAMPLE_RATE)
 
@@ -84,8 +86,36 @@ class RollingTranscript:
                     words[count - 1].start < self.watermark - 0.03):
                 words = words[count:]
                 break
-        committed = [w for w in words if w.end <= horizon]
-        provisional = [w for w in words if w.end > horizon]
+        # Agree on a consecutive prefix, rather than finalizing every word just
+        # because it is old. A correction must survive another inference with
+        # additional audio before it becomes permanent. Timestamp proximity
+        # prevents matching an unrelated repetition of the same word.
+        agreed = 0
+        for previous, current in zip(self.previous_hypothesis, words):
+            if (not token(current.text) or token(previous.text) != token(current.text) or
+                    abs(previous.start - current.start) > 0.5 or
+                    abs(previous.end - current.end) > 0.5):
+                break
+            agreed += 1
+
+        # Finite memory cannot wait indefinitely for an unstable hypothesis.
+        # Flush its oldest prefix before moving the audio window, using this
+        # pass's beam-search result. Never silently discard unresolved speech.
+        retention_horizon = max(0.0, end - self.settings.window + self.settings.interval)
+        committed_count = 0
+        forced_count = 0
+        for index, word in enumerate(words):
+            confirmed = index < agreed and word.end <= horizon
+            at_boundary = word.start < retention_horizon
+            if final or (not preview_only and (confirmed or at_boundary)):
+                committed_count += 1
+                if not final and at_boundary and not confirmed:
+                    forced_count += 1
+            else:
+                break
+        committed = words[:committed_count]
+        provisional = words[committed_count:]
+        self.previous_hypothesis = provisional
         events = []
         if not preview_only:
             self.language = prediction.language or self.language
@@ -114,5 +144,6 @@ class RollingTranscript:
         self.offset_samples += remove
         self.last_inference_samples = self.total_samples
         events.append(dict(type='metrics', inference_ms=round(prediction.inference_ms, 2),
-                           audio_seconds=end, buffer_seconds=len(self.buffer) / BYTES_PER_SECOND))
+                           audio_seconds=end, buffer_seconds=len(self.buffer) / BYTES_PER_SECOND,
+                           boundary_committed_words=forced_count))
         return events

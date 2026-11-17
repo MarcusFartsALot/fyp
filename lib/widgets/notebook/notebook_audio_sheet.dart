@@ -660,6 +660,10 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
         final transcript = (await session.stop()).trim();
         if (transcript.isNotEmpty) finalTranscript = transcript;
       } catch (error) {
+        // Keep the latest preview received while waiting for finalization.
+        if (_liveTranscript.trim().isNotEmpty) {
+          finalTranscript = _liveTranscript;
+        }
         _handleLiveTranscriptionError(error, notify: false);
       }
     }
@@ -800,7 +804,7 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
 
   Future<void> _transcribeSelected() async {
     final recording = _selectedRecording;
-    if (recording == null || _isTranscribing) return;
+    if (recording == null || recording.hasTranscript || _isTranscribing) return;
     setState(() => _isTranscribing = true);
     try {
       final updated = await _repository.transcribe(recording, language: 'auto');
@@ -1544,9 +1548,10 @@ class _NotebookAudioSheetState extends State<NotebookAudioSheet>
   );
 
   Widget _buildTranscript(NotebookAudioRecording recording) {
-    if (_isTranscribing ||
-        recording.transcriptionStatus ==
-            NotebookAudioTranscriptionStatus.transcribing) {
+    if (!recording.hasTranscript &&
+        (_isTranscribing ||
+            recording.transcriptionStatus ==
+                NotebookAudioTranscriptionStatus.transcribing)) {
       return const Center(
         key: ValueKey('notebook_audio_transcribing'),
         child: Column(

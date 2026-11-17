@@ -10,7 +10,7 @@ from .config import Settings
 from .engine import WhisperEngine
 from .streaming import BYTES_PER_SECOND, RollingTranscript
 
-log = logging.getLogger(__name__)
+log = logging.getLogger('uvicorn.error')
 
 
 def validate_start(message):
@@ -46,6 +46,9 @@ def create_app(settings=None, engine=None):
                     model_available=engine.model is not None, model=settings.model,
                     device=settings.device, compute_type=settings.compute_type,
                     busy=busy, error=engine.error,
+                    interval_seconds=settings.interval,
+                    first_preview_seconds=settings.first_preview,
+                    beam_size=settings.beam_size, final_beam_size=settings.final_beam_size,
                     authentication_configured=len(settings.ticket_secret) >= 32)
 
     @app.websocket('/ws/transcribe')
@@ -114,18 +117,37 @@ def create_app(settings=None, engine=None):
                     if data is not None:
                         queued_bytes -= len(data)
                         state.append(data)
+                        # Catch up after inference using already received audio.
+                        # Reserve room for the largest permitted frame. Nothing
+                        # is dropped, and stop stays behind all preceding audio.
+                        while (not queue.empty() and
+                               len(state.buffer) <= (settings.window + 1) * BYTES_PER_SECOND):
+                            data = queue.get_nowait()
+                            if data is None:
+                                break
+                            queued_bytes -= len(data)
+                            state.append(data)
                     if (data is None and state.buffer) or state.ready():
                         # Shield and join GPU work on cancellation: don't release
                         # the single-session slot while a CTranslate2 call runs.
-                        job = asyncio.create_task(asyncio.to_thread(engine.transcribe, state.audio(), language))
+                        audio = state.audio()
+                        job = asyncio.create_task(asyncio.to_thread(
+                            engine.transcribe, audio, language, final=data is None))
                         try:
                             prediction = await asyncio.shield(job)
                         except asyncio.CancelledError:
                             with suppress(Exception):
                                 await job
                             raise
-                        for event in state.apply(prediction, final=data is None):
+                        events = state.apply(prediction, final=data is None)
+                        for event in events:
+                            if event['type'] == 'metrics':
+                                event['queued_audio_seconds'] = round(queued_bytes / BYTES_PER_SECOND, 3)
                             await send(event)
+                        log.info('Whisper: inference=%.0fms window=%.2fs queued=%.2fs boundary_words=%d final=%s',
+                                 prediction.inference_ms, len(audio) / 16000,
+                                 queued_bytes / BYTES_PER_SECOND,
+                                 events[-1]['boundary_committed_words'], data is None)
                     if data is None:
                         await send(dict(type='completed', duration=state.duration,
                                         transcript=state.transcript, language=state.language))

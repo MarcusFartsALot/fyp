@@ -52,13 +52,15 @@ class WhisperEngine:
             import logging
             logging.getLogger(__name__).exception('Whisper model loading failed')
 
-    def transcribe(self, audio: np.ndarray, language: str) -> Prediction:
+    def transcribe(self, audio: np.ndarray, language: str, *, final=False) -> Prediction:
         if self.model is None:
             raise RuntimeError(self.error or 'Model is unavailable')
         started = perf_counter()
         segments, info = self.model.transcribe(
             audio, language=None if language == 'auto' else language,
-            task='transcribe', beam_size=5, word_timestamps=True,
+            task='transcribe',
+            beam_size=self.settings.final_beam_size if final else self.settings.beam_size,
+            temperature=0.0, word_timestamps=True,
             vad_filter=True, vad_parameters={'min_silence_duration_ms': 500},
             condition_on_previous_text=False,
         )

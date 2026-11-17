@@ -50,6 +50,13 @@ class NotebookAudioRepository {
     NotebookAudioRecording recording, {
     String? language,
   }) async {
+    // Prefer the persisted live result even if a caller holds an older clip.
+    final saved = await find(
+      notebookId: recording.notebookId,
+      recordingId: recording.id,
+    );
+    if (saved?.hasTranscript == true) return saved!;
+    if (recording.hasTranscript) return recording;
     final transcribing = recording.copyWith(
       updatedAt: _clock().toUtc(),
       transcriptionStatus: NotebookAudioTranscriptionStatus.transcribing,

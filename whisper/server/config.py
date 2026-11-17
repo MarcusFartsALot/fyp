@@ -12,14 +12,20 @@ class Settings:
     compute_type: str = 'int8_float16'
     model_dir: str = str(ROOT / 'models')
     window: float = 5.0
-    interval: float = 1.5
+    interval: float = 1.0
     overlap: float = 1.5
+    first_preview: float = 1.0
+    beam_size: int = 5
+    final_beam_size: int = 5
     max_queued_seconds: float = 15.0
     ticket_secret: str = ''
 
     def __post_init__(self):
         if not (0.25 <= self.interval <= 2 and 0.5 <= self.overlap < self.window <= 15):
             raise ValueError('Invalid audio window, interval or overlap configuration')
+        if not (0.5 <= self.first_preview <= self.window and
+                1 <= self.beam_size <= 5 and 1 <= self.final_beam_size <= 5):
+            raise ValueError('Invalid preview or beam configuration')
 
     @classmethod
     def from_env(cls):
@@ -34,7 +40,10 @@ class Settings:
             compute_type=os.getenv('WHISPER_COMPUTE_TYPE', 'int8_float16'),
             model_dir=str(model_dir),
             window=float(os.getenv('WHISPER_WINDOW_SECONDS', '5')),
-            interval=float(os.getenv('WHISPER_INTERVAL_SECONDS', '1.5')),
+            interval=float(os.getenv('WHISPER_INTERVAL_SECONDS', '1')),
             overlap=float(os.getenv('WHISPER_OVERLAP_SECONDS', '1.5')),
+            first_preview=float(os.getenv('WHISPER_FIRST_PREVIEW_SECONDS', '1')),
+            beam_size=int(os.getenv('WHISPER_BEAM_SIZE', '5')),
+            final_beam_size=int(os.getenv('WHISPER_FINAL_BEAM_SIZE', '5')),
             ticket_secret=os.getenv('WHISPER_TICKET_SECRET', ''),
         )

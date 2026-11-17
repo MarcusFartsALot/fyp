@@ -9,6 +9,28 @@ import 'package:jm_notes/services/notebook_audio_storage.dart';
 import 'package:jm_notes/services/audio_transcription_service.dart';
 
 void main() {
+  test(
+    'saved live text is reused even when the caller has stale metadata',
+    () async {
+      final store = _MemoryNotebookAudioStore();
+      final transcriber = _FakeTranscriber('Should not be requested');
+      final repository = NotebookAudioRepository(
+        store: store,
+        transcriptionService: transcriber,
+      );
+      final original = _recording();
+      final saved = await repository.saveTranscript(
+        original,
+        'Saved live speech.',
+      );
+      final reused = await repository.transcribe(original);
+      expect(reused.transcript, saved.transcript);
+      expect(reused.transcribedAt, saved.transcribedAt);
+      expect(transcriber.audioPath, isNull);
+      expect(store.items.single.transcript, 'Saved live speech.');
+    },
+  );
+
   test('pause excludes idle time from the timer and saved duration', () async {
     final root = await Directory.systemTemp.createTemp('jm_pause_');
     addTearDown(() => root.delete(recursive: true));

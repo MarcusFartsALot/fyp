@@ -20,6 +20,62 @@ import 'package:jm_notes/widgets/notebook/notebook_audio_sheet.dart';
 void main() {
   for (final textDocument in [false, true]) {
     testWidgets(
+      'saved text opens offline with stale status in textdoc=$textDocument',
+      (tester) async {
+        final now = DateTime.utc(2026, 11, 17);
+        final recording = NotebookAudioRecording(
+          id: 'saved',
+          notebookId: 'document',
+          title: 'Saved lecture',
+          localPath: 'C:/test/saved.wav',
+          durationMilliseconds: 4000,
+          sizeBytes: 128044,
+          createdAt: now,
+          updatedAt: now,
+          transcript: 'This transcript is already on the phone.',
+          transcriptionStatus: NotebookAudioTranscriptionStatus.transcribing,
+        );
+        final store = _MemoryAudioStore([recording]);
+        final transcriber = _FakeTranscriptionService();
+        for (var open = 0; open < 2; open++) {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: NotebookAudioSheet(
+                  notebookId: 'document',
+                  isTextDocument: textDocument,
+                  store: store,
+                  recorder: _FakeRecorder(),
+                  player: _FakeAudioPlayer(),
+                  transcriptionService: transcriber,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Saved lecture'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text('This transcript is already on the phone.'),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('notebook_transcribe_button')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey('notebook_audio_transcribing')),
+            findsNothing,
+          );
+          expect(transcriber.callCount, 0);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+  }
+  for (final textDocument in [false, true]) {
+    testWidgets(
       'renaming a clip closes safely and refreshes its name in textdoc=$textDocument',
       (tester) async {
         final now = DateTime.utc(2026);
