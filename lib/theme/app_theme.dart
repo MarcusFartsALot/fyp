@@ -12,11 +12,9 @@ class AppColors {
   static const Color background = Color(0xFFF7F9FC);
   static const Color surface = Color(0xFFFFFFFF);
   static const Color surfaceVariant = Color(0xFFF0F4FA);
-  static const Color cardBackground = surface;
   static const Color border = Color(0xFFDCE4EE);
   static const Color borderStrong = Color(0xFFC9D5E3);
   static const Color primarySoft = Color(0xFFECF1FB);
-  static const Color primarySelected = Color(0xFFF0F6FF);
 
   // Dark surfaces.
   static const Color backgroundDark = Color(0xFF10141D);
@@ -42,18 +40,6 @@ class AppColors {
   static const Color textPrimaryDark = Color(0xFFF5F7FB);
   static const Color textSecondaryDark = Color(0xFFABB8CA);
   static const Color textDisabledDark = Color(0xFF718096);
-
-  // Notebook palette colors.
-  static const List<Color> notebookColors = [
-    Color(0xFF4F8EF7),
-    Color(0xFF7C4DFF),
-    Color(0xFF00BCD4),
-    Color(0xFF00C853),
-    Color(0xFFFFAB00),
-    Color(0xFFFF5722),
-    Color(0xFFE91E63),
-    Color(0xFF607D8B),
-  ];
 
   static bool isDark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;

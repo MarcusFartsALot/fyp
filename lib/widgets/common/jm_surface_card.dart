@@ -81,38 +81,3 @@ class JMIconBadge extends StatelessWidget {
     );
   }
 }
-
-class JMSectionLabel extends StatelessWidget {
-  const JMSectionLabel({super.key, required this.title, this.trailing});
-
-  final String title;
-  final String? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              title.toUpperCase(),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: AppColors.secondaryTextOf(context),
-                    letterSpacing: 1.1,
-                    fontWeight: FontWeight.w700,
-                  ),
-            ),
-          ),
-          if (trailing != null)
-            Text(
-              trailing!,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AppColors.secondaryTextOf(context),
-                  ),
-            ),
-        ],
-      ),
-    );
-  }
-}

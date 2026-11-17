@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/data/capture_history.dart';
 import 'package:jm_notes/data/folder_model.dart';
+import 'package:jm_notes/data/notebook_element.dart';
 import 'package:jm_notes/data/notebook_model.dart';
 import 'package:jm_notes/data/notebook_page_model.dart';
 import 'package:jm_notes/data/page_model.dart';
@@ -70,6 +71,14 @@ class _Remote {
     final uri = request.uri;
     final table = uri.pathSegments.last;
     request.response.headers.contentType = ContentType.json;
+    if (uri.path.startsWith('/storage/v1/object/list/')) {
+      // These scenarios have no uploaded assets; exercise the real cleanup
+      // requests without contacting Supabase or removing any real files.
+      await request.drain<void>();
+      request.response.write('[]');
+      await request.response.close();
+      return;
+    }
     if (request.method == 'GET') {
       reads.add(uri);
       await beforeRead?.call(uri);
@@ -110,6 +119,10 @@ class _Remote {
       request.response.write(
         jsonEncode({'code': 'test_failure', 'message': 'Upload refused'}),
       );
+    } else if (request.method == 'DELETE') {
+      await request.drain<void>();
+      rows(table).removeWhere((row) => matches(row, uri));
+      request.response.statusCode = HttpStatus.noContent;
     } else {
       final data =
           jsonDecode(await utf8.decoder.bind(request).join())
@@ -250,6 +263,137 @@ void main() {
       remote.rows('notebook_pages').add(sheet.toSupabaseUpsertMap());
     }
   }
+
+  scenario(
+    'canvas edits survive reopening and sync both ways through elements',
+    () async {
+      await seedNotebook(1);
+      await SyncPreferenceService.instance.setByUser(false);
+      const ink = StrokeElement(
+        id: 'highlight',
+        tool: NotebookTool.highlighter,
+        color: '#FFEB3B',
+        width: 12,
+        opacity: .4,
+        zIndex: 0,
+        points: [NotebookPoint(x: .1, y: .2), NotebookPoint(x: .8, y: .2)],
+      );
+      const label = TextElement(
+        id: 'label',
+        x: .1,
+        y: .4,
+        width: .5,
+        height: .1,
+        zIndex: 1,
+        text: 'Offline annotation',
+      );
+      await notebooks.updateElements(
+        page: (await local.getPageById('book'))!,
+        notebookPageId: 'sheet-0',
+        elements: [ink, label],
+      );
+      await local.close();
+      final saved = (await local.getNotebookPage('sheet-0'))!;
+      expect(saved.elements.map((e) => e.toJson()).toList(), [
+        ink.toJson(),
+        label.toJson(),
+      ]);
+      expect(saved.syncStatus, SyncStatus.pendingUpdate);
+
+      await documents.syncAll(owner, manual: true);
+      await notebooks.syncNotebook(pageId: 'book', userId: owner, manual: true);
+      final uploaded = remote.rows('notebook_pages').single;
+      expect(uploaded['elements'], saved.toSupabaseUpsertMap()['elements']);
+      expect(
+        (await local.getNotebookPage('sheet-0'))!.syncStatus,
+        SyncStatus.synced,
+      );
+
+      final incoming = [
+        ink.toJson(),
+        {...label.toJson(), 'text': 'From another device'},
+      ];
+      uploaded['elements'] = incoming;
+      uploaded['revision'] = (uploaded['revision'] as int) + 1;
+      await notebooks.syncNotebook(pageId: 'book', userId: owner, manual: true);
+      await local.close();
+      expect(
+        (await local.getNotebookPage(
+          'sheet-0',
+        ))!.elements.map((e) => e.toJson()).toList(),
+        incoming,
+      );
+    },
+  );
+
+  scenario(
+    'permanent document deletion cleans each document type without the legacy table',
+    () async {
+      for (final type in [
+        PageType.notebook,
+        PageType.quicknote,
+        PageType.textdoc,
+      ]) {
+        final p = page(type, type: type).copyWith(deletedAt: stamp);
+        await local.upsertPage(p);
+        remote.rows('pages').add(p.toSupabaseInsertMap());
+        if (type == PageType.textdoc) {
+          await local.upsertTextDocument(TextDocument.empty(p.id, stamp));
+        } else {
+          await local.upsertNotebook(
+            Notebook(pageId: p.id, createdAt: stamp, updatedAt: stamp),
+          );
+          await local.upsertNotebookPage(
+            NotebookPage.paper(
+              id: '$type-sheet',
+              notebookId: p.id,
+              pageNumber: 1,
+              paperTemplate: PaperTemplate.blank,
+              now: stamp,
+            ),
+          );
+          if (type == PageType.quicknote) {
+            await local.upsertQuickNote(QuickNote.empty(p.id, stamp));
+          }
+        }
+        await documents.permanentlyDeletePage(p);
+        expect(await local.getPageById(p.id), isNull);
+        expect(await local.getNotebook(p.id), isNull);
+        expect(
+          await local.getNotebookPages(p.id, includeDeleted: true),
+          isEmpty,
+        );
+        expect(await local.getTextDocument(p.id), isNull);
+        expect(await local.getQuickNote(p.id), isNull);
+        expect(remote.rows('pages'), isEmpty);
+      }
+    },
+  );
+
+  scenario(
+    'permanent folder deletion cleans all capped children and keeps other documents',
+    () async {
+      final f = folder('trashed-folder').copyWith(deletedAt: stamp);
+      await local.upsertFolder(f);
+      remote.rows('folders').add(f.toSupabaseInsertMap());
+      await seedNotebook(1); // An unrelated notebook must survive.
+      for (var i = 0; i < 5; i++) {
+        final p = page('child-$i', type: PageType.textdoc, folderId: f.id);
+        await local.upsertPage(p);
+        await local.upsertTextDocument(TextDocument.empty(p.id, stamp));
+        remote.rows('pages').add(p.toSupabaseInsertMap());
+      }
+      await folders.permanentlyDeleteFolder(f);
+      expect(await local.getFolderById(f.id), isNull);
+      for (var i = 0; i < 5; i++) {
+        expect(await local.getPageById('child-$i'), isNull);
+        expect(await local.getTextDocument('child-$i'), isNull);
+      }
+      expect(await local.getNotebookPage('sheet-0'), isNotNull);
+      expect(remote.rows('folders'), isEmpty);
+      expect(remote.rows('pages').map((row) => row['id']), ['book']);
+    },
+  );
 
   scenario(
     'downloads every folder, document and subtype despite a smaller server cap',

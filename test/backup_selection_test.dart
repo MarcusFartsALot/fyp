@@ -50,9 +50,9 @@ void main() {
       },
       {'page_id': 'p3', 'content_delta': '[]'},
     ],
-    'annotations': [
-      {'page_id': 'p2', 'user_id': 'owner'},
-      {'page_id': 'p1', 'user_id': 'someone'},
+    'notebook_pages': [
+      {'id': 'sheet-2', 'notebook_id': 'p2'},
+      {'id': 'sheet-4', 'notebook_id': 'p4'},
     ],
   };
   test(
@@ -65,10 +65,12 @@ void main() {
       expect(one['pages']!.map((r) => r['id']), ['p1']);
       expect(one['folders']!.map((r) => r['id']), ['f1']);
       expect(one['text_documents']!.map((r) => r['page_id']), ['p1']);
-      expect(one['annotations'], isEmpty);
+      expect(one['notebook_pages'], isEmpty);
+      expect(one, isNot(contains('annotations')));
       final all = const BackupSelection().filter(tables, 'owner');
       expect(all['pages']!.map((r) => r['id']), ['p1', 'p2']);
       expect(all['folders'], hasLength(1));
+      expect(all['notebook_pages']!.map((r) => r['id']), ['sheet-2']);
       const folder = BackupSelection(all: false, folderIds: {'f1'});
       expect(BackupSelection.decode(folder.encode()).folderIds, {'f1'});
       expect(folder.filter(tables, 'owner')['pages'], hasLength(1));

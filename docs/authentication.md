@@ -164,7 +164,7 @@ SQLite remains the source of truth for local editing. Pending changes survive
 offline use and are retried when a network becomes available, when an expired
 token is refreshed, or when automatic synchronization is enabled. The app-wide
 `automaticSyncProvider` uses `SyncCoordinator` to synchronize folders first,
-then document content/notebook canvases, then annotations. It honors the sync
+then document content/notebook canvases (including annotations in `elements`). It honors the sync
 setting; explicit manual sync can still operate with automatic sync disabled.
 Network changes and token refreshes do not recreate the local library streams.
 

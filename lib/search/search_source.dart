@@ -39,10 +39,7 @@ class LocalSearchSource implements SearchSource {
   final LocalDatabase database;
   @override
   Future<SearchLibrary> load(String userId) async {
-    final snapshot = await database.backupSnapshot(
-      userId,
-      includeAnnotations: false,
-    );
+    final snapshot = await database.backupSnapshot(userId);
     final library = await buildSearchLibrary(userId, snapshot);
     await database.pruneSearchCache(
       userId,

@@ -41,13 +41,15 @@ Official references:
 ## Archive format
 
 ZIP entries:
-- `manifest.json`: version 1, owning app user ID, timestamp, account-scoped folders/pages/text documents/quicknotes/notebooks/notebook pages/annotations.
+- `manifest.json`: version 1, owning app user ID, timestamp, account-scoped folders/pages/text documents/quicknotes/notebooks/notebook pages. Canvas annotations are included in `notebook_pages.elements`; the retired standalone `annotations` table is omitted.
 - `assets/...`: locally stored PDFs, images, media, and audio manifests from those documents' own directories, plus referenced notebook cloud files downloaded if absent locally.
 - `assetPaths` maps original local paths and Storage object paths to ZIP entries; `sha256` records each attachment checksum.
 
 The shared SQLite file and authentication credentials are never archived. A read transaction scopes all rows by the current user's ID. Asset files are copied into a temporary snapshot before checksumming and compression. Compression runs in another isolate. An unchanged automatic snapshot skips compression and upload. Temporary data is removed after success/failure.
 
 This is a native data archive of the library saved on this device, including content already downloaded by app synchronization. ZIP does not provide a cross-device merge or an in-app restore feature. Individual PDF export is a separate choice. The manifest and attachments preserve the source document data for a future restore importer.
+
+SQLite v11 preserves any historical standalone annotation rows in an app-private JSON recovery file before dropping the old table. These files can contain rows from multiple local accounts and are deliberately excluded from account-scoped Drive backups. See [the migration notes](local-database.md) for recovery and failure behavior. Older ZIP files are unchanged and may still contain a legacy `annotations` entry.
 
 ## Supabase image upload fix — server deployment required
 

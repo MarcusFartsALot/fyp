@@ -73,7 +73,6 @@ void main() {
         {'id': 'doc-1', 'user_id': 'owner', 'page_title': 'My document'},
       ],
       'folders': [],
-      'annotations': [],
       'text_documents': [],
       'quicknotes': [],
       'notebooks': [],

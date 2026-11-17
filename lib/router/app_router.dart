@@ -225,9 +225,3 @@ Widget _pageEditorLoaderFor({
   ),
   _ => const Scaffold(body: Center(child: Text('Unsupported page type'))),
 };
-
-class GoRouterRefreshStream extends ChangeNotifier {
-  GoRouterRefreshStream(Stream<dynamic> stream) {
-    stream.listen((_) => notifyListeners());
-  }
-}

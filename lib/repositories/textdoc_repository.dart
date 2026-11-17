@@ -234,50 +234,6 @@ class TextDocRepository {
     if (page != null) unawaited(_queueLatestContentPush(page));
   }
 
-  Future<void> updateQuickNote({
-    required String pageId,
-    required String userId,
-    required String contentText,
-    String? backgroundColor,
-    bool? isPinned,
-  }) async {
-    await _requireOwnedPage(pageId: pageId, userId: userId);
-    final current = await getOrCreateQuickNote(pageId);
-    final nextBackground = backgroundColor ?? current.backgroundColor;
-    final nextPinned = isPinned ?? current.isPinned;
-    final unchanged =
-        current.contentText == contentText &&
-        current.backgroundColor == nextBackground &&
-        current.isPinned == nextPinned;
-    if (unchanged) {
-      if (current.syncStatus != SyncStatus.synced) {
-        final page = await _local.getPageById(pageId);
-        if (page != null) unawaited(_queueLatestContentPush(page));
-      }
-      return;
-    }
-
-    final updated = current.copyWith(
-      contentText: contentText,
-      backgroundColor: nextBackground,
-      isPinned: nextPinned,
-      revision: current.revision + 1,
-      updatedAt: DateTime.now().toUtc(),
-      syncStatus:
-          current.syncStatus == SyncStatus.pendingCreate
-              ? SyncStatus.pendingCreate
-              : SyncStatus.pendingUpdate,
-    );
-    await _local.upsertQuickNote(updated);
-    await recordContentEdit(
-      pageId: pageId,
-      userId: userId,
-      modifiedAt: updated.updatedAt,
-    );
-    final page = await _local.getPageById(pageId);
-    if (page != null) unawaited(_queueLatestContentPush(page));
-  }
-
   /// Advance parent metadata after an actual content write so every library
   /// view and device sees the same newest-first order. Older queued writes
   /// cannot move its timestamp backwards or overwrite newer titles/favourites.

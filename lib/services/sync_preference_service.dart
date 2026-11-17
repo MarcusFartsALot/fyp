@@ -131,13 +131,6 @@ class SyncPreferenceService {
     syncEnabled: _enabled,
   );
 
-  Map<String, Object> debugSnapshot() => {
-    'theme_mode': _themeMode.value,
-    'ui_text_scale': _uiTextScale.value,
-    'sync_status': _enabled,
-    'pending': hasPendingRemoteUpdate,
-  };
-
   static const _deviceThemeKey = 'device_theme_mode';
   static const _deviceTextScaleKey = 'device_ui_text_scale';
   String _enabledKey(String userId) => 'cloud_sync_enabled_$userId';

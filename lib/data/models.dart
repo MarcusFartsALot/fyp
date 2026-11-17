@@ -3,14 +3,6 @@
 
 // ── Enums ─────────────────────────────────────────────────────────────────
 
-enum ProcessingStatus { pending, processing, completed, failed }
-
-enum DeviceType { raybanMeta, manual, upload }
-
-enum NoiseEnvironment { quiet, moderate, loud }
-
-enum ExportFormat { pdf, docx, markdown, txt }
-
 enum AppThemeMode {
   system,
   light,
@@ -51,22 +43,6 @@ enum UiTextScale {
     'small' => UiTextScale.small,
     'large' => UiTextScale.large,
     _ => UiTextScale.medium,
-  };
-}
-
-extension ProcessingStatusX on ProcessingStatus {
-  String get value => switch (this) {
-    ProcessingStatus.pending => 'pending',
-    ProcessingStatus.processing => 'processing',
-    ProcessingStatus.completed => 'completed',
-    ProcessingStatus.failed => 'failed',
-  };
-
-  static ProcessingStatus fromString(String v) => switch (v) {
-    'processing' => ProcessingStatus.processing,
-    'completed' => ProcessingStatus.completed,
-    'failed' => ProcessingStatus.failed,
-    _ => ProcessingStatus.pending,
   };
 }
 

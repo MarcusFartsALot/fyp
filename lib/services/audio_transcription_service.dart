@@ -45,11 +45,3 @@ class AudioTranscriptionException implements Exception {
   @override
   String toString() => message;
 }
-
-class AudioTranscriptionFileException extends AudioTranscriptionException {
-  const AudioTranscriptionFileException(super.message);
-}
-
-class AudioTranscriptionModelException extends AudioTranscriptionException {
-  const AudioTranscriptionModelException(super.message);
-}

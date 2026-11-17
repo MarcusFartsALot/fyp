@@ -11,7 +11,6 @@ class SupabaseService {
 
   SupabaseClient get _db => _client ?? Supabase.instance.client;
   User? get currentUser => _db.auth.currentUser;
-  String get uid => currentUser!.id;
   Stream<AuthState> get authStateChanges => _db.auth.onAuthStateChange;
 
   Future<UserProfile?> getProfile() async {
@@ -48,14 +47,6 @@ class SupabaseService {
       return null;
     }
   }
-
-  Future<void> updateProfile(UserProfile profile) async =>
-      _db.from('profiles').update(_cloudValues(profile.toMap())).eq('id', uid);
-
-  Map<String, dynamic> _cloudValues(Map<String, dynamic> values) =>
-      Map<String, dynamic>.of(values)
-        ..remove('theme_mode')
-        ..remove('ui_text_scale');
 
   Future<void> _preferenceWrite = Future<void>.value();
 

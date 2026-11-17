@@ -1,18 +1,13 @@
 // lib/local/local_database.dart
 //
-// On-device SQLite database used for offline-first storage. Each table
-// mirrors its Supabase counterpart plus a `sync_status` column that queues
-// local changes for upload once the device is back online.
-//
-// Add to pubspec.yaml:
-//   sqflite: ^2.3.0
-//   path: ^1.9.0
-//   path_provider: ^2.1.0
+// On-device SQLite storage for document content, pending sync work and caches.
+// Notebook/QuickNote annotations live in notebook_pages.elements as JSON.
 
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
@@ -22,7 +17,6 @@ import '../data/notebook_page_model.dart';
 import '../data/page_model.dart';
 import '../data/quicknote_model.dart';
 import '../data/text_document_model.dart';
-import '../data/annotation_model.dart';
 import '../data/sync_status.dart';
 import '../data/capture_history.dart';
 import '../services/capture_archive_store.dart';
@@ -57,23 +51,20 @@ class LocalDatabase {
   // v7: account-scoped, rebuildable search text and thumbnail cache.
   // v8: repair missing favourite columns in databases already marked v7.
   // v9: explicitly saved, account-scoped local live transcripts (not synced).
-  static const _dbVersion = 10;
+  // v10: capture history outbox.
+  // v11: archive historical annotation rows and retire the legacy table.
+  static const _dbVersion = 11;
 
   Database? _db;
 
   /// A consistent, account-scoped snapshot; never export the shared SQLite file.
   Future<Map<String, List<Map<String, Object?>>>> backupSnapshot(
-    String userId, {
-    bool includeAnnotations = true,
-  }) async {
+    String userId,
+  ) async {
     final db = await _database;
     return db.transaction((txn) async {
       final result = <String, List<Map<String, Object?>>>{};
-      for (final table in [
-        'folders',
-        'pages',
-        if (includeAnnotations) 'annotations',
-      ]) {
+      for (final table in ['folders', 'pages']) {
         result[table] = await txn.query(
           table,
           where: 'user_id = ? AND deleted_at IS NULL',
@@ -137,12 +128,65 @@ class LocalDatabase {
           }
           if (oldVersion < 9) await _createLiveTranscripts(db);
           if (oldVersion < 10) await _createCaptureHistory(db);
+          if (oldVersion < 11) {
+            await _retireLegacyAnnotations(db, dir, oldVersion);
+          }
         },
       ),
     );
   }
 
-  // Keep the v9 schema for upgrade compatibility; never delete existing user data.
+  /// onUpgrade runs in a SQLite transaction. A failed recovery-file write must
+  /// abort the upgrade so the old table and database version remain intact.
+  Future<void> _retireLegacyAnnotations(
+    Database db,
+    Directory documents,
+    int oldVersion,
+  ) async {
+    final tables = await db.query(
+      'sqlite_master',
+      columns: ['name'],
+      where: 'type = ? AND name = ?',
+      whereArgs: ['table', 'annotations'],
+    );
+    if (tables.isEmpty) return;
+
+    final rows = await db.query('annotations', orderBy: 'id');
+    if (rows.isNotEmpty) {
+      // Keep every raw field, including pending/deleted rows and all owners.
+      // These legacy text ranges cannot be converted safely into canvas ink.
+      // This app-private archive is not part of account-scoped cloud backups.
+      final payload = jsonEncode({
+        'format': 'jm-notes-legacy-annotations',
+        'version': 1,
+        'sourceDatabaseVersion': oldVersion,
+        'rows': rows,
+      });
+      final digest = sha256.convert(utf8.encode(payload)).toString();
+      final directory = Directory(
+        p.join(documents.path, 'jm_notes', 'legacy_data'),
+      );
+      await directory.create(recursive: true);
+      final archive = File(
+        p.join(directory.path, 'annotations-v$oldVersion-$digest.json'),
+      );
+      if (!await archive.exists()) {
+        // Reuse the same destination after an interrupted upgrade. Never
+        // replace a completed recovery file or publish a partial write.
+        final temporary = File('${archive.path}.tmp');
+        await temporary.writeAsString(payload, flush: true);
+        if (await temporary.readAsString() != payload) {
+          throw StateError('Could not verify legacy annotation recovery data');
+        }
+        await temporary.rename(archive.path);
+      }
+      if (await archive.readAsString() != payload) {
+        throw StateError('Legacy annotation recovery data does not match');
+      }
+    }
+    await db.execute('DROP TABLE annotations');
+  }
+
   Future<void> _createCaptureHistory(Database db) async {
     await db.execute('''CREATE TABLE IF NOT EXISTS capture_history (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL, page_id TEXT NOT NULL,
@@ -377,29 +421,6 @@ class LocalDatabase {
         sync_status TEXT NOT NULL DEFAULT 'pendingCreate'
       )
     ''');
-
-    // deleted_at here is LOCAL-ONLY bookkeeping for offline pending-deletes —
-    // the real annotations table has no such column; deletes are hard
-    // DELETEs on the remote side (see AnnotationRepository).
-    await db.execute('''
-      CREATE TABLE annotations (
-        id TEXT PRIMARY KEY,
-        page_id TEXT NOT NULL,
-        structured_note_id TEXT,
-        user_id TEXT NOT NULL,
-        annotation_type TEXT NOT NULL,
-        content TEXT,
-        target_range TEXT,
-        color_hex TEXT NOT NULL DEFAULT '#FFEB3B',
-        deleted_at TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        sync_status TEXT NOT NULL DEFAULT 'pendingCreate'
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX idx_annotations_page_id ON annotations (page_id)',
-    );
   }
 
   Future<void> _migrateV2ToV3(Database db) async {
@@ -857,7 +878,6 @@ class LocalDatabase {
         'quicknotes',
         'notebooks',
         'notebook_pages',
-        'annotations',
       ]) {
         final parentKey = table == 'notebook_pages' ? 'notebook_id' : 'page_id';
         final pending = await txn.query(
@@ -883,7 +903,6 @@ class LocalDatabase {
         'quicknotes',
         'notebooks',
         'notebook_pages',
-        'annotations',
         'capture_history',
       ]) {
         await txn.delete(
@@ -1153,19 +1172,6 @@ class LocalDatabase {
       limit: 1,
     );
     return rows.isEmpty ? null : Notebook.fromLocalMap(rows.first);
-  }
-
-  Future<List<Notebook>> getPendingNotebooks(String userId) async {
-    final db = await _database;
-    final rows = await db.rawQuery(
-      '''
-      SELECT n.* FROM notebooks n
-      INNER JOIN pages p ON p.id = n.page_id
-      WHERE p.user_id = ? AND n.sync_status != ?
-    ''',
-      [userId, SyncStatus.synced.value],
-    );
-    return rows.map(Notebook.fromLocalMap).toList();
   }
 
   Future<void> upsertNotebookPage(NotebookPage page) async {
@@ -1458,92 +1464,6 @@ class LocalDatabase {
         whereArgs: [pageId],
       );
       await txn.delete('notebooks', where: 'page_id = ?', whereArgs: [pageId]);
-      await txn.delete(
-        'annotations',
-        where: 'page_id = ?',
-        whereArgs: [pageId],
-      );
     });
-  }
-
-  // ── Annotations ───────────────────────────────────────────────────────
-
-  Future<void> upsertAnnotation(Annotation annotation) async {
-    final db = await _database;
-    await db.insert(
-      'annotations',
-      annotation.toLocalMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-
-  Future<void> deleteAnnotationRow(String id) async {
-    final db = await _database;
-    await db.delete('annotations', where: 'id = ?', whereArgs: [id]);
-  }
-
-  /// All non-deleted annotations on a page, oldest first (reading order).
-  /// `deleted_at` here is the LOCAL-ONLY pending-delete flag — see the
-  /// comment on the annotations table in _createPagesTables.
-  Future<List<Annotation>> getAnnotationsForPage(String pageId) async {
-    final db = await _database;
-    final rows = await db.query(
-      'annotations',
-      where: 'page_id = ? AND deleted_at IS NULL',
-      whereArgs: [pageId],
-      orderBy: 'created_at ASC',
-    );
-    return rows.map(Annotation.fromLocalMap).toList();
-  }
-
-  /// All non-deleted annotations for a user across every page — the
-  /// per-page repository stream is just this, filtered downstream.
-  Future<List<Annotation>> getAnnotationsForUser(String userId) async {
-    final db = await _database;
-    final rows = await db.query(
-      'annotations',
-      where: 'user_id = ? AND deleted_at IS NULL',
-      whereArgs: [userId],
-      orderBy: 'created_at ASC',
-    );
-    return rows.map(Annotation.fromLocalMap).toList();
-  }
-
-  /// IDs of annotations that are fully synced (not pending anything).
-  /// Used during pull to detect annotations deleted from another device:
-  /// since the remote table has no deleted_at, a synced local row whose id
-  /// no longer appears in a fresh remote SELECT must have been deleted
-  /// remotely, and can be safely removed locally too.
-  Future<Set<String>> getSyncedAnnotationIds(String userId) async {
-    final db = await _database;
-    final rows = await db.query(
-      'annotations',
-      columns: ['id'],
-      where: 'user_id = ? AND sync_status = ?',
-      whereArgs: [userId, SyncStatus.synced.value],
-    );
-    return rows.map((r) => r['id'] as String).toSet();
-  }
-
-  Future<List<Annotation>> getPendingAnnotations(String userId) async {
-    final db = await _database;
-    final rows = await db.query(
-      'annotations',
-      where: 'user_id = ? AND sync_status != ?',
-      whereArgs: [userId, SyncStatus.synced.value],
-    );
-    return rows.map(Annotation.fromLocalMap).toList();
-  }
-
-  Future<Annotation?> getAnnotationById(String id) async {
-    final db = await _database;
-    final rows = await db.query(
-      'annotations',
-      where: 'id = ?',
-      whereArgs: [id],
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    return Annotation.fromLocalMap(rows.first);
   }
 }

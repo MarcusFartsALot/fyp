@@ -7,18 +7,7 @@ class AppConfig {
 
   // ── Audio Settings ────────────────────────────────────────────────────────
   static const int audioSampleRate = 16000; // Local Whisper input rate
-  static const int audioBitRate = 128000;
-  static const String audioMimeType = 'audio/m4a';
 
   // ── App Settings ──────────────────────────────────────────────────────────
   static const String appName = 'J&M Notes';
-  static const String appVersion = '1.0.0';
-  static const int maxNotebookNameLength = 50;
-  static const int maxPageTitleLength = 100;
-  static const int maxTagNameLength = 20;
-
-  // ── Supabase Storage Buckets ──────────────────────────────────────────────
-  static const String audioBucket = 'audio-captures';
-  static const String imageBucket = 'image-captures';
-  static const String exportsBucket = 'exports';
 }

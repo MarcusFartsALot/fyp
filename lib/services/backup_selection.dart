@@ -75,7 +75,6 @@ class BackupSelection {
         'text_documents',
         'quicknotes',
         'notebooks',
-        'annotations',
         'notebook_pages',
       ])
         table:
