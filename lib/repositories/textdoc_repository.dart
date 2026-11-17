@@ -16,6 +16,7 @@ import '../services/connectivity_service.dart';
 import '../services/manual_sync_selection.dart';
 import '../services/sync_preference_service.dart';
 import '../services/library_file_cleanup.dart';
+import '../services/remote_sync_rows.dart';
 
 /// Offline-first repository for page metadata and its text-based subtypes.
 ///
@@ -403,7 +404,7 @@ class TextDocRepository {
       }
     }
 
-    await _pullRemotePages(userId, selection: selection);
+    await _pullRemotePages(userId, selection: selection, manual: manual);
     await _emit(userId);
   }
 
@@ -444,7 +445,10 @@ class TextDocRepository {
           await _remote
               .from('pages')
               .update(page.toSupabaseUpdateMap())
-              .eq('id', page.id);
+              .eq('id', page.id)
+              .eq('user_id', page.userId)
+              .select('id')
+              .single();
           break;
         case SyncStatus.pendingDelete:
           await _remote
@@ -453,7 +457,10 @@ class TextDocRepository {
                 'deleted_at': page.deletedAt!.toIso8601String(),
                 'updated_at': page.updatedAt.toIso8601String(),
               })
-              .eq('id', page.id);
+              .eq('id', page.id)
+              .eq('user_id', page.userId)
+              .select('id')
+              .single();
           break;
         case SyncStatus.synced:
           return;
@@ -599,23 +606,36 @@ class TextDocRepository {
   Future<void> _pullRemotePages(
     String userId, {
     ManualSyncSelection? selection,
+    bool manual = false,
   }) async {
-    final rows = await _remote.from('pages').select().eq('user_id', userId);
+    bool canApply() =>
+        _remote.auth.currentUser?.id == userId &&
+        SyncPreferenceService.instance.canSync(manual: manual);
+    void checkAccess() {
+      if (!canApply()) throw StateError('Document sync paused');
+    }
+
+    checkAccess();
+    final candidates = await _local.getSyncedPagesForUser(userId);
+    final localById = {for (final page in candidates) page.id: page};
+    final rows = await readAllSyncRows(
+      () => _remote.from('pages').select().eq('user_id', userId),
+      checkAccess: checkAccess,
+    );
+    final remoteIds = rows.map((row) => row['id'] as String).toSet();
     final remotePages = <NotePage>[];
 
     for (final raw in rows) {
+      checkAccess();
       final remote = NotePage.fromSupabaseMap(raw);
+      if (remote.userId != userId) throw StateError('Invalid document owner');
       if (selection != null && !selection.includesPage(remote)) continue;
       remotePages.add(remote);
-      final local = await _local.getPageById(remote.id);
-      if (local == null) {
-        await _local.upsertPage(remote);
-        continue;
-      }
-      if (local.syncStatus != SyncStatus.synced) continue;
-      if (remote.updatedAt.isAfter(local.updatedAt)) {
-        await _local.upsertPage(remote);
-      }
+      await _local.mergeRemotePage(
+        remote,
+        expectedLocal: localById[remote.id],
+        canApply: canApply,
+      );
     }
 
     final activePages = remotePages.where((page) => page.deletedAt == null);
@@ -630,12 +650,18 @@ class TextDocRepository {
             .map((page) => page.id)
             .toList();
 
-    if (textDocIds.isNotEmpty) {
-      final documentRows = await _remote
-          .from('text_documents')
-          .select()
-          .inFilter('page_id', textDocIds);
+    for (var start = 0; start < textDocIds.length; start += 100) {
+      final ids = textDocIds.sublist(
+        start,
+        (start + 100).clamp(0, textDocIds.length),
+      );
+      final documentRows = await readAllSyncRows(
+        () => _remote.from('text_documents').select().inFilter('page_id', ids),
+        key: 'page_id',
+        checkAccess: checkAccess,
+      );
       for (final raw in documentRows) {
+        checkAccess();
         final remote = TextDocument.fromSupabaseMap(raw);
         final local = await _local.getTextDocument(remote.pageId);
         if (_shouldAcceptRemoteContent(
@@ -645,17 +671,24 @@ class TextDocRepository {
           remoteRevision: remote.revision,
           remoteUpdatedAt: remote.updatedAt,
         )) {
+          checkAccess();
           await _local.upsertTextDocument(remote);
         }
       }
     }
 
-    if (quickNoteIds.isNotEmpty) {
-      final quickNoteRows = await _remote
-          .from('quicknotes')
-          .select()
-          .inFilter('page_id', quickNoteIds);
+    for (var start = 0; start < quickNoteIds.length; start += 100) {
+      final ids = quickNoteIds.sublist(
+        start,
+        (start + 100).clamp(0, quickNoteIds.length),
+      );
+      final quickNoteRows = await readAllSyncRows(
+        () => _remote.from('quicknotes').select().inFilter('page_id', ids),
+        key: 'page_id',
+        checkAccess: checkAccess,
+      );
       for (final raw in quickNoteRows) {
+        checkAccess();
         final remote = QuickNote.fromSupabaseMap(raw);
         final local = await _local.getQuickNote(remote.pageId);
         if (_shouldAcceptRemoteContent(
@@ -665,8 +698,28 @@ class TextDocRepository {
           remoteRevision: remote.revision,
           remoteUpdatedAt: remote.updatedAt,
         )) {
+          checkAccess();
           await _local.upsertQuickNote(remote);
         }
+      }
+    }
+
+    for (final page in candidates) {
+      if (remoteIds.contains(page.id) ||
+          (selection != null && !selection.includesPage(page))) {
+        continue;
+      }
+      checkAccess();
+      final existing =
+          await _remote
+              .from('pages')
+              .select('id')
+              .eq('user_id', userId)
+              .eq('id', page.id)
+              .maybeSingle();
+      checkAccess();
+      if (existing == null) {
+        await _local.deleteSyncedPageIfUnchanged(page, canApply: canApply);
       }
     }
   }

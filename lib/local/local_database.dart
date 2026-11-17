@@ -743,6 +743,219 @@ class LocalDatabase {
     await db.delete('pages', where: 'id = ?', whereArgs: [id]);
   }
 
+  /// Includes Trash and documents hidden by trashed folders. Reconciliation
+  /// must not infer deletion from the visible library's filtered contents.
+  Future<List<NotePage>> getSyncedPagesForUser(String userId) async =>
+      (await (await _database).query(
+        'pages',
+        where: 'user_id = ? AND sync_status = ?',
+        whereArgs: [userId, SyncStatus.synced.value],
+      )).map(NotePage.fromLocalMap).toList();
+
+  Future<List<Folder>> getSyncedFoldersForUser(String userId) async =>
+      (await (await _database).query(
+        'folders',
+        where: 'user_id = ? AND sync_status = ?',
+        whereArgs: [userId, FolderSyncStatus.synced.value],
+      )).map(Folder.fromLocalMap).toList();
+
+  /// Remote favourites are authoritative once the local row has no pending
+  /// edits, even when the content modification timestamp has not advanced.
+  Future<void> mergeRemotePage(
+    NotePage remote, {
+    required NotePage? expectedLocal,
+    required bool Function() canApply,
+  }) async {
+    await (await _database).transaction((txn) async {
+      final rows = await txn.query(
+        'pages',
+        where: 'id = ?',
+        whereArgs: [remote.id],
+      );
+      var merged = remote;
+      if (rows.isNotEmpty) {
+        if (expectedLocal == null ||
+            !_matchesSyncSnapshot(rows.single, expectedLocal.toLocalMap())) {
+          return;
+        }
+        final local = NotePage.fromLocalMap(rows.single);
+        if (local.userId != remote.userId || local.isPendingSync) return;
+        if (!remote.updatedAt.isAfter(local.updatedAt)) {
+          merged = local.copyWith(isFavourite: remote.isFavourite);
+        }
+      } else if (expectedLocal != null) {
+        return;
+      }
+      if (!canApply()) return;
+      await txn.insert(
+        'pages',
+        merged.toLocalMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+  }
+
+  Future<void> mergeRemoteFolder(
+    Folder remote, {
+    required Folder? expectedLocal,
+    required bool Function() canApply,
+  }) async {
+    await (await _database).transaction((txn) async {
+      final rows = await txn.query(
+        'folders',
+        where: 'id = ?',
+        whereArgs: [remote.id],
+      );
+      var merged = remote;
+      if (rows.isNotEmpty) {
+        if (expectedLocal == null ||
+            !_matchesSyncSnapshot(rows.single, expectedLocal.toLocalMap())) {
+          return;
+        }
+        final local = Folder.fromLocalMap(rows.single);
+        if (local.userId != remote.userId || local.isPendingSync) return;
+        if (!remote.updatedAt.isAfter(local.updatedAt)) {
+          merged = local.copyWith(isFavourite: remote.isFavourite);
+        }
+      } else if (expectedLocal != null) {
+        return;
+      }
+      if (!canApply()) return;
+      await txn.insert(
+        'folders',
+        merged.toLocalMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+  }
+
+  bool _matchesSyncSnapshot(
+    Map<String, Object?> row,
+    Map<String, dynamic> expected,
+  ) => expected.entries.every((entry) => row[entry.key] == entry.value);
+
+  /// Called only after an owned remote lookup confirms absence. The parent
+  /// snapshot and all pending child/outbox work are checked in one transaction.
+  /// Keep local attachment files; reconciliation must not destroy recovery data.
+  Future<void> deleteSyncedPageIfUnchanged(
+    NotePage expected, {
+    required bool Function() canApply,
+  }) async {
+    if (expected.isPendingSync) return;
+    await (await _database).transaction((txn) async {
+      final rows = await txn.query(
+        'pages',
+        where: 'id = ?',
+        whereArgs: [expected.id],
+      );
+      if (rows.isEmpty ||
+          !_matchesSyncSnapshot(rows.single, expected.toLocalMap())) {
+        return;
+      }
+      for (final table in [
+        'text_documents',
+        'quicknotes',
+        'notebooks',
+        'notebook_pages',
+        'annotations',
+      ]) {
+        final parentKey = table == 'notebook_pages' ? 'notebook_id' : 'page_id';
+        final pending = await txn.query(
+          table,
+          columns: [parentKey],
+          where:
+              '$parentKey = ? AND (sync_status != ?${table == 'notebooks' ? ' OR order_sync_pending != 0' : ''})',
+          whereArgs: [expected.id, SyncStatus.synced.value],
+          limit: 1,
+        );
+        if (pending.isNotEmpty) return;
+      }
+      final captures = await txn.query(
+        'capture_history',
+        columns: ['id'],
+        where: 'page_id = ? AND synced = 0',
+        whereArgs: [expected.id],
+        limit: 1,
+      );
+      if (captures.isNotEmpty || !canApply()) return;
+      for (final table in [
+        'text_documents',
+        'quicknotes',
+        'notebooks',
+        'notebook_pages',
+        'annotations',
+        'capture_history',
+      ]) {
+        await txn.delete(
+          table,
+          where: '${table == 'notebook_pages' ? 'notebook_id' : 'page_id'} = ?',
+          whereArgs: [expected.id],
+        );
+      }
+      await txn.delete(
+        'pages',
+        where: 'id = ? AND user_id = ?',
+        whereArgs: [expected.id, expected.userId],
+      );
+      if (!canApply()) throw StateError('Document reconciliation paused');
+    });
+  }
+
+  Future<void> deleteSyncedFolderIfUnchanged(
+    Folder expected, {
+    required bool Function() canApply,
+  }) async {
+    if (expected.isPendingSync) return;
+    await (await _database).transaction((txn) async {
+      final rows = await txn.query(
+        'folders',
+        where: 'id = ?',
+        whereArgs: [expected.id],
+      );
+      if (rows.isEmpty ||
+          !_matchesSyncSnapshot(rows.single, expected.toLocalMap())) {
+        return;
+      }
+      final children = await txn.query(
+        'pages',
+        columns: ['id'],
+        where: 'folder_id = ?',
+        whereArgs: [expected.id],
+        limit: 1,
+      );
+      if (children.isNotEmpty || !canApply()) return;
+      await txn.delete(
+        'folders',
+        where: 'id = ? AND user_id = ?',
+        whereArgs: [expected.id, expected.userId],
+      );
+    });
+  }
+
+  Future<void> deleteSyncedNotebookPageIfUnchanged(
+    NotebookPage expected, {
+    required bool Function() canApply,
+  }) async {
+    if (expected.syncStatus != SyncStatus.synced) return;
+    await (await _database).transaction((txn) async {
+      final rows = await txn.query(
+        'notebook_pages',
+        where: 'id = ?',
+        whereArgs: [expected.id],
+      );
+      if (rows.isEmpty ||
+          !_matchesSyncSnapshot(rows.single, expected.toLocalMap()) ||
+          !canApply()) {
+        return;
+      }
+      await txn.delete(
+        'notebook_pages',
+        where: 'id = ?',
+        whereArgs: [expected.id],
+      );
+    });
+  }
+
   /// All non-deleted pages in a folder, newest-updated first.
   Future<List<NotePage>> getPagesForFolder(
     String folderId, {

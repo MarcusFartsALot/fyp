@@ -21,6 +21,7 @@ import '../services/connectivity_service.dart';
 import '../services/manual_sync_selection.dart';
 import '../services/sync_preference_service.dart';
 import '../services/library_file_cleanup.dart';
+import '../services/remote_sync_rows.dart';
 
 class FolderRepository {
   static final FolderRepository _instance = FolderRepository._();
@@ -179,11 +180,18 @@ class FolderRepository {
         if (!await ConnectivityService.instance.checkNow()) {
           throw StateError('Connect to the internet to delete permanently');
         }
-        final remotePages = await _remote
-            .from('pages')
-            .select('id')
-            .eq('folder_id', folder.id)
-            .eq('user_id', folder.userId);
+        final remotePages = await readAllSyncRows(
+          () => _remote
+              .from('pages')
+              .select('id')
+              .eq('folder_id', folder.id)
+              .eq('user_id', folder.userId),
+          checkAccess: () {
+            if (_remote.auth.currentUser?.id != folder.userId) {
+              throw StateError('Account changed during folder deletion');
+            }
+          },
+        );
         final pages = await _local.getPagesForFolder(
           folder.id,
           includeDeleted: true,
@@ -264,7 +272,7 @@ class FolderRepository {
     for (final folder in pending) {
       await _pushFolder(folder, userId: userId, silent: true, manual: manual);
     }
-    await _pullRemote(userId, selection: selection);
+    await _pullRemote(userId, selection: selection, manual: manual);
     await _emit(userId);
   }
 
@@ -306,13 +314,19 @@ class FolderRepository {
           await _remote
               .from('folders')
               .update(folder.toSupabaseUpdateMap())
-              .eq('id', folder.id);
+              .eq('id', folder.id)
+              .eq('user_id', userId)
+              .select('id')
+              .single();
           break;
         case FolderSyncStatus.pendingDelete:
           await _remote
               .from('folders')
               .update({'deleted_at': folder.deletedAt!.toIso8601String()})
-              .eq('id', folder.id);
+              .eq('id', folder.id)
+              .eq('user_id', userId)
+              .select('id')
+              .single();
           break;
         case FolderSyncStatus.synced:
           return;
@@ -351,30 +365,78 @@ class FolderRepository {
   Future<void> _pullRemote(
     String userId, {
     ManualSyncSelection? selection,
+    bool manual = false,
   }) async {
-    final rows =
-        await _remote.from('folders').select().eq('user_id', userId)
-            as List<dynamic>;
+    bool canApply() =>
+        _remote.auth.currentUser?.id == userId &&
+        SyncPreferenceService.instance.canSync(manual: manual);
+    void checkAccess() {
+      if (!canApply()) throw StateError('Folder sync paused');
+    }
+
+    checkAccess();
+    final candidates = await _local.getSyncedFoldersForUser(userId);
+    final localById = {for (final folder in candidates) folder.id: folder};
+    final rows = await readAllSyncRows(
+      () => _remote.from('folders').select().eq('user_id', userId),
+      checkAccess: checkAccess,
+    );
+    final remoteIds = rows.map((row) => row['id'] as String).toSet();
 
     for (final row in rows) {
-      final remote = Folder.fromSupabaseMap(row as Map<String, dynamic>);
+      checkAccess();
+      final remote = Folder.fromSupabaseMap(row);
+      if (remote.userId != userId) throw StateError('Invalid folder owner');
       if (selection != null && !selection.includesFolderId(remote.id)) {
         continue;
       }
-      final local = await _local.getFolderById(remote.id);
+      await _local.mergeRemoteFolder(
+        remote,
+        expectedLocal: localById[remote.id],
+        canApply: canApply,
+      );
+    }
 
-      if (local == null) {
-        await _local.upsertFolder(remote);
+    for (final folder in candidates) {
+      if (remoteIds.contains(folder.id) ||
+          (selection != null && !selection.includesFolderId(folder.id))) {
         continue;
       }
-
-      // A local edit/create/delete still waiting to upload always wins —
-      // it will overwrite the server on the next push, so don't clobber it.
-      if (local.syncStatus != FolderSyncStatus.synced) continue;
-
-      if (remote.updatedAt.isAfter(local.updatedAt)) {
-        await _local.upsertFolder(remote);
+      checkAccess();
+      // Confirm absence individually: a multi-request traversal is not a
+      // database snapshot, and rows can appear while it is running.
+      final existing =
+          await _remote
+              .from('folders')
+              .select('id')
+              .eq('user_id', userId)
+              .eq('id', folder.id)
+              .maybeSingle();
+      checkAccess();
+      if (existing != null) continue;
+      for (final page in await _local.getPagesForFolder(
+        folder.id,
+        includeDeleted: true,
+      )) {
+        if (page.userId != userId ||
+            page.isPendingSync ||
+            (selection != null && !selection.includesPage(page))) {
+          continue;
+        }
+        checkAccess();
+        final existingPage =
+            await _remote
+                .from('pages')
+                .select('id')
+                .eq('user_id', userId)
+                .eq('id', page.id)
+                .maybeSingle();
+        checkAccess();
+        if (existingPage == null) {
+          await _local.deleteSyncedPageIfUnchanged(page, canApply: canApply);
+        }
       }
+      await _local.deleteSyncedFolderIfUnchanged(folder, canApply: canApply);
     }
   }
 }

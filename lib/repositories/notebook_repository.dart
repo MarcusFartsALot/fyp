@@ -23,6 +23,7 @@ import '../services/notebook_asset_uploader.dart';
 import '../services/quicknote_canvas.dart';
 import '../services/manual_sync_selection.dart';
 import '../services/sync_preference_service.dart';
+import '../services/remote_sync_rows.dart';
 import 'textdoc_repository.dart';
 
 class NotebookSnapshot {
@@ -624,7 +625,7 @@ class NotebookRepository {
 
     final notebook = await _local.getNotebook(pageId);
     if (notebook == null) {
-      await _pullRemoteNotebook(pageId, userId);
+      await _pullRemoteNotebook(pageId, userId, manual: manual);
       await _emit(pageId);
       return;
     }
@@ -635,7 +636,7 @@ class NotebookRepository {
     if (latestNotebook?.syncStatus != SyncStatus.synced) return;
 
     await _pushPendingPages(pageId, userId, manual: manual);
-    await _pullRemoteNotebook(pageId, userId);
+    await _pullRemoteNotebook(pageId, userId, manual: manual);
     await _emit(pageId);
   }
 
@@ -801,13 +802,30 @@ class NotebookRepository {
     }
   }
 
-  Future<void> _pullRemoteNotebook(String pageId, String userId) async {
+  Future<void> _pullRemoteNotebook(
+    String pageId,
+    String userId, {
+    bool manual = false,
+  }) async {
+    bool canApply() =>
+        _remote.auth.currentUser?.id == userId &&
+        SyncPreferenceService.instance.canSync(manual: manual);
+    void checkAccess() {
+      if (!canApply()) throw StateError('Notebook sync paused');
+    }
+
+    checkAccess();
+    final candidates = await _local.getNotebookPages(
+      pageId,
+      includeDeleted: true,
+    );
     final notebookRow =
         await _remote
             .from('notebooks')
             .select()
             .eq('page_id', pageId)
             .maybeSingle();
+    checkAccess();
     if (notebookRow == null) return;
 
     var remoteNotebook = Notebook.fromSupabaseMap(notebookRow);
@@ -823,19 +841,20 @@ class NotebookRepository {
     if (localNotebook == null ||
         (localNotebook.syncStatus == SyncStatus.synced &&
             remoteNotebook.updatedAt.isAfter(localNotebook.updatedAt))) {
+      checkAccess();
       await _local.upsertNotebook(remoteNotebook);
     }
 
-    final rows = await _remote
-        .from('notebook_pages')
-        .select()
-        .eq('notebook_id', pageId)
-        .order('page_number');
+    final rows = await readAllSyncRows(
+      () => _remote.from('notebook_pages').select().eq('notebook_id', pageId),
+      checkAccess: checkAccess,
+    );
     final remoteIds = <String>{};
     for (final row in rows) {
       var remotePage = NotebookPage.fromSupabaseMap(row);
       remoteIds.add(remotePage.id);
       remotePage = await _cacheRemoteImages(remotePage);
+      checkAccess();
       final localPage = await _local.getNotebookPage(remotePage.id);
       if (localPage == null ||
           (localPage.syncStatus == SyncStatus.synced &&
@@ -846,14 +865,24 @@ class NotebookRepository {
       }
     }
 
-    final localPages = await _local.getNotebookPages(
-      pageId,
-      includeDeleted: true,
-    );
-    for (final localPage in localPages) {
+    for (final localPage in candidates) {
       if (localPage.syncStatus == SyncStatus.synced &&
           !remoteIds.contains(localPage.id)) {
-        await _local.deleteNotebookPageRow(localPage.id);
+        checkAccess();
+        final existing =
+            await _remote
+                .from('notebook_pages')
+                .select('id')
+                .eq('notebook_id', pageId)
+                .eq('id', localPage.id)
+                .maybeSingle();
+        checkAccess();
+        if (existing == null) {
+          await _local.deleteSyncedNotebookPageIfUnchanged(
+            localPage,
+            canApply: canApply,
+          );
+        }
       }
     }
   }

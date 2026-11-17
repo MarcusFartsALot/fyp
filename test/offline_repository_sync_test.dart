@@ -26,6 +26,52 @@ class _LocalHttp extends HttpOverrides {}
 class _Local extends MemoryLibrary {
   final documents = <String, TextDocument>{};
   @override
+  Future<List<NotePage>> getSyncedPagesForUser(String userId) async =>
+      pages.values
+          .where((p) => p.userId == userId && !p.isPendingSync)
+          .toList();
+  @override
+  Future<List<Folder>> getSyncedFoldersForUser(String userId) async =>
+      folders.values
+          .where((f) => f.userId == userId && !f.isPendingSync)
+          .toList();
+  @override
+  Future<void> mergeRemotePage(
+    NotePage remote, {
+    required NotePage? expectedLocal,
+    required bool Function() canApply,
+  }) async {
+    final local = pages[remote.id];
+    if (!canApply() || local?.isPendingSync == true) return;
+    pages[remote.id] =
+        local == null || remote.updatedAt.isAfter(local.updatedAt)
+            ? remote
+            : local.copyWith(isFavourite: remote.isFavourite);
+  }
+
+  @override
+  Future<void> mergeRemoteFolder(
+    Folder remote, {
+    required Folder? expectedLocal,
+    required bool Function() canApply,
+  }) async {
+    final local = folders[remote.id];
+    if (!canApply() || local?.isPendingSync == true) return;
+    folders[remote.id] =
+        local == null || remote.updatedAt.isAfter(local.updatedAt)
+            ? remote
+            : local.copyWith(isFavourite: remote.isFavourite);
+  }
+
+  @override
+  Future<void> deleteSyncedPageIfUnchanged(
+    NotePage expected, {
+    required bool Function() canApply,
+  }) async {
+    if (canApply() && pages[expected.id] == expected) pages.remove(expected.id);
+  }
+
+  @override
   Future<QuickNote?> getQuickNote(String id) async => null;
   @override
   Future<Notebook?> getNotebook(String id) async => null;
@@ -115,7 +161,36 @@ void main() {
               jsonEncode({'message': 'Temporarily unavailable', 'code': '503'}),
             );
           } else {
-            request.response.write(jsonEncode(rows.values.toList()));
+            var result = rows.values.toList();
+            for (final entry in request.uri.queryParameters.entries) {
+              if (entry.value.startsWith('gt.')) {
+                result =
+                    result
+                        .where(
+                          (row) =>
+                              (row[entry.key] as String).compareTo(
+                                entry.value.substring(3),
+                              ) >
+                              0,
+                        )
+                        .toList();
+              } else if (entry.value.startsWith('eq.')) {
+                result =
+                    result
+                        .where(
+                          (row) => row[entry.key] == entry.value.substring(3),
+                        )
+                        .toList();
+              }
+            }
+            final order =
+                request.uri.queryParameters['order']?.split('.').first;
+            if (order != null) {
+              result.sort(
+                (a, b) => (a[order] as String).compareTo(b[order] as String),
+              );
+            }
+            request.response.write(jsonEncode(result));
           }
         } else {
           final data =

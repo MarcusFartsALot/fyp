@@ -12,6 +12,25 @@ Run [202609150001_library_favourites.sql](../supabase/migrations/202609150001_li
 
 Documents displays root documents and folders. Favourites includes starred folders and starred documents from any folder belonging to the signed-in account. Folder document rows also expose a star.
 
+Favourite-only changes preserve the content modification time and library order.
+Pulls merge the server's favourite value into synced local metadata even when
+that timestamp is unchanged. Pending local choices remain queued until their
+upload succeeds; updates must return the affected row before being marked synced.
+
+## Sync completeness and remote deletions
+
+Folder, document, subtype and notebook-page downloads traverse immutable IDs in
+bounded batches until an empty response, including when the server's row cap is
+smaller than the requested batch. Subtype ID filters are also split into bounded
+groups. Failed or repeated batches abort reconciliation.
+
+Missing local items are checked individually against the owned remote row before
+removal. SQLite verifies the original metadata and pending child/capture work in
+one transaction; concurrent edits, account changes and unselected items prevent
+removal. A missing folder is removed only after its selected, confirmed-deleted
+children are reconciled and no local children remain. Local attachment files are
+retained for recovery. These changes require no database migration.
+
 ## Previews and account UI
 
 Grid and list show the actual creation date. Notebook/QuickNote thumbnails render the locally saved first page using the editor's export renderer, including paper, annotations, and locally cached PDF content. TextDoc thumbnails show saved text and table content. Missing local content falls back to a paper/book preview. Preview generation does not initiate cloud downloads or uploads; remote-only content appears after it has been opened and cached.
