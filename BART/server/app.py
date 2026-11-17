@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+from .comparison_judge import ComparisonRequest, JudgeInputTooLong, evaluate
 
 CHECKPOINT = "philschmid/bart-large-cnn-samsum"
 SECRET = os.environ.get("WHISPER_TICKET_SECRET", "")
@@ -20,6 +21,7 @@ used_tickets = {}
 ticket_lock = Lock()
 CACHE = Path(__file__).resolve().parents[1] / "models"
 model_lock = Lock()
+judge_lock = Lock()
 app = FastAPI(title="BART notebook summarization")
 
 
@@ -32,12 +34,10 @@ class SummaryRequest(BaseModel):
     transcript: str = Field(min_length=1, max_length=120_000)
 
 
-
 @lru_cache(maxsize=1)
 def load_model():
-    checkpoint = CHECKPOINT
-    tokenizer = AutoTokenizer.from_pretrained(checkpoint, cache_dir=CACHE)
-    model = AutoModelForSeq2SeqLM.from_pretrained(checkpoint, cache_dir=CACHE)
+    tokenizer = AutoTokenizer.from_pretrained(CHECKPOINT, cache_dir=CACHE)
+    model = AutoModelForSeq2SeqLM.from_pretrained(CHECKPOINT, cache_dir=CACHE)
     return tokenizer, model.eval()
 
 
@@ -63,29 +63,29 @@ def summarize(text):
     raise RuntimeError("The model produced an empty summary.")
 
 
-def authorized(header):
+def authorized_user(header):
     token = header.removeprefix("Bearer ")
     if token == header:
-        return False
+        return None
     if secrets.compare_digest(token.encode(), LOCAL_TOKEN.encode()):
-        return True
+        return "local"
     if len(SECRET) < 32:
-        return False
+        return None
     try:
         claims = jwt.decode(token, SECRET, algorithms=["HS256"], audience="jm-bart",
                             issuer="jm-transcription-session",
                             options={"require": ["exp", "iat", "jti", "sub", "scope"]})
         if claims["scope"] != "summarize" or claims["exp"] - claims["iat"] > 60:
-            return False
+            return None
         with ticket_lock:
             for key in [k for k, expiry in used_tickets.items() if expiry <= time.time()]:
                 del used_tickets[key]
             if claims["jti"] in used_tickets:
-                return False
+                return None
             used_tickets[claims["jti"]] = claims["exp"]
-        return True
+        return claims["sub"]
     except (jwt.InvalidTokenError, TypeError, KeyError):
-        return False
+        return None
 
 
 @app.on_event("startup")
@@ -95,7 +95,7 @@ def local_link():
 
 @app.post("/summarize")
 def summarize_transcript(request: SummaryRequest, authorization: str = Header(default="")):
-    if not authorized(authorization):
+    if not authorized_user(authorization):
         raise HTTPException(401, "A fresh summarization ticket is required.")
     text = request.transcript.strip()
     if not text:
@@ -106,3 +106,17 @@ def summarize_transcript(request: SummaryRequest, authorization: str = Header(de
         return {"model": CHECKPOINT, "summary": summarize(text)}
     finally:
         model_lock.release()
+
+
+@app.post("/comparison-judge")
+def comparison_judge(request: ComparisonRequest, authorization: str = Header(default="")):
+    if not authorized_user(authorization):
+        raise HTTPException(401, "A fresh summarization ticket is required.")
+    if not judge_lock.acquire(blocking=False):
+        raise HTTPException(503, "The comparison judge is busy. Try again shortly.")
+    try:
+        return evaluate(request, CACHE)
+    except JudgeInputTooLong:
+        raise HTTPException(422, "Use a shorter source for the comparison.") from None
+    finally:
+        judge_lock.release()

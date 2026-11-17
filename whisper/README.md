@@ -22,6 +22,12 @@ Invoke-RestMethod http://127.0.0.1:8000/health
 Both `model_available` and `authentication_configured` must be true. The ignored
 `.env` holds model settings and a generated signing secret. Keep it private and
 restart the server after changing it. The Turbo weights download on first use.
+To fetch the weights before the demo, run this inside `whisper` after installing
+the requirements into its Python environment.
+
+```powershell
+.\.venv\Scripts\python.exe -c "from faster_whisper.utils import download_model; print(download_model('large-v3-turbo', cache_dir='models'))"
+```
 
 ## One-time secure address setup
 

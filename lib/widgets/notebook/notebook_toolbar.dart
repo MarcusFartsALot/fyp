@@ -78,7 +78,7 @@ class NotebookNavigationBar extends StatelessWidget {
                       ),
                       button(
                         'notebook_ask_ai',
-                        'Ask AI',
+                        'AI summarize',
                         const Icon(
                           Icons.auto_awesome_outlined,
                           color: Colors.white,

@@ -6,7 +6,7 @@ import 'package:jm_notes/theme/app_theme.dart';
 import 'package:jm_notes/widgets/notebook/notebook_toolbar.dart';
 
 void main() {
-  testWidgets('navigation keeps Pages, Ask AI and Read Only in order', (
+  testWidgets('navigation keeps Pages, AI summarize and Read Only in order', (
     tester,
   ) async {
     final actions = <String>[];

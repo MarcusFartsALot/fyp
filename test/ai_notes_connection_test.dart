@@ -35,7 +35,6 @@ class ProbeClient extends AiNotesClient {
     required String documentId,
     required String title,
     required List<String> sources,
-    required void Function(AiNotesProgress) onProgress,
   }) async {
     jobs++;
     return AiNotesResult(
@@ -109,7 +108,6 @@ void main() {
         documentId: 'doc',
         title: 'Workshop',
         sources: ['Text'],
-        onProgress: (_) {},
       );
       expect(clients[pc]!.jobs, 0);
       expect(clients[laptop]!.jobs, 1);

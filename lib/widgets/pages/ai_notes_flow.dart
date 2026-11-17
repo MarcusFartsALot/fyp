@@ -1,11 +1,14 @@
-import '../common/jm_bottom_sheet.dart';
-import '../common/jm_surface_card.dart';
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
+    show MultiImagePickerOptions;
 import 'package:permission_handler/permission_handler.dart';
+import 'package:uuid/uuid.dart';
+
 import '../../config/ai_notes_config.dart';
 import '../../data/ai_notes.dart';
 import '../../data/capture_history.dart';
@@ -15,8 +18,11 @@ import '../../services/ai_notes_client.dart';
 import '../../services/ai_notes_connection.dart';
 import '../../services/glasses_capture_service.dart';
 import '../../services/summarized_notes_store.dart';
+import '../common/jm_bottom_sheet.dart';
+import '../common/jm_surface_card.dart';
 import '../notebook/notebook_ai_sheet.dart';
 import '../notebook/notebook_tool_sheets.dart';
+import 'ai_notes_comparison_screen.dart';
 import 'ai_notes_presentation.dart';
 import 'glasses_camera_launcher_screen.dart';
 import 'ocr_region_editor.dart';
@@ -107,46 +113,92 @@ class AiNotesFlow {
         final choice = await showJMBottomSheet<String>(
           context: context,
           isScrollControlled: true,
-          builder:
-              (sheet) => NotebookSettingsSheet(
-                title: 'AI study notes',
-                children: [
-                  JMSurfaceCard(
-                    padding: EdgeInsets.zero,
-                    onTap: () => Navigator.pop(sheet, 'images'),
-                    child: const ListTile(
-                      leading: JMIconBadge(icon: Icons.photo_library_outlined),
-                      title: Text('From images'),
-                      subtitle: Text('Take photos or choose up to 20 images'),
-                      trailing: Icon(Icons.chevron_right),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  JMSurfaceCard(
-                    padding: EdgeInsets.zero,
-                    onTap: () => Navigator.pop(sheet, 'summaries'),
-                    child: const ListTile(
-                      leading: JMIconBadge(icon: Icons.description_outlined),
-                      title: Text('Summarized Notes'),
-                      subtitle: Text('Review and add saved notes'),
-                      trailing: Icon(Icons.chevron_right),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  JMSurfaceCard(
-                    padding: EdgeInsets.zero,
-                    onTap: () => Navigator.pop(sheet, 'audio'),
-                    child: const ListTile(
-                      leading: JMIconBadge(icon: Icons.mic_none_rounded),
-                      title: Text('Choose from recordings'),
-                      trailing: Icon(Icons.chevron_right),
-                    ),
-                  ),
-                ],
+          builder: (sheet) {
+            Widget option(
+              String value,
+              IconData icon,
+              String label, [
+              String? description,
+            ]) => JMSurfaceCard(
+              padding: EdgeInsets.zero,
+              onTap: () => Navigator.pop(sheet, value),
+              child: ListTile(
+                leading: JMIconBadge(icon: icon),
+                title: Text(label),
+                subtitle: description == null ? null : Text(description),
+                trailing: const Icon(Icons.chevron_right),
               ),
+            );
+
+            return NotebookSettingsSheet(
+              title: 'AI summarize',
+              children: [
+                option(
+                  'images',
+                  Icons.photo_library_outlined,
+                  'From images',
+                  'Take a photo or choose from your gallery',
+                ),
+                const SizedBox(height: 12),
+                option(
+                  'summaries',
+                  Icons.description_outlined,
+                  'Summarized Notes',
+                  'Review and add saved notes',
+                ),
+                const SizedBox(height: 12),
+                option(
+                  'audio',
+                  Icons.mic_none_rounded,
+                  'Choose from recordings',
+                ),
+                const SizedBox(height: 12),
+                option(
+                  'comparison',
+                  Icons.compare_arrows_rounded,
+                  'Comparison',
+                  'Compare BART and Qwen on the same text',
+                ),
+              ],
+            );
+          },
         );
         if (choice == null || !context.mounted) return;
         checkOwner();
+        if (choice == 'comparison') {
+          await Navigator.of(context).push<void>(
+            _fadeRoute(
+              (_) => AiNotesComparisonScreen(
+                documentId: documentId,
+                userId: userId,
+                title: title,
+                session: session,
+                pickImages:
+                    (context) => Navigator.of(context).push<String>(
+                      _fadeRoute(
+                        (_) => AiNotesScreen(
+                          documentId: documentId,
+                          userId: userId,
+                          title: title,
+                          session: session,
+                          onSave: null,
+                        ),
+                      ),
+                    ),
+                pickRecordings:
+                    (context) => showNotebookSheet<String>(
+                      context,
+                      NotebookAiSheet(
+                        notebookId: documentId,
+                        pageText: const [],
+                        selectOnly: true,
+                      ),
+                    ),
+              ),
+            ),
+          );
+          continue;
+        }
         if (choice == 'summaries') {
           await showSummaries();
           continue;
@@ -235,7 +287,7 @@ class AiNotesScreen extends StatefulWidget {
   });
   final String documentId, userId, title;
   final AiNotesSession? Function() session;
-  final Future<void> Function(AiNotesResult) onSave;
+  final Future<void> Function(AiNotesResult)? onSave;
   final AiImageBatch? batch;
   final AiNotesClient Function(Uri)? clientFactory;
   final Uri? endpoint;
@@ -246,14 +298,16 @@ class AiNotesScreen extends StatefulWidget {
 class _AiNotesScreenState extends State<AiNotesScreen> {
   late final _batch = widget.batch ?? AiImageBatch();
   final _picker = ImagePicker();
+  late final _androidGallery =
+      ImagePickerAndroid()..useAndroidPhotoPicker = true;
   AiNotesClient? _client;
   AiNotesConnection? _connection;
   List<String>? _sources;
   AiNotesResult? _result;
-  AiNotesProgress _progress = const AiNotesProgress('connecting');
   Future<void>? _operation;
   Future<void>? _addingOperation;
   bool _busy = false,
+      _saving = false,
       _adding = false,
       _cancelled = false,
       _leaving = false,
@@ -267,7 +321,6 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
     unawaited(_connection?.close() ?? Future<void>.value());
     final decision = _exitDecision;
     if (decision != null && !decision.isCompleted) decision.complete(true);
-    unawaited(_client?.close() ?? Future<void>.value());
     // Native OCR may still be reading a file. Release our copies after it ends.
     unawaited(
       Future.wait([
@@ -281,7 +334,6 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
   void _reset() {
     unawaited(_connection?.close() ?? Future<void>.value());
     _connection = null;
-    unawaited(_client?.close() ?? Future<void>.value());
     _client = null;
     _sources = null;
     _result = null;
@@ -289,7 +341,8 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
   }
 
   Future<void> _add(String source) async {
-    if (_busy || _adding || _batch.paths.length >= 20) return;
+    final remaining = AiNotesConfig.maxImages - _batch.paths.length;
+    if (_busy || _adding || remaining <= 0) return;
     setState(() {
       _adding = true;
       _error = null;
@@ -326,7 +379,7 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
         );
         paths = cameraRegion == null ? [] : [cameraRegion.path];
       } else {
-        paths = (await _picker.pickMultiImage()).map((p) => p.path).toList();
+        paths = await _pickGallery(remaining);
       }
       if (!mounted || _cancelled || paths.isEmpty) return;
       await _batch.add(paths, source: source);
@@ -357,8 +410,27 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
     }
   }
 
+  Future<List<String>> _pickGallery(int remaining) async {
+    if (remaining == 1) {
+      final photo =
+          Platform.isAndroid
+              ? await _androidGallery.getImageFromSource(
+                source: ImageSource.gallery,
+              )
+              : await _picker.pickImage(source: ImageSource.gallery);
+      return photo == null ? [] : [photo.path];
+    }
+    final photos =
+        Platform.isAndroid
+            ? await _androidGallery.getMultiImageWithOptions(
+              options: MultiImagePickerOptions(limit: remaining),
+            )
+            : await _picker.pickMultiImage(limit: remaining);
+    return photos.map((photo) => photo.path).toList();
+  }
+
   Future<void> _leave() async {
-    if (_leaving || (_progress.stage == 'saving' && _busy)) return;
+    if (_leaving || _saving) return;
     _leaving = true;
     if (_busy || _batch.paths.isNotEmpty || _adding) {
       final decision = _exitDecision = Completer<bool>();
@@ -394,23 +466,14 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
     }
     _cancelled = true;
     unawaited(_connection?.close() ?? Future<void>.value());
-    unawaited(_client?.close() ?? Future<void>.value());
     await _pop();
   }
 
-  Future<void> _pop() async {
+  Future<void> _pop([String? text]) async {
     if (!mounted) return;
     setState(() => _allowPop = true);
     await WidgetsBinding.instance.endOfFrame;
-    if (mounted) Navigator.of(context).pop();
-  }
-
-  void _setProgress(AiNotesProgress progress) {
-    if (!mounted || _cancelled) return;
-    final savingChanged =
-        (_progress.stage == 'saving') != (progress.stage == 'saving');
-    _progress = progress;
-    if (savingChanged) setState(() {});
+    if (mounted) Navigator.of(context).pop(text);
   }
 
   Future<void> _generate() async {
@@ -418,13 +481,22 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
     setState(() {
       _busy = true;
       _error = null;
-      _progress = const AiNotesProgress('connecting');
     });
     try {
       if (widget.session()?.userId != widget.userId) {
         throw const AiNotesException(
           'Your account changed\nReopen AI study notes',
         );
+      }
+      final save = widget.onSave;
+      if (save == null) {
+        _sources ??= await _recognize();
+        final decision = _exitDecision;
+        if (decision != null && await decision.future) return;
+        if (!mounted || _cancelled) return;
+        _cancelled = true;
+        await _pop(_sources!.join('\n\n'));
+        return;
       }
       if (_client == null) {
         List<Uri> endpoints;
@@ -451,20 +523,12 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
         _client = await _connection!.connect(endpoints);
       }
       if (_result == null) {
-        _sources ??= await _batch.recognize(
-          cancelled:
-              () => _cancelled || widget.session()?.userId != widget.userId,
-          onProgress:
-              (done, total) => _setProgress(
-                AiNotesProgress('reading', completed: done, total: total),
-              ),
-        );
+        _sources ??= await _recognize();
         if (_cancelled) throw const AiNotesCancelled();
         _result = await _client!.summarize(
           documentId: widget.documentId,
           title: widget.title,
           sources: _sources!,
-          onProgress: _setProgress,
         );
       }
       final decision = _exitDecision;
@@ -476,11 +540,9 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
           'Your account or document changed\nReopen AI study notes',
         );
       }
-      _setProgress(const AiNotesProgress('saving'));
-      await widget.onSave(
-        _result!.withSources(_batch.captureSources(_sources!)),
-      );
-      await _client!.close();
+      setState(() => _saving = true);
+      await save(_result!.withSources(_batch.captureSources(_sources!)));
+      await _connection!.close();
       if (mounted && !_cancelled) {
         // Retain the generation view throughout the route's outgoing fade.
         _cancelled = true;
@@ -497,13 +559,24 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
                       ? error.message
                       : _result != null
                       ? 'Your notes are ready but could not be saved\nTap retry to save them'
+                      : widget.onSave == null
+                      ? 'Could not read these images\nPlease try again'
                       : 'Could not create your notes\nPlease try again',
         );
       }
     } finally {
-      if (mounted && !_cancelled) setState(() => _busy = false);
+      if (mounted && !_cancelled) {
+        setState(() {
+          _busy = false;
+          _saving = false;
+        });
+      }
     }
   }
+
+  Future<List<String>> _recognize() => _batch.recognize(
+    cancelled: () => _cancelled || widget.session()?.userId != widget.userId,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -519,7 +592,13 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
             onPressed: _leave,
             icon: const Icon(Icons.arrow_back),
           ),
-          title: Text(_busy ? 'AI study notes' : 'Add images'),
+          title: Text(
+            !_busy
+                ? 'Add images'
+                : widget.onSave == null
+                ? 'Reading images'
+                : 'AI study notes',
+          ),
         ),
         body: SafeArea(
           top: false,
@@ -530,6 +609,11 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
                   duration: const Duration(milliseconds: 240),
                   switchInCurve: Curves.easeOut,
                   switchOutCurve: Curves.easeIn,
+                  layoutBuilder:
+                      (current, previous) => Stack(
+                        alignment: Alignment.topCenter,
+                        children: [...previous, if (current != null) current],
+                      ),
                   child:
                       _busy
                           ? const AiNotesGeneratingView(
@@ -565,8 +649,7 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
                           style: TextButton.styleFrom(
                             minimumSize: const Size.fromHeight(52),
                           ),
-                          onPressed:
-                              _progress.stage == 'saving' ? null : _leave,
+                          onPressed: _saving ? null : _leave,
                           child: const Text('Cancel'),
                         )
                         : FilledButton.icon(
@@ -589,6 +672,8 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
                                 ? 'Save notes'
                                 : _error != null
                                 ? 'Try again'
+                                : widget.onSave == null
+                                ? 'Use image text'
                                 : 'Create study notes',
                           ),
                         ),

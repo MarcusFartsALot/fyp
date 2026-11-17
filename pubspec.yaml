@@ -39,6 +39,8 @@ dependencies:
 
   # Image Handling
   image_picker: ^1.1.1
+  image_picker_android: ^0.8.13+17
+  image_picker_platform_interface: ^2.11.1
   # Use the compatible pre-migration pair (shared commons 0.11).
   # Ink 0.15.0 broke Android's channel/model manager (upstream #885/#886).
   # Newer fixed plugin releases require Dart 3.12; this project uses 3.10.

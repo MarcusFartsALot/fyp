@@ -20,6 +20,7 @@ class NotebookAiSheet extends StatefulWidget {
     this.generateNotes = generateNotebookNotes,
     this.onGenerated,
     this.player,
+    this.selectOnly = false,
   });
   final String notebookId;
   final List<NotebookNoteSource> pageText;
@@ -28,6 +29,7 @@ class NotebookAiSheet extends StatefulWidget {
   final Future<void> Function(String notes, List<NotebookAudioRecording> clips)?
   onGenerated;
   final NotebookAudioPlayerController? player;
+  final bool selectOnly;
 
   @override
   State<NotebookAiSheet> createState() => _NotebookAiSheetState();
@@ -97,6 +99,10 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
     try {
       await _player?.stop();
       if (!mounted) return;
+      if (widget.selectOnly) {
+        Navigator.pop(context, input);
+        return;
+      }
       notes ??= await widget.generateNotes(input);
       if (!mounted) return;
       if (notes!.trim().isEmpty) {
@@ -380,7 +386,7 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
 
   @override
   Widget build(BuildContext context) => NotebookSettingsSheet(
-    title: 'Audio notes',
+    title: widget.selectOnly ? 'Choose recordings' : 'Audio notes',
     showBackButton: true,
     children: [
       if (loading) const LinearProgressIndicator(),
@@ -400,7 +406,13 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
       const SizedBox(height: 8),
       FilledButton(
         onPressed: busy || _previewBusy || selected.isEmpty ? null : generate,
-        child: Text(busy ? 'Generating…' : 'Generate Notes'),
+        child: Text(
+          widget.selectOnly
+              ? 'Use transcripts'
+              : busy
+              ? 'Generating…'
+              : 'Generate Notes',
+        ),
       ),
       if (error != null) Text(error!),
     ],

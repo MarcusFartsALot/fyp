@@ -1,7 +1,7 @@
-import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
+import '../config/ai_notes_config.dart';
 import '../data/ai_notes.dart';
 
 /// REST jobs separate model execution from short, cancellable HTTP requests.
@@ -121,10 +121,11 @@ class AiNotesClient {
     required String documentId,
     required String title,
     required List<String> sources,
-    required void Function(AiNotesProgress) onProgress,
   }) async {
-    if (sources.isEmpty || sources.length > 20) {
-      throw const AiNotesException('Choose between 1 and 20 images');
+    if (sources.isEmpty || sources.length > AiNotesConfig.maxImages) {
+      throw const AiNotesException(
+        'Choose between 1 and ${AiNotesConfig.maxImages} images',
+      );
     }
     Map<String, dynamic> status;
     if (jobId == null) {
@@ -195,13 +196,6 @@ class AiNotesClient {
           'This is taking longer than expected\nTry a smaller set of images',
         );
       }
-      onProgress(
-        AiNotesProgress(
-          status['stage'] as String? ?? 'summarizing',
-          completed: (status['completed'] as num?)?.toInt() ?? 0,
-          total: (status['total'] as num?)?.toInt() ?? 0,
-        ),
-      );
       await Future<void>.delayed(const Duration(seconds: 2));
       status = await _request('v1/jobs/$jobId');
     }

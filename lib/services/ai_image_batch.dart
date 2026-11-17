@@ -53,8 +53,15 @@ class AiImageBatch {
 
   Future<void> add(List<String> sources, {String source = 'gallery'}) async {
     if (sources.isEmpty) return;
-    if (paths.length + sources.length > AiNotesConfig.maxImages) {
-      throw const AiNotesException('Choose up to 20 images in one batch');
+    final remaining = AiNotesConfig.maxImages - paths.length;
+    if (sources.length > remaining) {
+      throw AiNotesException(
+        remaining <= 0
+            ? 'Remove an image before adding another'
+            : remaining == 1
+            ? 'Choose one more image'
+            : 'Choose up to $remaining images',
+      );
     }
     var total = 0;
     for (final path in [...paths, ...sources]) {
@@ -104,17 +111,13 @@ class AiImageBatch {
     }
   }
 
-  Future<List<String>> recognize({
-    required bool Function() cancelled,
-    required void Function(int, int) onProgress,
-  }) async {
+  Future<List<String>> recognize({required bool Function() cancelled}) async {
     final recognizer = TextRecognizer(script: appOcrScript);
     final sources = <String>[];
     var totalLength = 0;
     try {
       for (var i = 0; i < paths.length; i++) {
         if (cancelled()) throw const AiNotesCancelled();
-        onProgress(i, paths.length);
         String text;
         try {
           text = await recognizeMlKitText(
@@ -146,7 +149,6 @@ class AiImageBatch {
           );
         }
         sources.add(text);
-        onProgress(i + 1, paths.length);
       }
       return sources;
     } finally {

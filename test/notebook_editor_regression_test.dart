@@ -553,7 +553,7 @@ void main() {
         );
         final original =
             repository.snapshot.pages.first.elements.first.toJson();
-        await tester.tap(find.byTooltip('Ask AI'));
+        await tester.tap(find.byTooltip('AI summarize'));
         await tester.pumpAndSettle();
         expect(find.text('Choose a page'), findsOneWidget);
         final target = repository.snapshot.pages[1];
@@ -1925,7 +1925,7 @@ void main() {
       await dot(tester);
       expect(canvas(tester).elements, hasLength(3));
       await capturePreview(tester, 'notebook-read-only');
-      await tester.tap(find.byTooltip('Ask AI'));
+      await tester.tap(find.byTooltip('AI summarize'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('From images'), findsOneWidget);

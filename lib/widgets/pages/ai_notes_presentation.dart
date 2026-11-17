@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../../config/ai_notes_config.dart';
 import '../../theme/app_theme.dart';
 import '../common/jm_surface_card.dart';
 
@@ -28,83 +29,77 @@ class AiImageSelectionView extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'From images',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Add up to 20 images to generate study notes.',
-            style: theme.textTheme.bodyMedium?.copyWith(
+            'Add photos of slides, pages, or handwritten notes.',
+            style: theme.textTheme.bodyLarge?.copyWith(
               color: colors.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 16),
-          AiImageSources(
-            enabled: !adding && paths.length < 20,
+          _AiImageSources(
+            enabled: !adding && paths.length < AiNotesConfig.maxImages,
             onSelect: onSource,
             glassesAvailable: glassesAvailable,
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 28),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Your images',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (paths.isNotEmpty)
+                Semantics(
+                  label:
+                      '${paths.length} of ${AiNotesConfig.maxImages} images selected',
+                  excludeSemantics: true,
+                  child: Text(
+                    '${paths.length} / ${AiNotesConfig.maxImages}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
           if (paths.isEmpty)
             JMSurfaceCard(
               color: AppColors.subtleSurfaceOf(context),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 28),
-              child: Column(
+              padding: const EdgeInsets.all(16),
+              child: Row(
                 children: [
-                  const JMIconBadge(icon: Icons.collections_outlined),
-                  const SizedBox(height: 16),
-                  Text(
-                    'No images selected',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    glassesAvailable
-                        ? 'Choose Camera, Gallery or Glasses to add images.'
-                        : 'Choose Camera or Gallery to add images.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
+                  const JMIconBadge(icon: Icons.collections_outlined, size: 40),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Photos you add will appear here in reading order.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ],
               ),
             )
           else ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Your images',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+            if (paths.length > 1) ...[
+              Text(
+                'Use the photo menu to change the reading order.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
                 ),
-                Text(
-                  '${paths.length} / 20',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Keep them in the order you want to read',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
               ),
-            ),
-            const SizedBox(height: 16),
+              const SizedBox(height: 12),
+            ],
             GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -162,7 +157,7 @@ class AiImageSelectionView extends StatelessWidget {
                               ),
                               PopupMenuButton<int>(
                                 tooltip: 'Reorder image ${index + 1}',
-                                enabled: !adding,
+                                enabled: !adding && paths.length > 1,
                                 icon: const Icon(Icons.more_horiz, size: 20),
                                 onSelected: (to) => onMove(index, to),
                                 itemBuilder:
@@ -224,10 +219,8 @@ class AiImageSelectionView extends StatelessWidget {
   }
 }
 
-/// Source controls and generation artwork shared by every document editor.
-class AiImageSources extends StatelessWidget {
-  const AiImageSources({
-    super.key,
+class _AiImageSources extends StatelessWidget {
+  const _AiImageSources({
     required this.enabled,
     required this.onSelect,
     this.glassesAvailable = false,
@@ -273,8 +266,8 @@ class AiImageSources extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Expanded(
       child: JMSurfaceCard(
-        color: AppColors.primarySoftOf(context),
-        radius: AppRadii.control,
+        color: AppColors.subtleSurfaceOf(context),
+        radius: AppRadii.card,
         onTap: enabled ? () => onSelect(value) : null,
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 16),
         child: Column(
@@ -292,7 +285,9 @@ class AiImageSources extends StatelessWidget {
             Text(
               label,
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.labelLarge,
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: enabled ? colors.onSurface : colors.onSurfaceVariant,
+              ),
             ),
           ],
         ),
