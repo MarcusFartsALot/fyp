@@ -1,6 +1,6 @@
 # AI study notes
 
-The **AI summarize** menu is shared by Text Docs, Notebooks and Quick Notes. **From images** runs the automatic image-to-summary pipeline. **Choose from recordings** opens the BART transcript summarization path. Ordinary **Image to text** remains a separate crop-and-review tool.
+The **AI summarize** menu is shared by Text Docs, Notebooks and Quick Notes. **From images** sends ML Kit text to Qwen. **Choose from recordings** sends saved Whisper transcripts to Qwen. **Comparison** runs the same text through Qwen and BART. Ordinary **Image to text** remains a separate crop-and-review tool.
 
 ## Compare BART and Qwen
 
@@ -83,10 +83,11 @@ Use `tools/ai-notes.ps1` to configure, validate, check, run or build. See [ai-de
 | File | Responsibility |
 | --- | --- |
 | `lib/widgets/notebook/notebook_ai_sheet.dart` | Choose transcripts, generate audio notes and return accepted text |
-| `lib/services/notebook_notes_service.dart` | `generateNotebookNotes`: request `transcription-session` with `purpose: notes`, then call `/bart/summarize` |
+| `lib/services/qwen_notes_service.dart` | Shared Qwen job connection for normal transcript summaries |
+| `lib/services/bart_comparison_service.dart` | BART summary and judge calls used by Comparison |
 | `lib/services/notebook_audio_storage.dart` | Document-scoped recording and transcript storage |
 
-The accepted result passes through the same owner-checked document insertion callbacks as image notes. A configured personal BART host handles summarization and comparison. The team audio configuration continues to provide transcription and can provide BART when there is no personal host configured.
+The accepted result passes through the same owner-checked document insertion callbacks as image notes. Qwen summarizes normal recording transcripts. BART supplies the comparison baseline. Configured Whisper hosts handle transcription. An empty Whisper or BART setting uses the respective team audio ticket route.
 
 ## Supabase capture history
 
@@ -139,7 +140,7 @@ The upload code is in `lib/repositories/capture_history_repository.dart`. The mi
 
 ## Desktop backend
 
-Backend files and weights remain outside this Git repository in `C:\Users\junqu\Desktop\FYP LLM Lab`:
+Qwen backend files and weights are outside this Git repository in `C:\Users\junqu\Desktop\FYP LLM Lab\Qwen`. BART and Whisper occupy sibling folders:
 
 | Lab path | Responsibility |
 | --- | --- |

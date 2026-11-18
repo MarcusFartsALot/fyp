@@ -32,8 +32,8 @@ val prepareAiRouting = tasks.register("prepareAiRouting") {
             ?: error("config/ai-notes.json must be a JSON object")
         val urls = config["AI_NOTES_API_URLS"] as? String
             ?: error("config/ai-notes.json must contain AI_NOTES_API_URLS")
-        require(config.keys.all { it == "AI_NOTES_API_URLS" || it == "BART_API_URL" }) {
-            "config/ai-notes.json accepts only AI_NOTES_API_URLS and BART_API_URL"
+        require(config.keys.all { it in listOf("AI_NOTES_API_URLS", "BART_API_URL", "WHISPER_API_URLS") }) {
+            "config/ai-notes.json accepts AI_NOTES_API_URLS, BART_API_URL and WHISPER_API_URLS"
         }
         fun isPrivateHost(address: String): Boolean {
             val uri = runCatching { URI(address) }.getOrNull()
@@ -52,6 +52,15 @@ val prepareAiRouting = tasks.register("prepareAiRouting") {
                 "BART_API_URL must be blank for team routing or a private Tailscale HTTPS address"
             }
             packaged["BART_API_URL"] = bart
+        }
+        if (config.containsKey("WHISPER_API_URLS")) {
+            val whisper = (config["WHISPER_API_URLS"] as? String)?.trim()
+            require(whisper != null) { "WHISPER_API_URLS must be a string" }
+            val hosts = whisper.split(',').map(String::trim).distinct()
+            require(whisper.isEmpty() || hosts.size in 1..3 && hosts.all(::isPrivateHost)) {
+                "WHISPER_API_URLS must be blank or contain up to three private HTTPS hosts"
+            }
+            packaged["WHISPER_API_URLS"] = if (whisper.isEmpty()) "" else hosts.joinToString(",")
         }
         output.parentFile.mkdirs()
         output.writeText(JsonOutput.toJson(packaged))

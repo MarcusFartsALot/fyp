@@ -7,23 +7,26 @@ The app reads model addresses from `config/ai-notes.json`. This file is ignored 
 | Component | Location or route |
 | --- | --- |
 | Android app and endpoint template | FYP project |
-| Qwen runtime | Desktop → FYP LLM Lab → `api` |
+| Qwen server, cache, trained adapter and Python environment | Desktop → FYP LLM Lab → `Qwen` |
+| Whisper transcription service and platform model caches | Desktop → FYP LLM Lab → `Whisper` |
 | BART server, Python environment, weights, and comparison judge | Desktop → FYP LLM Lab → `BART` |
 | Qwen on the Windows PC | Private Tailscale root route → `127.0.0.1:8765` |
 | Personal BART on the Windows PC | Private Tailscale `/bart` route → `127.0.0.1:8001` |
+| Personal Whisper on the Windows PC | Private Tailscale `/whisper` route → `127.0.0.1:8000` |
 
-This PC's app config currently points BART to this Windows PC. Qwen keeps its existing host list. Creating a new recording transcript uses the team's Whisper connection. Comparing an image or a recording with a saved transcript does not require Whisper to run.
+Normal image notes follow **ML Kit → text → Qwen → summary**. Audio notes follow **Whisper → transcript → Qwen → summary**. BART is available through the Comparison screen. Both normal flows save the generated note through the existing document and capture-history logic.
 
 ## Run on the Windows PC
 
-From the FYP folder, open separate PowerShell terminals for the two models you need.
+From the FYP folder, open separate PowerShell terminals for each service you need.
 
 ```powershell
 .\tools\ai-notes.ps1 -Action Start
+.\tools\ai-notes.ps1 -Action StartWhisper
 .\tools\ai-notes.ps1 -Action StartBart
 ```
 
-Use the first command for Qwen and the second for BART. Keep each model's terminal open. Sign in to Tailscale on the phone with the same account as the personal BART PC. Open a third terminal to verify the routes.
+Start Qwen for normal image and audio summaries. Start Whisper for new transcriptions and BART for comparison. Keep their terminals open. Sign in to Tailscale on the phone with the same account as the personal host.
 
 ```powershell
 .\tools\ai-notes.ps1 -Action Check
@@ -49,31 +52,33 @@ Use the base address with no `/bart` suffix. The app adds that path. An explicit
 
 Run `.\tools\ai-notes.ps1 -Action Validate` to see which mode the config selects. After changing the address, rebuild and install the app with `.\tools\ai-notes.ps1 -Action Run`. The installed app uses the addresses packaged at build time. Moving the server folder on the same PC keeps its existing Tailscale address.
 
-## Move Qwen and BART to another computer
+## Move the services to another computer
 
-Extract the matching **JM Notes AI** ZIP and open the `START_HERE.md` inside it. Both ZIPs contain the Qwen v7 model, BART and the SmolLM2 comparison judge. The setup scripts install Python dependencies on the target computer.
+Extract the matching **All Models** ZIP and open `START_HERE.md`. Both ZIPs contain separate Qwen, Whisper and BART folders, including the required model weights. The setup scripts install Python dependencies on the target.
 
 | ZIP | Run after extracting |
 | --- | --- |
-| **MacBook M4 Dual Model** | Run `bash setup-mac.sh` once. Start `bash start-mac.sh` for Qwen and `bash start-bart-mac.sh` for BART in separate terminals. |
-| **Windows CUDA Dual Model** | Run `.\setup-windows.ps1` once. Start `.\start-windows.ps1 -Service Qwen` and `.\start-windows.ps1 -Service BART` in separate PowerShell terminals. |
+| **MacBook M4 All Models** | Run `bash setup-mac.sh` once. Start `bash start-mac.sh`, `bash start-whisper-mac.sh` and optionally `bash start-bart-mac.sh` in separate terminals. |
+| **Windows CUDA All Models** | Run `.\setup-windows.ps1` once. Start `.\start-windows.ps1 -Service Qwen`, `.\start-windows.ps1 -Service Whisper` and optionally `.\start-windows.ps1 -Service BART`. |
 
-Qwen uses the bundled Apple Silicon llama.cpp runtime and Metal on the Mac. On Windows it uses CUDA 12.8 and a compatible NVIDIA GPU. BART and the judge run on the CPU in both bundles.
+Qwen uses the bundled Apple Silicon llama.cpp runtime and Metal on the Mac. Whisper uses MLX on Apple Silicon and faster-whisper on Windows. The Windows inference services use CUDA 12.8 on a compatible NVIDIA GPU. BART and the judge use CPU in both bundles. The Mac setup uses Python 3.13 for Qwen/BART and Python 3.12 for Whisper.
 
 On the new host, expose the Qwen root and BART route through private Tailscale Serve.
 
 ```sh
 tailscale serve --bg http://127.0.0.1:8765
 tailscale serve --bg --set-path=/bart http://127.0.0.1:8001
+tailscale serve --bg --set-path=/whisper http://127.0.0.1:8000
 tailscale serve status
 ```
 
-When both models move together, edit both entries in `config/ai-notes.json` and use that machine's private HTTPS base address. The app adds the service paths.
+Set each entry in `config/ai-notes.json` to the relevant machine's private HTTPS base address. Qwen and Whisper each accept up to three comma-separated hosts. The app adds the service paths. An empty `WHISPER_API_URLS` uses the existing team transcription ticket route.
 
 ```json
 {
   "AI_NOTES_API_URLS": "https://your-mac.your-tailnet.ts.net/",
-  "BART_API_URL": "https://your-mac.your-tailnet.ts.net/"
+  "BART_API_URL": "https://your-mac.your-tailnet.ts.net/",
+  "WHISPER_API_URLS": "https://your-mac.your-tailnet.ts.net/"
 }
 ```
 
@@ -95,6 +100,12 @@ SmolLM2-1.7B-Instruct reviews each summary against the source with the model nam
 Each criterion is out of 5. The weighted total is out of 10. Equal totals can come from different criterion scores. A single comparison describes the current input and judge assessment.
 
 Research and model documentation. [SummEval](https://aclanthology.org/2021.tacl-1.24/), [G-Eval](https://aclanthology.org/2023.emnlp-main.153/), [LLM-as-a-judge](https://arxiv.org/abs/2306.05685), [SmolLM2 model card](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct)
+
+## Evaluate Whisper
+
+Both All Models ZIPs include the original `Whisper/evaluate.py` from the supplied MacWisper folder. It replays a WAV recording against a running Whisper server and compares the output with a human reference transcript. It reports word error rate, character error rate and transcription timing. Run the script with `--help` using the installed Whisper Python environment to see the arguments.
+
+This script measures results. The supplied folder contains no fine-tuning code or custom training checkpoint. Its existing streaming logic and MLX decoding options are preserved in the transferred server. The Windows backend uses faster-whisper with voice activity detection enabled.
 
 ## Cleanup and archive
 

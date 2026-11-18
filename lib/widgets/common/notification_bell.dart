@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/notification_provider.dart';
+import '../../services/background_notification_service.dart';
 import 'jm_bottom_sheet.dart';
 
 class NotificationBell extends ConsumerWidget {
@@ -28,13 +29,46 @@ class NotificationBell extends ConsumerWidget {
           child: const Icon(Icons.notifications_none_rounded),
         ),
       ),
-      onPressed:
-          () => showJMBottomSheet<void>(
-            context: context,
-            isScrollControlled: true,
-            showDragHandle: true,
-            builder: (_) => NotificationSheet(userId: userId),
-          ),
+      onPressed: () async {
+        try {
+          final status = await BackgroundNotificationService.status();
+          if (!context.mounted) return;
+          if (status.configured && !status.hasChoice) {
+            final allow = await showDialog<bool>(
+              context: context,
+              builder:
+                  (dialogContext) => AlertDialog(
+                    title: const Text('Get app updates?'),
+                    content: const Text(
+                      'Allow alerts when the app is closed. You can always read updates here.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialogContext, false),
+                        child: const Text('Not now'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(dialogContext, true),
+                        child: const Text('Allow'),
+                      ),
+                    ],
+                  ),
+            );
+            if (allow != null) {
+              await BackgroundNotificationService.setEnabled(allow);
+            }
+          }
+        } catch (_) {
+          // The inbox remains available without Android push setup.
+        }
+        if (!context.mounted) return;
+        await showJMBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          showDragHandle: true,
+          builder: (_) => NotificationSheet(userId: userId),
+        );
+      },
     );
   }
 }
@@ -48,13 +82,15 @@ class NotificationSheet extends ConsumerStatefulWidget {
 }
 
 class _NotificationSheetState extends ConsumerState<NotificationSheet> {
+  final Set<String> _expandedIds = {};
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(
-          ref.read(notificationServiceProvider(widget.userId)).refresh(),
+          ref.read(notificationServiceProvider(widget.userId)).resume(),
         );
       }
     });
@@ -63,13 +99,6 @@ class _NotificationSheetState extends ConsumerState<NotificationSheet> {
   @override
   Widget build(BuildContext context) {
     final inbox = ref.watch(notificationServiceProvider(widget.userId));
-    if (inbox.unread > 0) {
-      final ids = inbox.items.map((item) => item.id).toList();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(inbox.markRead(ids));
-      });
-    }
-
     final theme = Theme.of(context);
     return SizedBox(
       height: MediaQuery.sizeOf(context).height * .7,
@@ -79,7 +108,19 @@ class _NotificationSheetState extends ConsumerState<NotificationSheet> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
-            child: Text('Notifications', style: theme.textTheme.titleLarge),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Notifications', style: theme.textTheme.titleLarge),
+                const SizedBox(height: 4),
+                Text(
+                  'Updates about your app',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
           if (inbox.failed)
             Padding(
@@ -104,26 +145,109 @@ class _NotificationSheetState extends ConsumerState<NotificationSheet> {
                         ? const SizedBox.shrink()
                         : const Center(child: Text('No notifications yet'))
                     : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                       itemCount: inbox.items.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
                       itemBuilder: (_, index) {
                         final item = inbox.items[index];
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.title,
-                                style: theme.textTheme.titleMedium,
+                        final expanded = _expandedIds.contains(item.id);
+                        final unread = !inbox.isRead(item.id);
+                        final publishedAt = item.publishedAt?.toLocal();
+                        final date =
+                            publishedAt == null
+                                ? null
+                                : MaterialLocalizations.of(
+                                  context,
+                                ).formatMediumDate(publishedAt);
+                        return Material(
+                          color: theme.colorScheme.surfaceContainerHigh,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                            side: BorderSide(
+                              color:
+                                  unread
+                                      ? theme.colorScheme.primary.withValues(
+                                        alpha: .45,
+                                      )
+                                      : theme.colorScheme.outlineVariant
+                                          .withValues(alpha: .5),
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: ValueKey('notification_${item.id}'),
+                            onTap: () {
+                              setState(() {
+                                if (expanded) {
+                                  _expandedIds.remove(item.id);
+                                } else {
+                                  _expandedIds.add(item.id);
+                                }
+                              });
+                              if (!expanded) {
+                                unawaited(inbox.markRead([item.id]));
+                              }
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: AnimatedSize(
+                                duration: const Duration(milliseconds: 200),
+                                alignment: Alignment.topCenter,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            date ?? 'Update',
+                                            style: theme.textTheme.labelMedium
+                                                ?.copyWith(
+                                                  color:
+                                                      theme
+                                                          .colorScheme
+                                                          .onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ),
+                                        if (unread)
+                                          Text(
+                                            'New',
+                                            style: theme.textTheme.labelMedium
+                                                ?.copyWith(
+                                                  color:
+                                                      theme.colorScheme.primary,
+                                                ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      item.title,
+                                      style: theme.textTheme.titleMedium,
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      item.body,
+                                      maxLines: expanded ? null : 2,
+                                      overflow:
+                                          expanded
+                                              ? TextOverflow.visible
+                                              : TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      expanded ? 'Show less' : 'Read update',
+                                      style: theme.textTheme.labelLarge
+                                          ?.copyWith(
+                                            color: theme.colorScheme.primary,
+                                          ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                              const SizedBox(height: 6),
-                              Text(
-                                item.body,
-                                style: theme.textTheme.bodyMedium,
-                              ),
-                            ],
+                            ),
                           ),
                         );
                       },

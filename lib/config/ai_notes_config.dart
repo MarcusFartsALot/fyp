@@ -10,6 +10,7 @@ class AiNotesConfig {
   static const maxBatchBytes = 200 * 1024 * 1024;
   static const _urls = String.fromEnvironment('AI_NOTES_API_URLS');
   static const _bartUrl = String.fromEnvironment('BART_API_URL');
+  static const _whisperUrls = String.fromEnvironment('WHISPER_API_URLS');
   // Retains compatibility with existing developer build commands.
   static const defaultUrl = String.fromEnvironment('AI_NOTES_API_URL');
   static Future<List<Uri>> loadEndpoints() async {
@@ -36,6 +37,21 @@ class AiNotesConfig {
       throw const FormatException('BART requires private HTTPS');
     }
     return url;
+  }
+
+  static Future<List<Uri>> loadWhisperEndpoints() async {
+    final config = _whisperUrls.isEmpty ? await _loadPackagedConfig() : null;
+    final value =
+        _whisperUrls.isNotEmpty ? _whisperUrls : config?['WHISPER_API_URLS'];
+    if (value == null || value == '') return [];
+    if (value is! String) {
+      throw const FormatException('Invalid Whisper routing');
+    }
+    final urls = parseEndpoints(value);
+    if (urls.any((url) => url.scheme != 'https')) {
+      throw const FormatException('Whisper requires private HTTPS');
+    }
+    return urls;
   }
 
   static Future<Map<String, dynamic>?> _loadPackagedConfig() async {

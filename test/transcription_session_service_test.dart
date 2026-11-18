@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/services/audio_transcription_service.dart';
 import 'package:jm_notes/services/transcription_session_service.dart';
+import 'package:jm_notes/config/transcription_config.dart';
 
 void main() {
   final now = DateTime.fromMillisecondsSinceEpoch(1000000);
@@ -13,6 +14,13 @@ void main() {
     final config = TranscriptionSessionService.parse(valid, now: now);
     expect(config.websocketUri.host, 'computer.example.ts.net');
     expect(config.headers, {'Authorization': 'Bearer ticket'});
+  });
+  test('configured Whisper route uses private WSS and no team ticket', () {
+    const config = TranscriptionConfig(
+      url: 'wss://computer.example.ts.net/whisper/ws/transcribe',
+    );
+    expect(config.websocketUri.path, '/whisper/ws/transcribe');
+    expect(config.headers, isEmpty);
   });
   test('rejects expired, missing, malformed and insecure backend sessions', () {
     for (final data in [

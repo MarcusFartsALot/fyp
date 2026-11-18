@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
   }
   const payload = await req.json().catch(() => null);
   if (payload?.type !== "INSERT" || payload.schema !== "public" ||
-      (payload.table !== "notification" && payload.table !== "app_announcements")) {
+      payload.table !== "notification") {
     return new Response("Invalid announcement event", { status: 400 });
   }
   const item = payload.record;

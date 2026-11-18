@@ -20,7 +20,7 @@ Sources: [Tailscale quickstart](https://tailscale.com/docs/how-to/quickstart), [
 
 ## Developer-only routing file
 
-The real file is `config/ai-notes.json` and Git ignores it. Qwen and personal BART share this file. See [model setup and host switching](ai-models.md). The committable template is `config/ai-notes.example.json` and contains placeholders only.
+The real file is `config/ai-notes.json` and Git ignores it. Qwen, Whisper and BART share this file. See [model setup and host switching](ai-models.md). The committable template is `config/ai-notes.example.json` and contains placeholders only.
 
 From the FYP repository, configure the current PC automatically using its Tailscale hostname:
 
@@ -38,11 +38,13 @@ To configure both machines, use their actual URLs from `tailscale serve status`:
   -BackupUrl 'https://your-laptop.your-tailnet.ts.net/'
 ```
 
-The resulting local file has one setting:
+The routing file has three service settings:
 
 ```json
 {
-  "AI_NOTES_API_URLS": "https://your-pc.your-tailnet.ts.net/,https://your-laptop.your-tailnet.ts.net/"
+  "AI_NOTES_API_URLS": "https://your-pc.your-tailnet.ts.net/,https://your-laptop.your-tailnet.ts.net/",
+  "WHISPER_API_URLS": "https://your-pc.your-tailnet.ts.net/",
+  "BART_API_URL": "https://your-pc.your-tailnet.ts.net/"
 }
 ```
 

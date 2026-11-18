@@ -82,7 +82,7 @@ class TranscriptionWebSocketService implements LiveTranscriptionConnection {
         rethrow;
       }
       throw const AudioTranscriptionException(
-        'Cannot reach Whisper. Start whisper/run.ps1, check the computer IP, Wi-Fi and firewall.',
+        'Could not reach Whisper. Check Tailscale and the Whisper server, then try again.',
       );
     }
   }

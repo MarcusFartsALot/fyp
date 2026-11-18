@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../config/ai_notes_config.dart';
 import '../config/transcription_config.dart';
 import 'audio_transcription_service.dart';
 
@@ -17,6 +20,55 @@ class TranscriptionSessionService {
       );
     }
     try {
+      final hosts = await AiNotesConfig.loadWhisperEndpoints();
+      if (hosts.isNotEmpty) {
+        final transport =
+            HttpClient()..connectionTimeout = const Duration(seconds: 4);
+        try {
+          for (final host in hosts) {
+            try {
+              final request = await transport.getUrl(
+                host.resolve('whisper/health'),
+              );
+              request.followRedirects = false;
+              final response = await request.close().timeout(
+                const Duration(seconds: 5),
+              );
+              final raw = await response
+                  .transform(utf8.decoder)
+                  .join()
+                  .timeout(const Duration(seconds: 5));
+              final health = jsonDecode(raw);
+              if (response.statusCode != 200 ||
+                  health is! Map ||
+                  health['model_available'] != true ||
+                  health['authentication_configured'] != true) {
+                continue;
+              }
+              if (client.auth.currentUser?.id != userId) {
+                throw const AudioTranscriptionException(
+                  'Your account changed. Open Audio again.',
+                );
+              }
+              return TranscriptionConfig(
+                url:
+                    host
+                        .replace(scheme: 'wss', path: '/whisper/ws/transcribe')
+                        .toString(),
+              );
+            } on AudioTranscriptionException {
+              rethrow;
+            } catch (_) {
+              // Try the next configured Whisper host before starting audio.
+            }
+          }
+        } finally {
+          transport.close(force: true);
+        }
+        throw const AudioTranscriptionException(
+          'Whisper is unavailable. Start it on a configured host and connect Tailscale.',
+        );
+      }
       final response = await client.functions
           .invoke('transcription-session', body: {'purpose': 'transcribe'})
           .timeout(const Duration(seconds: 15));

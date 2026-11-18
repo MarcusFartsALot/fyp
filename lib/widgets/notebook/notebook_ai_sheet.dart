@@ -5,7 +5,9 @@ import '../../services/notebook_audio_player.dart';
 import '../../theme/app_theme.dart';
 import '../common/jm_surface_card.dart';
 import '../../services/notebook_audio_storage.dart';
-import '../../services/notebook_notes_service.dart';
+import '../../services/qwen_notes_service.dart';
+import '../../data/ai_notes.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../data/notebook_audio_recording.dart';
 import 'notebook_tool_sheets.dart';
 
@@ -17,7 +19,7 @@ class NotebookAiSheet extends StatefulWidget {
     required this.notebookId,
     required this.pageText,
     this.store,
-    this.generateNotes = generateNotebookNotes,
+    this.generateNotes,
     this.onGenerated,
     this.player,
     this.selectOnly = false,
@@ -25,7 +27,7 @@ class NotebookAiSheet extends StatefulWidget {
   final String notebookId;
   final List<NotebookNoteSource> pageText;
   final NotebookAudioStore? store;
-  final Future<String> Function(String) generateNotes;
+  final Future<String> Function(String)? generateNotes;
   final Future<void> Function(String notes, List<NotebookAudioRecording> clips)?
   onGenerated;
   final NotebookAudioPlayerController? player;
@@ -103,7 +105,21 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
         Navigator.pop(context, input);
         return;
       }
-      notes ??= await widget.generateNotes(input);
+      notes ??=
+          widget.generateNotes != null
+              ? await widget.generateNotes!(input)
+              : (await summarizeTranscript(
+                documentId: widget.notebookId,
+                title: 'Study notes',
+                text: input,
+                userId: Supabase.instance.client.auth.currentUser?.id ?? '',
+                session: () {
+                  final session = Supabase.instance.client.auth.currentSession;
+                  return session == null
+                      ? null
+                      : AiNotesSession(session.user.id, session.accessToken);
+                },
+              )).markdown;
       if (!mounted) return;
       if (notes!.trim().isEmpty) {
         notes = null;
@@ -121,7 +137,9 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
         setState(
           () =>
               error =
-                  e is FormatException
+                  e is AiNotesException
+                      ? e.message
+                      : e is FormatException
                       ? e.message
                       : notes != null
                       ? 'Could not save your summarized notes. Please try again.'

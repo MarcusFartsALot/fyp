@@ -18,6 +18,7 @@ import '../../services/ai_notes_client.dart';
 import '../../services/ai_notes_connection.dart';
 import '../../services/glasses_capture_service.dart';
 import '../../services/summarized_notes_store.dart';
+import '../../services/qwen_notes_service.dart';
 import '../common/jm_bottom_sheet.dart';
 import '../common/jm_surface_card.dart';
 import '../notebook/notebook_ai_sheet.dart';
@@ -207,6 +208,7 @@ class AiNotesFlow {
         }
         if (choice == 'audio') {
           final jobId = const Uuid().v4();
+          AiNotesResult? generatedAudio;
           var saved = false;
           Future<void> saveAudio(
             String notes,
@@ -214,12 +216,12 @@ class AiNotesFlow {
           ) async {
             await saveGenerated(
               AiNotesResult(
-                jobId: jobId,
+                jobId: generatedAudio?.jobId ?? jobId,
                 documentId: documentId,
                 markdown: notes,
                 sourceCount: selectedClips.length,
-                modelUsed:
-                    selectedClips.isEmpty ? null : 'BART (audio service)',
+                modelUsed: generatedAudio?.modelUsed ?? 'Qwen',
+                promptVersion: generatedAudio?.promptVersion,
                 sources: [
                   for (final clip in selectedClips)
                     CaptureSource(
@@ -242,6 +244,16 @@ class AiNotesFlow {
                 NotebookAiSheet(
                   notebookId: documentId,
                   pageText: const [],
+                  generateNotes: (text) async {
+                    generatedAudio = await summarizeTranscript(
+                      documentId: documentId,
+                      title: title,
+                      text: text,
+                      userId: userId,
+                      session: session,
+                    );
+                    return generatedAudio!.markdown;
+                  },
                   onGenerated: saveAudio,
                 ),
           );

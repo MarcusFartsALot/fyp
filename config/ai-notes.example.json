@@ -1,4 +1,5 @@
 {
   "AI_NOTES_API_URLS": "https://your-pc.your-tailnet.ts.net/,https://your-laptop.your-tailnet.ts.net/",
-  "BART_API_URL": "https://your-pc.your-tailnet.ts.net/"
+  "BART_API_URL": "https://your-pc.your-tailnet.ts.net/",
+  "WHISPER_API_URLS": "https://your-pc.your-tailnet.ts.net/"
 }

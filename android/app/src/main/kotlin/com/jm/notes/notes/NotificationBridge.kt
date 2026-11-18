@@ -43,7 +43,8 @@ class NotificationBridge(activity: Activity, messenger: BinaryMessenger) {
                 "status" -> reply.success(mapOf(
                     "configured" to configured,
                     "allowed" to manager.allowsAnnouncements(),
-                    "enabled" to preferences.getBoolean(ENABLED, false)
+                    "enabled" to preferences.getBoolean(ENABLED, false),
+                    "hasChoice" to preferences.contains(ENABLED)
                 ))
                 "setEnabled" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
@@ -51,6 +52,7 @@ class NotificationBridge(activity: Activity, messenger: BinaryMessenger) {
                         reply.success(false)
                     } else {
                         val messaging = FirebaseMessaging.getInstance()
+                        val previous = preferences.getBoolean(ENABLED, false)
                         preferences.edit().putBoolean(ENABLED, enabled).apply()
                         messaging.isAutoInitEnabled = enabled
                         val subscription = if (enabled) {
@@ -60,10 +62,23 @@ class NotificationBridge(activity: Activity, messenger: BinaryMessenger) {
                                 .forEach { manager.cancel(it.tag, it.id) }
                             messaging.unsubscribeFromTopic(TOPIC)
                         }
-                        subscription.addOnFailureListener {
-                            Log.w("Announcements", "Could not update the FCM topic subscription.", it)
+                        if (enabled) {
+                            subscription.addOnCompleteListener { task ->
+                                if (task.isSuccessful) {
+                                    reply.success(true)
+                                } else {
+                                    preferences.edit().putBoolean(ENABLED, previous).apply()
+                                    messaging.isAutoInitEnabled = previous
+                                    reply.error("push_subscription", "Could not enable alerts. Try again when online.", null)
+                                }
+                            }
+                        } else {
+                            // Local preference blocks delivery immediately, even offline.
+                            subscription.addOnFailureListener {
+                                Log.w("Announcements", "Could not unsubscribe yet; local alerts are disabled.", it)
+                            }
+                            reply.success(true)
                         }
-                        reply.success(true)
                     }
                 }
                 else -> reply.notImplemented()

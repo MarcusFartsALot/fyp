@@ -75,6 +75,7 @@ void main() {
 
   test('an ordinary Android build reads its packaged routing', () async {
     var bartUrl = '$pc';
+    var whisperUrls = '$laptop,$pc';
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMessageHandler('flutter/assets', (message) async {
@@ -86,6 +87,7 @@ void main() {
             jsonEncode({
               'AI_NOTES_API_URLS': '$pc,$laptop',
               'BART_API_URL': bartUrl,
+              'WHISPER_API_URLS': whisperUrls,
             }),
           ),
         ),
@@ -97,6 +99,16 @@ void main() {
     });
     expect(await AiNotesConfig.loadEndpoints(), [pc, laptop]);
     expect(await AiNotesConfig.loadBartEndpoint(), pc);
+    expect(await AiNotesConfig.loadWhisperEndpoints(), [laptop, pc]);
+    whisperUrls = '';
+    rootBundle.evict('config/ai-notes.json');
+    expect(await AiNotesConfig.loadWhisperEndpoints(), isEmpty);
+    whisperUrls = 'http://untrusted.example.com';
+    rootBundle.evict('config/ai-notes.json');
+    await expectLater(
+      AiNotesConfig.loadWhisperEndpoints(),
+      throwsFormatException,
+    );
     bartUrl = '';
     rootBundle.evict('config/ai-notes.json');
     expect(await AiNotesConfig.loadBartEndpoint(), isNull);

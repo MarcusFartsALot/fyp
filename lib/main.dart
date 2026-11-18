@@ -124,7 +124,7 @@ class _JMNotesAppState extends ConsumerState<JMNotesApp>
       unawaited(ref.read(connectivityServiceProvider).checkNow());
       final userId = ref.read(currentUserProvider)?.id;
       if (userId != null) {
-        unawaited(ref.read(notificationServiceProvider(userId)).refresh());
+        unawaited(ref.read(notificationServiceProvider(userId)).resume());
       }
       // Refresh before Settings is opened; the card retains the same account's
       // known status while this request is running or the device is offline.

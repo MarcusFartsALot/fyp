@@ -13,7 +13,10 @@ class TranscriptionConfig {
         uri.userInfo.isNotEmpty ||
         uri.hasQuery ||
         uri.hasFragment ||
-        uri.path != '/ws/transcribe') {
+        !const [
+          '/ws/transcribe',
+          '/whisper/ws/transcribe',
+        ].contains(uri.path)) {
       throw const FormatException(
         'The transcription backend returned an invalid server address.',
       );

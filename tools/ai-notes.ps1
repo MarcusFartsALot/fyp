@@ -1,9 +1,10 @@
 param(
-    [ValidateSet('Start', 'StartBart', 'Configure', 'ConfigureBart', 'Validate', 'Check', 'Run', 'Build')]
+    [ValidateSet('Start', 'StartBart', 'StartWhisper', 'Configure', 'ConfigureBart', 'ConfigureWhisper', 'Validate', 'Check', 'Run', 'Build')]
     [string]$Action = 'Run',
     [string]$PrimaryUrl,
     [string[]]$BackupUrl = @(),
     [string]$BartUrl,
+    [string[]]$WhisperUrl = @(),
     [ValidateSet('debug', 'profile', 'release')]
     [string]$Mode = 'debug',
     [string]$Device
@@ -60,6 +61,15 @@ if ($Action -eq 'StartBart') {
     return
 }
 
+if ($Action -eq 'StartWhisper') {
+    $launcher = Join-Path $desktopLab 'Whisper/run.ps1'
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        throw "Whisper launcher is missing at $launcher. See docs/ai-models.md"
+    }
+    & $launcher
+    return
+}
+
 if ($Action -eq 'Start') {
     $localUri = [Uri]::new($localAddress)
     $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
@@ -73,7 +83,7 @@ if ($Action -eq 'Start') {
         }
         throw "Port $($localUri.Port) is occupied by a listener that did not respond as J&M Notes. Check the process using that port before starting the AI server"
     }
-    $launcher = Join-Path $desktopLab 'api/Start_AI_Server.ps1'
+    $launcher = Join-Path $desktopLab 'Qwen/api/Start_AI_Server.ps1'
     if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
         throw "AI server launcher is missing at $launcher"
     }
@@ -111,9 +121,9 @@ function Read-AiConfig([string]$Path) {
     if ($settings -isnot [pscustomobject]) { throw 'The AI endpoint configuration must be a JSON object' }
     $keys = @($settings.PSObject.Properties.Name)
     $qwen = $settings.PSObject.Properties['AI_NOTES_API_URLS']
-    if (($keys | Where-Object { $_ -notin @('AI_NOTES_API_URLS', 'BART_API_URL') }) -or
+    if (($keys | Where-Object { $_ -notin @('AI_NOTES_API_URLS', 'BART_API_URL', 'WHISPER_API_URLS') }) -or
         !$qwen -or $qwen.Value -isnot [string]) {
-        throw 'Use AI_NOTES_API_URLS and optional BART_API_URL only. Keep credentials out of this file'
+        throw 'Use AI_NOTES_API_URLS, BART_API_URL and WHISPER_API_URLS only. Keep credentials out of this file'
     }
     $values = @($qwen.Value.Split(',') | ForEach-Object { ConvertTo-AiAddress $_ } | Select-Object -Unique)
     if ($values.Count -lt 1 -or $values.Count -gt 3) { throw 'Configure between one and three Qwen hosts' }
@@ -123,16 +133,26 @@ function Read-AiConfig([string]$Path) {
         if ($bart.Value -isnot [string]) { throw 'BART_API_URL must be a private Tailscale HTTPS address' }
         $result.BART_API_URL = if ($bart.Value.Trim()) { ConvertTo-AiAddress $bart.Value } else { '' }
     }
+    $whisper = $settings.PSObject.Properties['WHISPER_API_URLS']
+    if ($whisper) {
+        if ($whisper.Value -isnot [string]) { throw 'WHISPER_API_URLS must be a string' }
+        if ($whisper.Value.Trim()) {
+            $hosts = @($whisper.Value.Split(',') | ForEach-Object { ConvertTo-AiAddress $_ } | Select-Object -Unique)
+            if ($hosts.Count -gt 3) { throw 'Configure at most three Whisper hosts' }
+            $result.WHISPER_API_URLS = $hosts -join ','
+        } else { $result.WHISPER_API_URLS = '' }
+    }
     return $result
 }
 
-if ($Action -in @('Configure', 'ConfigureBart')) {
+if ($Action -in @('Configure', 'ConfigureBart', 'ConfigureWhisper')) {
     $existing = @{}
     if (Test-Path -LiteralPath $configPath -PathType Leaf) {
         $existing = Read-AiConfig $configPath
     }
-    if ($Action -eq 'ConfigureBart') {
-        if (-not $BartUrl) { $BartUrl = Get-LocalAiAddress }
+    if ($Action -in @('ConfigureBart', 'ConfigureWhisper')) {
+        if ($Action -eq 'ConfigureBart' -and -not $BartUrl) { $BartUrl = Get-LocalAiAddress }
+        if ($Action -eq 'ConfigureWhisper' -and -not $WhisperUrl) { $WhisperUrl = @(Get-LocalAiAddress) }
         if (-not $existing['AI_NOTES_API_URLS']) {
             $existing.AI_NOTES_API_URLS = ConvertTo-AiAddress (Get-LocalAiAddress)
         }
@@ -143,6 +163,11 @@ if ($Action -in @('Configure', 'ConfigureBart')) {
         $existing.AI_NOTES_API_URLS = $addresses -join ','
     }
     if ($BartUrl) { $existing.BART_API_URL = ConvertTo-AiAddress $BartUrl }
+    if ($WhisperUrl) {
+        $hosts = @($WhisperUrl | ForEach-Object { ConvertTo-AiAddress $_ } | Select-Object -Unique)
+        if ($hosts.Count -gt 3) { throw 'Configure at most three Whisper hosts' }
+        $existing.WHISPER_API_URLS = $hosts -join ','
+    }
     $json = $existing | ConvertTo-Json
     [IO.File]::WriteAllText($configPath, $json, [Text.UTF8Encoding]::new($false))
     Write-Output "Saved model addresses in $configPath"
@@ -160,6 +185,9 @@ if ($Action -eq 'Validate') {
     $bartRoute = $config['BART_API_URL']
     if (!$bartRoute) { $bartRoute = 'team audio route' }
     Write-Output "BART route: $bartRoute"
+    $whisperRoute = $config['WHISPER_API_URLS']
+    if (!$whisperRoute) { $whisperRoute = 'team audio route' }
+    Write-Output "Whisper route: $whisperRoute"
     return
 }
 if ($Action -eq 'Check') {
@@ -185,11 +213,28 @@ if ($Action -eq 'Check') {
         if (Test-AiHealth $address "Private route $address") { $reachable++ }
     }
     if ($config['BART_API_URL']) {
-        $health = Invoke-RestMethod -Uri ($config.BART_API_URL + 'bart/health') -TimeoutSec 8 -MaximumRedirection 0
-        if ($health.service -ne 'jm-bart') { throw 'The private BART route did not return the expected service' }
-        Write-Host 'Configured BART is reachable through Tailscale'
+        try {
+            $health = Invoke-RestMethod -Uri ($config.BART_API_URL + 'bart/health') -TimeoutSec 8 -MaximumRedirection 0
+            if ($health.service -ne 'jm-bart') { throw 'Unexpected BART service' }
+            Write-Host 'BART is ready for comparison'
+        } catch {
+            Write-Host 'BART is unavailable. StartBart is required for comparisons.'
+        }
     } else {
         Write-Host 'BART uses the team audio route. Check it from the signed-in app.'
+    }
+    if ($config['WHISPER_API_URLS']) {
+        $available = $false
+        foreach ($address in $config.WHISPER_API_URLS.Split(',')) {
+            try {
+                $health = Invoke-RestMethod -Uri ($address + 'whisper/health') -TimeoutSec 8 -MaximumRedirection 0
+                if ($health.model_available -and $health.authentication_configured) {
+                    $available = $true
+                    Write-Host "Whisper is ready at $address"
+                }
+            } catch { Write-Host "Whisper is unavailable at $address" }
+        }
+        if (!$available) { throw 'No configured Whisper host is ready. Run StartWhisper and check its private route' }
     }
     if ($reachable -eq 0) {
         throw 'No configured private route reached Qwen. Start Qwen on one of its configured hosts'

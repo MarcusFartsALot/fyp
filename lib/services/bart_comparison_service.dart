@@ -5,21 +5,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/ai_notes_config.dart';
 
-Future<String> generateNotebookNotes(
-  String text, {
-  HttpClient? transport,
-}) async {
+Future<String> generateBartNotes(String text, {HttpClient? transport}) async {
   if (text.trim().isEmpty || text.length > 120000) {
-    throw const FormatException(
-      'Choose a recording with readable transcript text',
-    );
+    throw const FormatException('Use readable source text for the comparison');
   }
-  final result = await _requestAudioNotes('summarize', {
+  final result = await _requestBart('summarize', {
     'transcript': text,
   }, transport: transport);
   if (result['summary'] is! String ||
       (result['summary'] as String).trim().isEmpty) {
-    throw const FormatException('Could not read your audio notes');
+    throw const FormatException('Could not read the BART summary');
   }
   return result['summary'] as String;
 }
@@ -27,7 +22,7 @@ Future<String> generateNotebookNotes(
 Future<Map<String, dynamic>> judgeComparison(
   Map<String, Object?> payload, {
   required HttpClient transport,
-}) => _requestAudioNotes('comparison-judge', payload, transport: transport);
+}) => _requestBart('comparison-judge', payload, transport: transport);
 
 Future<({Uri url, String token})> _teamBartRoute(
   SupabaseClient supabase,
@@ -60,7 +55,7 @@ Future<({Uri url, String token})> _teamBartRoute(
   return (url: url, token: data['token'] as String);
 }
 
-Future<Map<String, dynamic>> _requestAudioNotes(
+Future<Map<String, dynamic>> _requestBart(
   String operation,
   Map<String, Object?> payload, {
   HttpClient? transport,

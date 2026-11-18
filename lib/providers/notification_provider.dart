@@ -16,6 +16,30 @@ final notificationServiceProvider = ChangeNotifierProvider.autoDispose
                 .order('published_at', ascending: false)
                 .limit(100)
                 .map((rows) => rows.map(AppAnnouncement.fromJson).toList()),
+        watchReadIds:
+            () => Supabase.instance.client
+                .from('notification_recipients')
+                .stream(primaryKey: const ['notification_id', 'profile_id'])
+                .eq('profile_id', userId)
+                .map(
+                  (rows) =>
+                      rows
+                          .where((row) => row['read_at'] != null)
+                          .map((row) => row['notification_id'] as String)
+                          .toSet(),
+                ),
+        saveReadIds: (ids) async {
+          final client = Supabase.instance.client;
+          if (client.auth.currentUser?.id != userId) {
+            throw StateError('The notification account changed');
+          }
+          await client
+              .from('notification_recipients')
+              .update({'read_at': DateTime.now().toUtc().toIso8601String()})
+              .eq('profile_id', userId)
+              .inFilter('notification_id', ids)
+              .isFilter('read_at', null);
+        },
       ),
     );
 

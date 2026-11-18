@@ -17,6 +17,7 @@ import '../../widgets/common/jm_surface_card.dart';
 import 'google_linkage_card.dart';
 import 'appearance_sheets.dart';
 import 'notification_settings_tile.dart';
+import 'settings_tile.dart';
 import '../../widgets/common/account_avatar.dart';
 import '../../services/account_presentation.dart';
 import 'cloud_backup_sheet.dart';
@@ -97,14 +98,14 @@ class SettingsScreen extends ConsumerWidget {
                 const _SectionHeader(title: 'Account & security'),
                 const GoogleLinkageCard(),
                 const _SectionHeader(title: 'Appearance'),
-                _SettingsTile(
+                SettingsTile(
                   icon: Icons.contrast_rounded,
                   title: 'Theme',
                   subtitle: themeMode.label,
                   onTap: () => _showThemePicker(context, ref, themeMode),
                 ),
                 const _RowDivider(),
-                _SettingsTile(
+                SettingsTile(
                   icon: Icons.text_fields_rounded,
                   title: 'Text size',
                   subtitle: uiTextScale.label,
@@ -113,14 +114,14 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 if (userId != null) ...[
                   const _SectionHeader(title: 'Sync & backup'),
-                  _SettingsTile(
+                  SettingsTile(
                     icon: Icons.cloud_outlined,
                     title: 'Cloud & backup',
                     subtitle: 'Manage your Google Drive backup',
                     onTap: () => showCloudBackupStatus(context),
                   ),
                   const _RowDivider(),
-                  _SettingsTile(
+                  SettingsTile(
                     icon:
                         syncEnabled
                             ? Icons.sync_rounded
@@ -158,7 +159,7 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   ),
                   const _RowDivider(),
-                  _SettingsTile(
+                  SettingsTile(
                     icon: Icons.cloud_sync_outlined,
                     title: syncInProgress ? 'Synchronizing…' : 'Sync now',
                     subtitle:
@@ -191,19 +192,19 @@ class SettingsScreen extends ConsumerWidget {
                   const NotificationSettingsTile(),
                 ],
                 const _SectionHeader(title: 'About'),
-                const _SettingsTile(
+                const SettingsTile(
                   icon: Icons.info_outline_rounded,
                   title: 'Version',
                   trailing: Text('1.0.0'),
                 ),
                 const _RowDivider(),
-                _SettingsTile(
+                SettingsTile(
                   icon: Icons.description_outlined,
                   title: 'Licenses',
                   onTap: () => showLicensePage(context: context),
                 ),
                 const SizedBox(height: 24),
-                _SettingsTile(
+                SettingsTile(
                   icon: Icons.logout_rounded,
                   title: 'Sign Out',
                   color: colors.error,
@@ -616,74 +617,4 @@ class _RowDivider extends StatelessWidget {
       color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .5),
     ),
   );
-}
-
-class _SettingsTile extends StatelessWidget {
-  const _SettingsTile({
-    required this.icon,
-    required this.title,
-    this.subtitle,
-    this.onTap,
-    this.trailing,
-    this.color,
-  });
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final VoidCallback? onTap;
-  final Widget? trailing;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
-          child: Row(
-            children: [
-              Icon(icon, size: 23, color: color ?? colors.onSurfaceVariant),
-              const SizedBox(width: 15),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: color,
-                      ),
-                    ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        subtitle!,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (trailing != null || onTap != null) ...[
-                const SizedBox(width: 12),
-                trailing ??
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 21,
-                      color: colors.onSurfaceVariant,
-                    ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

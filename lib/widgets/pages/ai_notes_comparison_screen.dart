@@ -8,7 +8,7 @@ import '../../config/ai_notes_config.dart';
 import '../../data/ai_notes.dart';
 import '../../services/ai_notes_client.dart';
 import '../../services/ai_notes_connection.dart';
-import '../../services/notebook_notes_service.dart';
+import '../../services/bart_comparison_service.dart';
 
 class AiNotesComparisonScreen extends StatefulWidget {
   const AiNotesComparisonScreen({
@@ -137,7 +137,7 @@ class _AiNotesComparisonScreenState extends State<AiNotesComparisonScreen> {
           generate('BART', () async {
             _bart =
                 await (widget.summarizeWithBart?.call(text) ??
-                    generateNotebookNotes(text, transport: _transport));
+                    generateBartNotes(text, transport: _transport));
           }),
         if (_qwen == null)
           generate('Qwen', () async {
