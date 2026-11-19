@@ -74,7 +74,7 @@ void main() {
   );
 
   test('an ordinary Android build reads its packaged routing', () async {
-    var bartUrl = '$pc';
+    var bartUrl = '$laptop, $pc';
     var whisperUrls = '$laptop,$pc';
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -98,7 +98,7 @@ void main() {
       rootBundle.evict('config/ai-notes.json');
     });
     expect(await AiNotesConfig.loadEndpoints(), [pc, laptop]);
-    expect(await AiNotesConfig.loadBartEndpoint(), pc);
+    expect(await AiNotesConfig.loadBartEndpoints(), [laptop, pc]);
     expect(await AiNotesConfig.loadWhisperEndpoints(), [laptop, pc]);
     whisperUrls = '';
     rootBundle.evict('config/ai-notes.json');
@@ -111,10 +111,10 @@ void main() {
     );
     bartUrl = '';
     rootBundle.evict('config/ai-notes.json');
-    expect(await AiNotesConfig.loadBartEndpoint(), isNull);
+    expect(await AiNotesConfig.loadBartEndpoints(), isEmpty);
     bartUrl = 'https://untrusted.example.com/';
     rootBundle.evict('config/ai-notes.json');
-    await expectLater(AiNotesConfig.loadBartEndpoint(), throwsFormatException);
+    await expectLater(AiNotesConfig.loadBartEndpoints(), throwsFormatException);
   });
 
   test(

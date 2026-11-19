@@ -72,7 +72,7 @@ Long inputs are partitioned without silent truncation. Small image texts are pac
 
 ## Wireless setup
 
-The real model addresses are in the Git-ignored `config/ai-notes.json` file and are supplied at build time. The app has no address-entry menu. Before a Qwen job starts, it chooses an available approved host and keeps that host for the entire request. When `BART_API_URL` is set, the app sends all BART summaries and comparisons to that host. [Model setup and host switching](ai-models.md)
+The model addresses are in the Git-ignored `config/ai-notes.json` file and are supplied at build time. Before a Qwen job starts, it chooses an available approved host and keeps that host for the entire request. `BART_API_URL` accepts up to three comma-separated private HTTPS addresses in preference order. BART summary and scoring requests try the next configured host if the previous one is unreachable or returns an unavailable route. [Model setup and host switching](ai-models.md)
 
 Use `tools/ai-notes.ps1` to configure, validate, check, run or build. See [ai-demo-setup.md](ai-demo-setup.md) for exact PC/laptop migration steps, required services, free-plan details and security boundaries. No real private hostname belongs in the committable guide or example.
 

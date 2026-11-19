@@ -48,10 +48,12 @@ val prepareAiRouting = tasks.register("prepareAiRouting") {
         val packaged = mutableMapOf("AI_NOTES_API_URLS" to addresses.joinToString(","))
         if (config.containsKey("BART_API_URL")) {
             val bart = (config["BART_API_URL"] as? String)?.trim()
-            require(bart != null && (bart.isEmpty() || isPrivateHost(bart))) {
-                "BART_API_URL must be blank for team routing or a private Tailscale HTTPS address"
+                ?: error("BART_API_URL must be a string")
+            val hosts = bart.split(',').map(String::trim).distinct()
+            require(bart.isEmpty() || hosts.size in 1..3 && hosts.all(::isPrivateHost)) {
+                "BART_API_URL must be blank for team routing or contain up to three private Tailscale HTTPS addresses"
             }
-            packaged["BART_API_URL"] = bart
+            packaged["BART_API_URL"] = if (bart.isEmpty()) "" else hosts.joinToString(",")
         }
         if (config.containsKey("WHISPER_API_URLS")) {
             val whisper = (config["WHISPER_API_URLS"] as? String)?.trim()

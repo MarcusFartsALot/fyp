@@ -43,6 +43,16 @@ tailscale serve --bg --set-path=/bart http://127.0.0.1:8001
 
 Edit only `BART_API_URL` in `config/ai-notes.json`.
 
+List up to three private HTTPS base addresses in one string, in preference order.
+
+```json
+{
+  "BART_API_URL": "https://your-mac.your-tailnet.ts.net/,https://your-pc.your-tailnet.ts.net/"
+}
+```
+
+Keep the other config entries and rebuild the Android app after changing the list. The app adds the `/bart` path.
+
 | Use this BART host | Set `BART_API_URL` to |
 | --- | --- |
 | Your own PC | Its private base address, such as `"https://your-pc.your-tailnet.ts.net/"`. `ConfigureBart` fills this in for the current PC. |
@@ -85,6 +95,19 @@ Set each entry in `config/ai-notes.json` to the relevant machine's private HTTPS
 Build and install the app again, then connect the phone to Tailscale with the same account as the host. Qwen still needs internet to verify app sign-in. Sign-in uses the project public client key included in the bundle. [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve), [PyTorch CUDA setup](https://pytorch.org/get-started/previous-versions/)
 
 ## Read the comparison
+
+The BART API health check confirms routing. The judge loads separate SmolLM2 weights on its first evaluation and scores the two summaries in sequence on CPU. If scoring stalls, run this from a device signed into the allowed Tailscale account. Use the Mac's actual private address.
+
+```sh
+HOST=https://your-mac.your-tailnet.ts.net
+curl --fail-with-body --max-time 10 "$HOST/bart/health"
+curl --fail-with-body --max-time 210 -w '\nHTTP %{http_code} in %{time_total}s\n' \
+  -H 'Content-Type: application/json' \
+  -d '{"source":"The team tests each release before publishing.","bart":"The team tests before publishing.","qwen":"Each release is tested before publication."}' \
+  "$HOST/bart/comparison-judge"
+```
+
+Check the BART terminal while the second command runs. If health succeeds and the judge fails, check for missing model weights, a model download, memory pressure, or a scoring error shown in that terminal. A 404 from the judge endpoint indicates that the running server needs the comparison-enabled BART bundle or that the proxy route needs correction. After three minutes without a scoring response the phone shows an error and keeps both summaries for **Retry evaluation**. The server may still be finishing the previous evaluation.
 
 Open **AI summarize → Comparison** and choose images or a saved transcript. Qwen and BART receive the same text. The score table puts Qwen on the left and BART on the right and highlights the higher score for each criterion. The generated summaries are below it. **Judge’s notes** shows the judge's reasons and **How scores are calculated** explains the rubric.
 

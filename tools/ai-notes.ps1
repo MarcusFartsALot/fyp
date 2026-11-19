@@ -115,6 +115,13 @@ function Get-LocalAiAddress {
     return 'https://' + $status.Self.DNSName.TrimEnd('.') + '/'
 }
 
+function ConvertTo-BartAddresses([string]$Value) {
+    if (-not $Value.Trim()) { return '' }
+    $hosts = @($Value.Split(',') | ForEach-Object { ConvertTo-AiAddress $_ } | Select-Object -Unique)
+    if ($hosts.Count -gt 3) { throw 'Configure at most three BART hosts' }
+    return ($hosts -join ',')
+}
+
 function Read-AiConfig([string]$Path) {
     if ((Get-Item -LiteralPath $Path).Length -gt 16384) { throw 'The AI endpoint configuration is too large' }
     $settings = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
@@ -130,8 +137,8 @@ function Read-AiConfig([string]$Path) {
     $bart = $settings.PSObject.Properties['BART_API_URL']
     $result = @{ AI_NOTES_API_URLS = ($values -join ',') }
     if ($bart) {
-        if ($bart.Value -isnot [string]) { throw 'BART_API_URL must be a private Tailscale HTTPS address' }
-        $result.BART_API_URL = if ($bart.Value.Trim()) { ConvertTo-AiAddress $bart.Value } else { '' }
+        if ($bart.Value -isnot [string]) { throw 'BART_API_URL must be a string' }
+        $result.BART_API_URL = ConvertTo-BartAddresses $bart.Value
     }
     $whisper = $settings.PSObject.Properties['WHISPER_API_URLS']
     if ($whisper) {
@@ -162,7 +169,7 @@ if ($Action -in @('Configure', 'ConfigureBart', 'ConfigureWhisper')) {
         if ($addresses.Count -gt 3) { throw 'Configure at most three Qwen hosts' }
         $existing.AI_NOTES_API_URLS = $addresses -join ','
     }
-    if ($BartUrl) { $existing.BART_API_URL = ConvertTo-AiAddress $BartUrl }
+    if ($BartUrl) { $existing.BART_API_URL = ConvertTo-BartAddresses $BartUrl }
     if ($WhisperUrl) {
         $hosts = @($WhisperUrl | ForEach-Object { ConvertTo-AiAddress $_ } | Select-Object -Unique)
         if ($hosts.Count -gt 3) { throw 'Configure at most three Whisper hosts' }
@@ -213,12 +220,14 @@ if ($Action -eq 'Check') {
         if (Test-AiHealth $address "Private route $address") { $reachable++ }
     }
     if ($config['BART_API_URL']) {
-        try {
-            $health = Invoke-RestMethod -Uri ($config.BART_API_URL + 'bart/health') -TimeoutSec 8 -MaximumRedirection 0
-            if ($health.service -ne 'jm-bart') { throw 'Unexpected BART service' }
-            Write-Host 'BART is ready for comparison'
-        } catch {
-            Write-Host 'BART is unavailable. StartBart is required for comparisons.'
+        foreach ($address in $config.BART_API_URL.Split(',')) {
+            try {
+                $health = Invoke-RestMethod -Uri ($address + 'bart/health') -TimeoutSec 8 -MaximumRedirection 0
+                if ($health.service -ne 'jm-bart') { throw 'Unexpected BART service' }
+                Write-Host "BART API is reachable at $address"
+            } catch {
+                Write-Host "BART is unavailable at $address"
+            }
         }
     } else {
         Write-Host 'BART uses the team audio route. Check it from the signed-in app.'

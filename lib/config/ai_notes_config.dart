@@ -26,17 +26,16 @@ class AiNotesConfig {
     return parseEndpoints(urls);
   }
 
-  static Future<Uri?> loadBartEndpoint() async {
+  static Future<List<Uri>> loadBartEndpoints() async {
     final config = _bartUrl.isEmpty ? await _loadPackagedConfig() : null;
     final value = _bartUrl.isNotEmpty ? _bartUrl : config?['BART_API_URL'];
-    if (value == null) return null;
+    if (value == null) return [];
     if (value is! String) throw const FormatException('Invalid BART routing');
-    if (value.trim().isEmpty) return null;
-    final url = parseUrl(value);
-    if (url.scheme != 'https') {
+    final urls = parseEndpoints(value);
+    if (urls.any((url) => url.scheme != 'https')) {
       throw const FormatException('BART requires private HTTPS');
     }
-    return url;
+    return urls;
   }
 
   static Future<List<Uri>> loadWhisperEndpoints() async {

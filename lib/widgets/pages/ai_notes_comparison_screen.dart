@@ -154,6 +154,7 @@ class _AiNotesComparisonScreenState extends State<AiNotesComparisonScreen> {
         'bart': _bart!,
         'qwen': _qwen!.markdown,
       };
+      setState(() {});
       final response =
           await (widget.evaluate?.call(request) ??
               judgeComparison(request, transport: _transport));
@@ -459,7 +460,9 @@ class _AiNotesComparisonScreenState extends State<AiNotesComparisonScreen> {
               icon: const Icon(Icons.compare_arrows_rounded),
               label: Text(
                 _busy
-                    ? 'Comparing…'
+                    ? (_bart != null && _qwen != null
+                        ? 'Scoring summaries…'
+                        : 'Generating summaries…')
                     : _bart != null && _qwen != null
                     ? 'Retry evaluation'
                     : 'Run comparison',
