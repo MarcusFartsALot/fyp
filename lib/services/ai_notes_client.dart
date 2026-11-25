@@ -98,7 +98,7 @@ class AiNotesClient {
       }
       throw AiNotesException(switch (code) {
         'server_busy' => 'AI notes is busy right now\nPlease try again shortly',
-        'invalid_sources' => 'Try a smaller set of clear images',
+        'invalid_sources' => 'Try a smaller set of sources with readable text',
         'request_cancelled' => 'This request was cancelled',
         _ when status == null =>
           'Could not reach AI notes\nCheck your connection and try again',
@@ -124,7 +124,7 @@ class AiNotesClient {
   }) async {
     if (sources.isEmpty || sources.length > AiNotesConfig.maxImages) {
       throw const AiNotesException(
-        'Choose between 1 and ${AiNotesConfig.maxImages} images',
+        'Choose between 1 and ${AiNotesConfig.maxImages} sources',
       );
     }
     Map<String, dynamic> status;

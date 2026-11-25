@@ -1,5 +1,6 @@
 import '../../theme/app_theme.dart';
 import '../common/jm_bottom_sheet.dart';
+import '../common/sheet_option_group.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -12,11 +13,39 @@ import 'notebook_tool_icon.dart';
 
 Future<T?> showNotebookSheet<T>(BuildContext context, Widget child) =>
     showJMBottomSheet<T>(
+      useNotebookColors: true,
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => child,
     );
+
+class NotebookMenuOption extends StatelessWidget {
+  const NotebookMenuOption({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.onTap,
+  });
+  final Widget icon;
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      ListTile(
+        minTileHeight: 68,
+        contentPadding: EdgeInsets.zero,
+        leading: icon,
+        title: Text(title),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+      const Divider(height: 1),
+    ],
+  );
+}
 
 /// A consistent, scrollable sheet keeps controls reachable on small screens.
 class NotebookSettingsSheet extends StatelessWidget {
@@ -25,98 +54,105 @@ class NotebookSettingsSheet extends StatelessWidget {
     required this.title,
     required this.children,
     this.showBackButton = false,
+    this.floating = false,
+    this.embedded = false,
     this.onBack,
   });
   final String title;
   final List<Widget> children;
   final bool showBackButton;
+  final bool floating;
+  final bool embedded;
   final VoidCallback? onBack;
 
   @override
-  Widget build(BuildContext context) => Builder(
-    builder:
-        (context) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: Container(
-            constraints: BoxConstraints(
-              maxHeight:
-                  MediaQuery.sizeOf(context).height * .9 -
-                  MediaQuery.viewInsetsOf(context).bottom,
-              maxWidth: 640,
-            ),
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceOf(context),
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(AppRadii.sheet),
-              ),
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(height: 8),
-                    Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppColors.strongBorderOf(context),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                      child: Row(
-                        children: [
-                          IconButton.filledTonal(
-                            key: ValueKey(
-                              showBackButton
-                                  ? 'notebook_sheet_back'
-                                  : 'notebook_sheet_close',
-                            ),
-                            tooltip: showBackButton ? 'Back' : 'Close',
-                            onPressed: onBack ?? () => Navigator.pop(context),
-                            icon: Icon(
-                              showBackButton
-                                  ? Icons.arrow_back_rounded
-                                  : Icons.close,
-                            ),
-                          ),
-                          Expanded(
-                            child: Text(
-                              title,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 19,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 48),
-                        ],
-                      ),
-                    ),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: children,
-                        ),
-                      ),
-                    ),
-                  ],
+  Widget build(BuildContext context) {
+    final content = Column(
+      mainAxisSize: embedded ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        if (!embedded) const NotebookSheetHandle(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          child: Row(
+            children: [
+              if (showBackButton)
+                IconButton(
+                  key: const ValueKey('notebook_sheet_back'),
+                  tooltip: 'Back',
+                  onPressed: onBack ?? () => Navigator.pop(context),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                )
+              else
+                const SizedBox(width: 48),
+              Expanded(
+                child: Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
+              if (showBackButton)
+                const SizedBox(width: 48)
+              else
+                IconButton(
+                  key: const ValueKey('notebook_sheet_close'),
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
+                ),
+            ],
+          ),
+        ),
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
             ),
           ),
         ),
-  );
+      ],
+    );
+    if (embedded) return content;
+    return Builder(
+      builder:
+          (context) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: Container(
+              margin: floating ? const EdgeInsets.fromLTRB(8, 0, 8, 8) : null,
+              constraints: BoxConstraints(
+                maxHeight:
+                    MediaQuery.sizeOf(context).height * .9 -
+                    MediaQuery.viewInsetsOf(context).bottom,
+                maxWidth: 640,
+              ),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color:
+                    floating && !AppColors.isDark(context)
+                        ? const Color(0xFFF4F4F5)
+                        : AppColors.secondaryToolbarOf(context),
+                borderRadius:
+                    floating
+                        ? BorderRadius.circular(32)
+                        : const BorderRadius.vertical(
+                          top: Radius.circular(AppRadii.sheet),
+                        ),
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: SafeArea(top: false, child: content),
+              ),
+            ),
+          ),
+    );
+  }
 }
 
 class NotebookToolSettingsSheet extends StatefulWidget {
@@ -195,9 +231,7 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
                                 color:
                                     _options.inkStyle.pen == pen
                                         ? Theme.of(context).colorScheme.primary
-                                        : Theme.of(
-                                          context,
-                                        ).colorScheme.onSurfaceVariant,
+                                        : null,
                               ),
                               const SizedBox(height: 12),
                               Text(
@@ -263,15 +297,6 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
               ],
             ),
           const SizedBox(height: 16),
-          Text(
-            _options.inkStyle.pen == NotebookPenStyle.ball
-                ? 'An even line at any writing angle'
-                : _options.inkStyle.pen == NotebookPenStyle.brush
-                ? 'Write faster with a finger for finer ink, or vary the pressure of your stylus'
-                : 'Pressure response works with a pressure-sensitive stylus',
-            style: const TextStyle(fontSize: 12),
-          ),
-          const SizedBox(height: 18),
         ],
         if (tool == NotebookTool.eraser) ...[
           const Padding(
@@ -280,11 +305,6 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
               child: NotebookToolIcon(NotebookTool.eraser, size: 48),
             ),
           ),
-          const Text(
-            'Erase only the ink you touch; the rest of each stroke stays on the page',
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
         ],
         if (widget.thicknessOnly || tool == NotebookTool.eraser)
           _widthControls(),
@@ -296,9 +316,6 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
                   tool == NotebookTool.highlighter)
                 SwitchListTile.adaptive(
                   title: const Text('Reduce Latency'),
-                  subtitle: const Text(
-                    'Show the tip position directly; turn off for smoother input',
-                  ),
                   value: _options.reduceLatency,
                   onChanged:
                       (v) => _change(_options.copyWith(reduceLatency: v)),
@@ -306,9 +323,6 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
               if (tool == NotebookTool.pencil)
                 SwitchListTile.adaptive(
                   title: const Text('Draw and Hold'),
-                  subtitle: const Text(
-                    'Hold the tip still to turn your stroke into a straight line',
-                  ),
                   value: _options.drawAndHold,
                   onChanged: (v) => _change(_options.copyWith(drawAndHold: v)),
                 ),
@@ -319,7 +333,11 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
                   onChanged: (v) => _change(_options.copyWith(straightLine: v)),
                 ),
               ListTile(
-                title: const Text('Stroke width & style'),
+                title: Text(
+                  tool == NotebookTool.highlighter
+                      ? 'Stroke width'
+                      : 'Stroke width & style',
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap:
                     () => showNotebookSheet<void>(
@@ -399,7 +417,7 @@ class _NotebookToolSettingsSheetState extends State<NotebookToolSettingsSheet> {
                   (v) =>
                       _change(_options.copyWith(width: (v * 10).round() / 10)),
             ),
-            if (!eraser)
+            if (!eraser && !marker)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 child: Column(
@@ -492,8 +510,9 @@ class NotebookToolsSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) => NotebookSettingsSheet(
     title: 'Tools',
+    floating: true,
     children: [
-      _Group(
+      SheetOptionGroup(
         children: [
           for (final tool in [
             NotebookTool.pen,
@@ -532,7 +551,7 @@ class NotebookToolsSheet extends StatelessWidget {
         ],
       ),
       const _SectionTitle('Accessories'),
-      _Group(
+      SheetOptionGroup(
         children: [
           if (onRuler != null)
             ListTile(
@@ -547,10 +566,12 @@ class NotebookToolsSheet extends StatelessWidget {
             ),
           ListTile(
             leading: const Icon(Icons.mic_none_rounded),
-            title: const Text('Recordings & Transcripts'),
+            title: const Text('Show Recordings'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () {
+            onTap: () async {
+              final route = ModalRoute.of(context);
               Navigator.pop(context);
+              await route?.completed;
               onAudio();
             },
           ),
@@ -806,7 +827,7 @@ class _Group extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: AppColors.subtleSurfaceOf(context),
+      color: AppColors.sheetGroupOf(context),
       borderRadius: BorderRadius.circular(22),
     ),
     child: Column(

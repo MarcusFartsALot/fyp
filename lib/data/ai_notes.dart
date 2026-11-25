@@ -44,7 +44,7 @@ class AiNotesResult {
     jobId: jobId,
     documentId: documentId,
     markdown: markdown,
-    sourceCount: sourceCount,
+    sourceCount: sources.length,
     sources: List.unmodifiable(sources),
     modelUsed: modelUsed,
     promptVersion: promptVersion,

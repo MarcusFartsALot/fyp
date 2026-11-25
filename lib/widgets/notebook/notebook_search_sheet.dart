@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../common/jm_bottom_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../search/notebook_search.dart';
 import '../../search/search_controller.dart';
 import '../../search/search_models.dart';
+import '../../theme/app_theme.dart';
 import '../search/search_match_widgets.dart';
 
 /// Notes-only search for both Quick Notes and Notebooks. Returns the selected
@@ -73,7 +75,7 @@ class _NotebookSearchSheetState extends ConsumerState<NotebookSearchSheet> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
             child: Material(
-              color: colors.surface,
+              color: AppColors.secondaryToolbarOf(context),
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(24),
               ),
@@ -82,6 +84,7 @@ class _NotebookSearchSheetState extends ConsumerState<NotebookSearchSheet> {
                 top: false,
                 child: Column(
                   children: [
+                    const NotebookSheetHandle(),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(14, 16, 6, 12),
                       child: Row(
@@ -100,7 +103,8 @@ class _NotebookSearchSheetState extends ConsumerState<NotebookSearchSheet> {
                               decoration: InputDecoration(
                                 hintText: 'Search notes',
                                 filled: true,
-                                fillColor: colors.surfaceContainerHighest,
+                                fillColor: AppColors.sheetGroupOf(context),
+                                prefixIconColor: IconTheme.of(context).color,
                                 prefixIcon: const Icon(Icons.search),
                                 suffixIcon:
                                     _input.text.isEmpty
@@ -348,11 +352,7 @@ class _SearchHint extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 36),
     child: Column(
       children: [
-        Icon(
-          icon,
-          size: 36,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
+        Icon(icon, size: 36),
         const SizedBox(height: 16),
         Text(
           title,

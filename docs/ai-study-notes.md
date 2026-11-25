@@ -7,7 +7,7 @@ The **AI summarize** menu is shared by Text Docs, Notebooks and Quick Notes. **F
 Open **AI summarize → Comparison** in a document. Select **From images** to use
 the existing camera, gallery, or glasses image flow and ML Kit OCR. Select
 **From recordings** to use the saved Whisper transcripts in that document. If the
-recording has no transcript yet, create one through **Recordings & transcripts**
+recording has no transcript yet, create one through **Show Recordings**
 with the Whisper service running.
 
 Review the shared source text, then tap **Run comparison**. Both models receive
@@ -31,13 +31,13 @@ judge. [SummEval](https://aclanthology.org/2021.tacl-1.24/),
 [LLM-as-a-judge research](https://arxiv.org/abs/2306.05685),
 [Judge model](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct)
 
-## Using images
+## Generating notes from images and recordings
 
 1. From the FYP project, run `./tools/ai-notes.ps1 -Action Start` and keep the PC awake
 2. Connect the phone and PC to the same Tailscale tailnet. If the app cannot reach AI notes, run `./tools/ai-notes.ps1 -Action Check` in a second terminal
-3. Open a document, tap sparkle, then **From images**
-4. Add images using **Camera**, **Gallery** or **Glasses**
-5. Keep them in reading order and tap **Create study notes**
+3. Open a document, tap sparkle, then **Generate Study Notes**
+4. Add images from **Gallery**, **Camera** or **Glasses**, and select recordings in the order you want the summarizer to read them. **Add audio** opens the recorder and queues each new clip when you finish recording.
+5. The numbers on the image thumbnails and recording rows show their shared selection order. Tap either type to deselect it, or tap it again to put it last. Tap **Generate Study Notes** when the numbers match your preferred order.
 
 The normal generation screen shows one looping writing animation and **Creating your notes**. It does not display infrastructure names, model/OCR stages or fake percentages. Cancel stays available. Reduced motion is respected. The animation introduces no minimum wait and remains visible during the outgoing fade so the selection screen does not flash after saving.
 

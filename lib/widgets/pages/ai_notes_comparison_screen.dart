@@ -107,7 +107,7 @@ class _AiNotesComparisonScreenState extends State<AiNotesComparisonScreen> {
       setState(() {
         _error =
             !_isOwner
-                ? 'Your account changed. Reopen AI summarize.'
+                ? 'Your account changed. Reopen Summarize Notes.'
                 : 'Use between 1 and 40,000 characters for both models.';
       });
       return;
@@ -182,7 +182,7 @@ class _AiNotesComparisonScreenState extends State<AiNotesComparisonScreen> {
             _bart = null;
             _qwen = null;
             _verdict = null;
-            _error = 'Your account changed. Reopen AI summarize.';
+            _error = 'Your account changed. Reopen Summarize Notes.';
           }
         });
       }

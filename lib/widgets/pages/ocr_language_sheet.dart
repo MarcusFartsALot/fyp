@@ -14,6 +14,7 @@ Future<OcrLanguage?> showOcrLanguageSheet(
   OcrLanguage selected,
 ) {
   return showJMBottomSheet<OcrLanguage>(
+    useNotebookColors: true,
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

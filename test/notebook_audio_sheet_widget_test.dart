@@ -18,6 +18,80 @@ import 'package:jm_notes/theme/app_theme.dart';
 import 'package:jm_notes/widgets/notebook/notebook_audio_sheet.dart';
 
 void main() {
+  testWidgets(
+    'Audio keeps clip rows level during navigation and supports bulk selection',
+    (tester) async {
+      final now = DateTime.utc(2026);
+      final store = _MemoryAudioStore([
+        for (final id in ['1', '2'])
+          NotebookAudioRecording(
+            id: id,
+            notebookId: 'document',
+            title: 'Clip $id',
+            localPath: 'clip-$id.wav',
+            durationMilliseconds: 1000,
+            sizeBytes: 10,
+            createdAt: now,
+            updatedAt: now,
+          ),
+      ]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NotebookAudioSheet(
+              notebookId: 'document',
+              store: store,
+              player: _FakeAudioPlayer(),
+              recorder: _FakeRecorder(),
+              transcriptionService: _FakeTranscriptionService(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final first = find.byKey(const ValueKey('notebook_audio_1'));
+      final firstY = tester.getTopLeft(first).dy;
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('notebook_audio_2'))).dy -
+            firstY,
+        69,
+      );
+      await tester.tap(first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(tester.getTopLeft(first).dy, firstY);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back to audio clips'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(first).dy, firstY);
+      await tester.tap(find.byKey(const ValueKey('notebook_audio_source')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Select Audios'));
+      await tester.pumpAndSettle();
+      expect(find.text('Record'), findsNothing);
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Export'))
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.text('Select All'));
+      await tester.pump();
+      expect(find.text('Deselect All'), findsOneWidget);
+      expect(find.text('2 Selected'), findsOneWidget);
+      await tester.tap(first);
+      await tester.pump();
+      expect(find.text('Deselect All'), findsOneWidget);
+      expect(find.text('1 Selected'), findsOneWidget);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+      expect(store.recordings.single.id, '1');
+      expect(find.text('Audio'), findsOneWidget);
+    },
+  );
+
   for (final textDocument in [false, true]) {
     testWidgets(
       'saved text opens offline with stale status in textdoc=$textDocument',
@@ -295,7 +369,7 @@ void main() {
               builder:
                   (context) => Scaffold(
                     body: TextButton(
-                      child: const Text('Recordings & Transcripts'),
+                      child: const Text('Show Recordings'),
                       onPressed:
                           () => GlassesRecordingHost.openAudioPanel(
                             context,
@@ -320,23 +394,27 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 20));
-      await tester.tap(find.text('Recordings & Transcripts'));
+      await tester.tap(find.text('Show Recordings'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Glasses connected'), findsNothing);
       final selector = find.byKey(const ValueKey('notebook_audio_source'));
       await tester.tap(selector);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Ray-Ban Meta microphone'));
+      await tester.tap(find.text('Input'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('notebook_audio_close')));
+      await tester.tap(find.text('Glasses'));
       await tester.pumpAndSettle();
-      recorder = _ConnectingGlassesRecorder();
-      await tester.tap(find.text('Recordings & Transcripts'));
-      await tester.pumpAndSettle();
-      expect(
-        find.byTooltip('Choose input · Ray-Ban Meta microphone'),
-        findsOneWidget,
+      await tester.fling(
+        find.byKey(const ValueKey('notebook_audio_drag_handle')),
+        const Offset(0, 120),
+        900,
       );
+      await tester.pumpAndSettle();
+      expect(find.byType(NotebookAudioSheet), findsNothing);
+      recorder = _ConnectingGlassesRecorder();
+      await tester.tap(find.text('Show Recordings'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Audio options · Glasses'), findsOneWidget);
       expect(calls.where((call) => call == 'armButton'), hasLength(1));
       hold.complete();
       await tester.pump();
@@ -422,51 +500,45 @@ void main() {
     expect(find.text('Audio source'), findsNothing);
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    expect(find.text('Phone microphone'), findsOneWidget);
-    expect(find.text('Ray-Ban Meta microphone'), findsNothing);
-    expect(find.byType(MenuItemButton), findsOneWidget);
+    await tester.tap(find.text('Input'));
+    await tester.pumpAndSettle();
+    expect(find.text('Phone Microphone'), findsOneWidget);
+    expect(find.text('Glasses'), findsNothing);
+    expect(find.text('Workshop headset'), findsNothing);
     headset = true;
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Workshop headset'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Choose input · Workshop headset'), findsOneWidget);
+    expect(find.byTooltip('Audio options · Workshop headset'), findsOneWidget);
     headset = false;
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Choose input · Phone microphone'), findsOneWidget);
+    expect(find.byTooltip('Audio options · Phone Microphone'), findsOneWidget);
     glasses = true;
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ray-Ban Meta microphone'));
+    await tester.tap(find.text('Input'));
     await tester.pumpAndSettle();
-    expect(
-      find.byTooltip('Choose input · Ray-Ban Meta microphone'),
-      findsOneWidget,
-    );
+    await tester.tap(find.text('Glasses'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Audio options · Glasses'), findsOneWidget);
     checkFailed = true;
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(
-      find.byTooltip('Choose input · Ray-Ban Meta microphone'),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('Audio options · Glasses'), findsOneWidget);
     checkFailed = false;
     glasses = false;
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(
-      find.byTooltip('Choose input · Ray-Ban Meta microphone'),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('Audio options · Glasses'), findsOneWidget);
     glasses = true;
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(
-      find.byTooltip('Choose input · Ray-Ban Meta microphone'),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('Audio options · Glasses'), findsOneWidget);
     await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Input'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Register glasses'));
     await tester.pumpAndSettle();
@@ -562,11 +634,37 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byTooltip('Outlines'), findsNothing);
-      expect(find.text('Recordings & Transcripts'), findsOneWidget);
+      expect(find.text('Audio'), findsOneWidget);
+      final sheet = find.byKey(const ValueKey('notebook_audio_sheet'));
+      expect(tester.getSize(sheet).height, 392);
+      final list = find.byKey(const ValueKey('notebook_audio_list'));
+      final record = find.byKey(const ValueKey('notebook_record_button'));
+      expect(tester.getRect(list).contains(tester.getCenter(record)), isTrue);
+      await tester.drag(
+        find.byKey(const ValueKey('notebook_audio_drag_handle')),
+        const Offset(0, -360),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sheet).height, 736);
       expect(find.byKey(const ValueKey('notebook_pages_tab')), findsNothing);
       await tester.tap(find.text('Audio Clip 1'));
       await tester.pumpAndSettle();
       expect(find.text('Marcus discussed the project.'), findsOneWidget);
+      final speedButton = find.widgetWithText(TextButton, '1.0×');
+      for (final control in [
+        speedButton,
+        find.widgetWithIcon(IconButton, Icons.replay_10_rounded),
+        find.byKey(const ValueKey('notebook_audio_play')),
+        find.widgetWithIcon(IconButton, Icons.forward_10_rounded),
+      ]) {
+        expect(tester.getSize(control), const Size.square(48));
+      }
+      await tester.drag(
+        find.byKey(const ValueKey('notebook_audio_drag_handle')),
+        const Offset(0, 360),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sheet).height, 392);
       expect(find.text('Summary'), findsNothing);
       expect(find.text('Generate Notes'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('notebook_audio_play')));
@@ -577,9 +675,14 @@ void main() {
       await tester.tap(find.byTooltip('Back 10 seconds'));
       await tester.pumpAndSettle();
       expect(player.lastSeek, Duration.zero);
-      await tester.tap(find.text('1.0×'));
-      await tester.pumpAndSettle();
-      expect(player.speed, 1.25);
+      for (final speed in [1.5, 2.0, .7, 1.0]) {
+        await tester.tap(find.text('${player.speed}×'));
+        await tester.pumpAndSettle();
+        expect(find.byType(MenuItemButton), findsNWidgets(4));
+        await tester.tap(find.widgetWithText(MenuItemButton, '$speed×'));
+        await tester.pumpAndSettle();
+        expect(player.speed, speed);
+      }
       await tester.tap(find.byTooltip('Search transcript'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Marcus');
@@ -684,9 +787,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Transcribe with Whisper'), findsOneWidget);
+      expect(find.text('Create a transcript'), findsNothing);
       expect(
         find.textContaining('Your computer transcribes this clip with Whisper'),
-        findsOneWidget,
+        findsNothing,
       );
       expect(transcriber.callCount, 0);
 
@@ -751,23 +855,37 @@ void main() {
 
     expect(player.loadedPath, recording.localPath);
     expect(player.playCalls, 1);
-    expect(find.text('Pause'), findsOneWidget);
+    expect(find.byTooltip('Pause'), findsOneWidget);
 
     player.emitPosition(const Duration(seconds: 3));
     await tester.pump();
     expect(find.text('00:03'), findsOneWidget);
 
+    final timeline = find.byKey(const ValueKey('notebook_audio_seek'));
+    final center = tester.getCenter(timeline);
+    final gesture = await tester.startGesture(center);
+    await gesture.moveBy(Offset(tester.getSize(timeline).width / 4, 0));
+    await tester.pump();
+    expect(player.lastSeek, isNull);
+    expect(find.text('00:04'), findsOneWidget);
+    await gesture.up();
+    await tester.pump();
+    expect(player.lastSeek!.inMilliseconds, inInclusiveRange(4000, 4999));
+    expect(find.byTooltip('Pause'), findsOneWidget);
+
+    player.notifier.value = player.notifier.value.copyWith(isLoading: true);
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('notebook_audio_play')));
     await tester.pump();
     expect(player.pauseCalls, 1);
-    expect(find.text('Play'), findsOneWidget);
-
-    final slider = tester.widget<Slider>(
-      find.byKey(const ValueKey('notebook_audio_seek')),
-    );
-    slider.onChanged!(4500);
+    player.notifier.value = player.notifier.value.copyWith(isLoading: false);
     await tester.pump();
-    expect(player.lastSeek, const Duration(milliseconds: 4500));
+    expect(find.byTooltip('Play'), findsOneWidget);
+
+    await tester.tapAt(center);
+    await tester.pump();
+    expect(player.lastSeek, const Duration(seconds: 3));
+    expect(player.playCalls, 1);
 
     await tester.tap(find.byKey(const ValueKey('notebook_audio_detail_back')));
     await tester.pump();
@@ -777,6 +895,7 @@ void main() {
   testWidgets('shows and persists Whisper text while recording', (
     tester,
   ) async {
+    final completedClips = <NotebookAudioRecording>[];
     final store = _MemoryAudioStore(<NotebookAudioRecording>[]);
     final transcriber = _FakeLiveTranscriptionService();
     final recorder = _FakeStreamingRecorder();
@@ -791,6 +910,7 @@ void main() {
             transcriptionService: transcriber,
             recorder: recorder,
             player: _FakeAudioPlayer(),
+            onRecorded: completedClips.add,
           ),
         ),
       ),
@@ -842,6 +962,8 @@ void main() {
 
     expect(store.recordings, hasLength(1));
     expect(transcriber.session.stopCalls, 1);
+    expect(completedClips.single.id, store.recordings.single.id);
+    expect(completedClips.single.transcript, transcriber.session.finalText);
     expect(transcriber.session.stopCompleted, isTrue);
     expect(transcriber.session.returnedText, transcriber.session.finalText);
     expect(store.upsertCalls, 1);

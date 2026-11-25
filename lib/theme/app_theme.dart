@@ -47,6 +47,15 @@ class AppColors {
   static Color surfaceOf(BuildContext context) =>
       isDark(context) ? surfaceDark : surface;
 
+  static const secondaryToolbarDark = Color(0xFF1B1C1E);
+  static const sheetOptionGroupDark = Color(0xFF2B2C2E);
+
+  static Color sheetGroupOf(BuildContext context) =>
+      isDark(context) ? sheetOptionGroupDark : subtleSurfaceOf(context);
+
+  static Color secondaryToolbarOf(BuildContext context) =>
+      isDark(context) ? secondaryToolbarDark : surface;
+
   static Color subtleSurfaceOf(BuildContext context) =>
       isDark(context) ? surfaceVariantDark : surfaceVariant;
 
@@ -76,6 +85,8 @@ class AppRadii {
 }
 
 class AppTheme {
+  static const fontFamily = 'Roobert';
+
   static ThemeData lightTheme = _buildTheme(Brightness.light);
   static ThemeData darkTheme = _buildTheme(Brightness.dark);
 
@@ -113,84 +124,84 @@ class AppTheme {
 
     final textTheme = TextTheme(
       displayLarge: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 57,
         fontWeight: FontWeight.w700,
         color: textPrimary,
         letterSpacing: -0.5,
       ),
       headlineLarge: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 32,
         fontWeight: FontWeight.w700,
         color: textPrimary,
         letterSpacing: -0.5,
       ),
       headlineMedium: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 24,
         fontWeight: FontWeight.w700,
         color: textPrimary,
       ),
       headlineSmall: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 20,
         fontWeight: FontWeight.w700,
         color: textPrimary,
       ),
       titleLarge: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 18,
         fontWeight: FontWeight.w700,
         color: textPrimary,
       ),
       titleMedium: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 16,
         fontWeight: FontWeight.w600,
         color: textPrimary,
       ),
       titleSmall: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 14,
         fontWeight: FontWeight.w600,
         color: textPrimary,
       ),
       bodyLarge: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 16,
         fontWeight: FontWeight.w400,
         color: textPrimary,
         height: 1.45,
       ),
       bodyMedium: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 14,
         fontWeight: FontWeight.w400,
         color: textPrimary,
         height: 1.45,
       ),
       bodySmall: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 12,
         fontWeight: FontWeight.w400,
         color: textSecondary,
         height: 1.35,
       ),
       labelLarge: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 14,
         fontWeight: FontWeight.w600,
         color: textPrimary,
       ),
       labelMedium: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 12,
         fontWeight: FontWeight.w600,
         color: textSecondary,
       ),
       labelSmall: TextStyle(
-        fontFamily: 'Inter',
+        fontFamily: AppTheme.fontFamily,
         fontSize: 11,
         fontWeight: FontWeight.w600,
         color: textSecondary,
@@ -205,7 +216,7 @@ class AppTheme {
       scaffoldBackgroundColor: background,
       canvasColor: surface,
       dividerColor: border,
-      fontFamily: 'Inter',
+      fontFamily: AppTheme.fontFamily,
       textTheme: textTheme,
       appBarTheme: AppBarTheme(
         backgroundColor: surface,
@@ -218,7 +229,7 @@ class AppTheme {
             isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         shape: Border(bottom: BorderSide(color: border, width: 1)),
         titleTextStyle: TextStyle(
-          fontFamily: 'Inter',
+          fontFamily: AppTheme.fontFamily,
           fontSize: 18,
           fontWeight: FontWeight.w700,
           color: textPrimary,
@@ -244,7 +255,7 @@ class AppTheme {
             borderRadius: BorderRadius.circular(AppRadii.control),
           ),
           textStyle: const TextStyle(
-            fontFamily: 'Inter',
+            fontFamily: AppTheme.fontFamily,
             fontSize: 15,
             fontWeight: FontWeight.w600,
           ),
@@ -300,9 +311,9 @@ class AppTheme {
           horizontal: 16,
           vertical: 14,
         ),
-        labelStyle: TextStyle(color: textSecondary, fontFamily: 'Inter'),
-        hintStyle: TextStyle(color: textDisabled, fontFamily: 'Inter'),
-        errorStyle: TextStyle(color: error, fontFamily: 'Inter'),
+        labelStyle: TextStyle(color: textSecondary, fontFamily: AppTheme.fontFamily),
+        hintStyle: TextStyle(color: textDisabled, fontFamily: AppTheme.fontFamily),
+        errorStyle: TextStyle(color: error, fontFamily: AppTheme.fontFamily),
       ),
       navigationBarTheme: NavigationBarThemeData(
         height: 72,
@@ -319,14 +330,14 @@ class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return TextStyle(
-              fontFamily: 'Inter',
+              fontFamily: AppTheme.fontFamily,
               fontSize: 12,
               fontWeight: FontWeight.w700,
               color: primary,
             );
           }
           return TextStyle(
-            fontFamily: 'Inter',
+            fontFamily: AppTheme.fontFamily,
             fontSize: 12,
             fontWeight: FontWeight.w500,
             color: textSecondary,
@@ -347,7 +358,7 @@ class AppTheme {
         backgroundColor: surfaceVariant,
         selectedColor: primarySoft,
         labelStyle: TextStyle(
-          fontFamily: 'Inter',
+          fontFamily: AppTheme.fontFamily,
           fontSize: 13,
           color: textPrimary,
         ),
@@ -383,7 +394,7 @@ class AppTheme {
       bottomSheetTheme: BottomSheetThemeData(
         dragHandleColor: border,
         dragHandleSize: const Size(40, 4),
-        backgroundColor: surface,
+        backgroundColor: isDark ? AppColors.secondaryToolbarDark : surface,
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(

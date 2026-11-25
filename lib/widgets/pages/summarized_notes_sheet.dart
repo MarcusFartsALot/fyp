@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../../data/ai_notes.dart';
 import '../../services/summarized_notes_store.dart';
 import '../../theme/app_theme.dart';
+import '../common/jm_sheet_navigation.dart';
 import '../common/jm_surface_card.dart';
 import '../notebook/notebook_tool_sheets.dart';
 
@@ -15,17 +16,19 @@ class SummarizedNotesSheet extends StatefulWidget {
     required this.documentId,
     required this.store,
     required this.onAdd,
+    this.selectedNote,
   });
   final String userId, documentId;
   final SummarizedNotesStore store;
-  final Future<void> Function(AiNotesResult) onAdd;
+  final Future<void> Function(BuildContext, AiNotesResult) onAdd;
+  final SummarizedNote? selectedNote;
   @override
   State<SummarizedNotesSheet> createState() => _SummarizedNotesSheetState();
 }
 
 class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
   List<SummarizedNote> _notes = [];
-  SummarizedNote? _selected;
+  late SummarizedNote? _selected = widget.selectedNote;
   bool _loading = true, _adding = false, _deleting = false;
   bool _added = false;
   AiNotesResult? _pendingInsertion;
@@ -34,7 +37,26 @@ class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
   @override
   void initState() {
     super.initState();
-    _load();
+    if (_selected == null) {
+      _load();
+    } else {
+      _loading = false;
+    }
+  }
+
+  Future<void> _open(SummarizedNote note) async {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    await pushJmSheetPage<void>(
+      context,
+      (_) => SummarizedNotesSheet(
+        userId: widget.userId,
+        documentId: widget.documentId,
+        store: widget.store,
+        onAdd: widget.onAdd,
+        selectedNote: note,
+      ),
+    );
+    if (mounted) await _load();
   }
 
   Future<void> _load() async {
@@ -67,7 +89,7 @@ class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
         modelUsed: result.modelUsed,
         promptVersion: result.promptVersion,
       );
-      await widget.onAdd(_pendingInsertion!);
+      await widget.onAdd(context, _pendingInsertion!);
       _pendingInsertion = null;
       final added = SummarizedNote(
         userId: note.userId,
@@ -77,10 +99,6 @@ class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
       );
       if (mounted) {
         setState(() {
-          _notes = [
-            for (final item in _notes)
-              if (item.result.jobId == note.result.jobId) added else item,
-          ];
           _selected = added;
           _added = true;
         });
@@ -131,9 +149,12 @@ class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
       if (confirmed != true) return;
       await widget.store.remove(note);
       if (mounted) {
+        if (_selected != null) {
+          Navigator.pop(context);
+          return;
+        }
         setState(() {
           _notes.removeWhere((item) => item.result.jobId == note.result.jobId);
-          if (_selected?.result.jobId == note.result.jobId) _selected = null;
           _pendingInsertion = null;
           _added = false;
           _error = null;
@@ -151,109 +172,101 @@ class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => NotebookSettingsSheet(
-    title: 'Summarized Notes',
-    showBackButton: true,
-    onBack: () {
-      if (_adding || _deleting) return;
-      if (_selected == null) {
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_adding && !_deleting,
+    child: NotebookSettingsSheet(
+      title: 'Summarized Notes',
+      embedded: true,
+      showBackButton: true,
+      onBack: () {
+        if (_adding || _deleting) return;
         Navigator.pop(context);
-        return;
-      }
-      setState(() {
-        _selected = null;
-        _pendingInsertion = null;
-        _added = false;
-        _error = null;
-      });
-    },
-    children: [
-      if (_loading) const LinearProgressIndicator(),
-      if (!_loading && _notes.isEmpty && _error == null)
-        const JMSurfaceCard(
-          child: Column(
-            children: [
-              JMIconBadge(icon: Icons.auto_awesome_outlined),
-              SizedBox(height: 12),
-              Text('No summarized notes yet'),
-              SizedBox(height: 6),
-              Text(
-                'Generate notes from images or audio to save them here.',
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      if (_selected case final note?) ...[
-        for (final block in note.result.blocks)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: SelectableText(
-              '${block.kind == AiNoteKind.bullet ? '• ' : ''}${block.plainText}',
-              style: switch (block.kind) {
-                AiNoteKind.title => Theme.of(context).textTheme.titleLarge,
-                AiNoteKind.heading || AiNoteKind.subheading =>
-                  Theme.of(context).textTheme.titleMedium,
-                _ => Theme.of(context).textTheme.bodyMedium,
-              },
-            ),
-          ),
-        FilledButton.icon(
-          onPressed: _adding || _deleting ? null : _add,
-          icon: const Icon(Icons.note_add_outlined),
-          label: Text(_adding ? 'Adding…' : 'Add to document'),
-        ),
-        if (_added)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text(
-              'Notes added',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.success),
-            ),
-          ),
-        TextButton.icon(
-          onPressed: _adding || _deleting ? null : () => _delete(note),
-          icon: const Icon(Icons.delete_outline_rounded),
-          label: const Text('Delete summary'),
-          style: TextButton.styleFrom(foregroundColor: AppColors.error),
-        ),
-      ] else
-        for (final note in _notes)
+      },
+      children: [
+        if (_loading) const LinearProgressIndicator(),
+        if (!_loading && _selected == null && _notes.isEmpty && _error == null)
           JMSurfaceCard(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: EdgeInsets.zero,
-            onTap:
-                _adding || _deleting
-                    ? null
-                    : () => setState(() {
-                      _selected = note;
-                      _pendingInsertion = null;
-                      _added = false;
-                      _error = null;
-                    }),
-            child: ListTile(
-              leading: const JMIconBadge(icon: Icons.description_outlined),
-              title: Text(
-                note.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                '${DateFormat('d MMM yyyy · h:mm a').format(note.createdAt.toLocal())}${note.added ? ' · Added' : ''}',
-              ),
-              trailing: IconButton(
-                tooltip: 'Delete summary',
-                onPressed: _adding || _deleting ? null : () => _delete(note),
-                icon: const Icon(Icons.delete_outline_rounded),
-              ),
+            color: AppColors.sheetGroupOf(context),
+            child: const Column(
+              children: [
+                JMIconBadge(icon: Icons.auto_awesome_outlined),
+                SizedBox(height: 12),
+                Text('No summarized notes yet'),
+                SizedBox(height: 6),
+                Text(
+                  'Generate notes from images or audio to save them here.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
             ),
           ),
-      if (_error != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Text(_error!, style: const TextStyle(color: AppColors.error)),
-        ),
-    ],
+        if (_selected case final note?) ...[
+          for (final block in note.result.blocks)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SelectableText(
+                '${block.kind == AiNoteKind.bullet ? '• ' : ''}${block.plainText}',
+                style: switch (block.kind) {
+                  AiNoteKind.title => Theme.of(context).textTheme.titleLarge,
+                  AiNoteKind.heading || AiNoteKind.subheading =>
+                    Theme.of(context).textTheme.titleMedium,
+                  _ => Theme.of(context).textTheme.bodyMedium,
+                },
+              ),
+            ),
+          FilledButton.icon(
+            onPressed: _adding || _deleting ? null : _add,
+            icon: const Icon(Icons.note_add_outlined),
+            label: Text(_adding ? 'Adding…' : 'Add to document'),
+          ),
+          if (_added)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'Notes added',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.success),
+              ),
+            ),
+          TextButton.icon(
+            onPressed: _adding || _deleting ? null : () => _delete(note),
+            icon: const Icon(Icons.delete_outline_rounded),
+            label: const Text('Delete summary'),
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+          ),
+        ] else
+          for (final note in _notes)
+            JMSurfaceCard(
+              color: AppColors.sheetGroupOf(context),
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: EdgeInsets.zero,
+              onTap: _adding || _deleting ? null : () => _open(note),
+              child: ListTile(
+                leading: const JMIconBadge(icon: Icons.description_outlined),
+                title: Text(
+                  note.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${DateFormat('d MMM yyyy · h:mm a').format(note.createdAt.toLocal())}${note.added ? ' · Added' : ''}',
+                ),
+                trailing: IconButton(
+                  tooltip: 'Delete summary',
+                  onPressed: _adding || _deleting ? null : () => _delete(note),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+              ),
+            ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: AppColors.error),
+            ),
+          ),
+      ],
+    ),
   );
 }

@@ -9,6 +9,7 @@ import '../../services/qwen_notes_service.dart';
 import '../../data/ai_notes.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../data/notebook_audio_recording.dart';
+import 'notebook_audio_timeline.dart';
 import 'notebook_tool_sheets.dart';
 
 typedef NotebookNoteSource = ({String title, String text});
@@ -100,7 +101,7 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
     });
     try {
       await _player?.stop();
-      if (!mounted) return;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       if (widget.selectOnly) {
         Navigator.pop(context, input);
         return;
@@ -131,7 +132,9 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
         for (final i in selected)
           if (recordings[i] != null) recordings[i]!,
       ]);
-      if (mounted) Navigator.pop(context, notes);
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, notes);
+      }
     } catch (e) {
       if (mounted) {
         setState(
@@ -211,7 +214,10 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       radius: AppRadii.control,
-      color: included ? AppColors.primarySoftOf(context) : null,
+      color:
+          included
+              ? AppColors.primarySoftOf(context)
+              : AppColors.sheetGroupOf(context),
       borderColor: included ? Theme.of(context).colorScheme.primary : null,
       onTap: busy ? null : () => _select(index),
       child: Column(
@@ -332,17 +338,12 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
             },
           ),
           if (active && duration > Duration.zero)
-            Slider(
-              label: _time(playback.position),
-              value: playback.position.inMilliseconds.toDouble().clamp(
-                0,
-                duration.inMilliseconds.toDouble(),
-              ),
-              max: duration.inMilliseconds.toDouble(),
-              onChanged:
-                  busy || _previewBusy
-                      ? null
-                      : (value) => _seek(Duration(milliseconds: value.round())),
+            NotebookAudioTimeline(
+              key: ValueKey(clip.localPath),
+              position: playback.position,
+              duration: duration,
+              formatTime: _time,
+              onSeek: busy || _previewBusy ? null : _seek,
             ),
         ],
       ),
@@ -410,7 +411,7 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
       if (loading) const LinearProgressIndicator(),
       if (!loading && sources.isEmpty)
         const Text(
-          'Your transcribed recordings will appear here\nAdd one in Recordings & transcripts to get started',
+          'Your transcribed recordings will appear here\nAdd one in Audio to get started',
         ),
       if (_player case final player?)
         ValueListenableBuilder<NotebookAudioPlaybackState>(

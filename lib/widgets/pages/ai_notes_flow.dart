@@ -7,20 +7,27 @@ import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
     show MultiImagePickerOptions;
 import 'package:permission_handler/permission_handler.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../config/ai_notes_config.dart';
 import '../../data/ai_notes.dart';
 import '../../data/capture_history.dart';
 import '../../data/notebook_audio_recording.dart';
 import '../../services/ai_image_batch.dart';
+import '../../theme/app_theme.dart';
 import '../../services/ai_notes_client.dart';
 import '../../services/ai_notes_connection.dart';
 import '../../services/glasses_capture_service.dart';
 import '../../services/summarized_notes_store.dart';
-import '../../services/qwen_notes_service.dart';
-import '../common/jm_bottom_sheet.dart';
-import '../common/jm_surface_card.dart';
+import '../../services/notebook_audio_storage.dart';
+import '../../services/notebook_audio_player.dart';
+import '../../services/notebook_audio_service.dart';
+import '../../services/remote_whisper_service.dart';
+import '../../services/transcription_session_service.dart';
+import '../notebook/notebook_audio_clip_row.dart';
+import '../notebook/notebook_audio_sheet.dart';
+import 'glasses_recording_host.dart';
+import '../common/jm_sheet_navigation.dart';
+import '../common/notebook_draggable_sheet.dart';
 import '../notebook/notebook_ai_sheet.dart';
 import '../notebook/notebook_tool_sheets.dart';
 import 'ai_notes_comparison_screen.dart';
@@ -44,20 +51,21 @@ PageRoute<T> _fadeRoute<T>(WidgetBuilder builder) => PageRouteBuilder<T>(
 class AiNotesFlow {
   AiNotesFlow({
     required this.session,
-    this.audioBuilder,
+    this.sourcesBuilder,
     SummarizedNotesStore? notesStore,
   }) : notesStore = notesStore ?? LocalSummarizedNotesStore();
   final SummarizedNotesStore notesStore;
-  final Widget Function(String documentId)? audioBuilder;
+  final Widget Function(AiNotesScreen screen)? sourcesBuilder;
   final AiNotesSession? Function() session;
   bool _running = false;
 
   Future<void> run(
     BuildContext context, {
     required String documentId,
+    bool isTextDocument = false,
     required String userId,
     required String title,
-    required Future<void> Function(AiNotesResult) onSave,
+    required Future<void> Function(BuildContext, AiNotesResult) onSave,
   }) async {
     if (_running) return;
     if (session()?.userId != userId) {
@@ -91,196 +99,138 @@ class AiNotesFlow {
       checkOwner();
     }
 
-    Future<void> showSummaries() async {
+    Future<void> showSummaries(BuildContext menu) async {
       checkOwner();
-      if (!context.mounted) return;
-      await showNotebookSheet<void>(
-        context,
-        SummarizedNotesSheet(
+      await pushJmSheetPage<void>(
+        menu,
+        (_) => SummarizedNotesSheet(
           userId: userId,
           documentId: documentId,
           store: notesStore,
-          onAdd: (result) async {
+          onAdd: (detail, result) async {
             checkOwner();
-            await onSave(result);
+            await onSave(detail, result);
           },
         ),
       );
     }
 
-    try {
-      while (true) {
-        if (!context.mounted) return;
-        final choice = await showJMBottomSheet<String>(
-          context: context,
-          isScrollControlled: true,
-          builder: (sheet) {
-            Widget option(
-              String value,
-              IconData icon,
-              String label, [
-              String? description,
-            ]) => JMSurfaceCard(
-              padding: EdgeInsets.zero,
-              onTap: () => Navigator.pop(sheet, value),
-              child: ListTile(
-                minTileHeight: 80,
-                leading: JMIconBadge(icon: icon),
-                title: Text(label),
-                subtitle: description == null ? null : Text(description),
-                trailing: const Icon(Icons.chevron_right),
-              ),
-            );
+    final audioId = isTextDocument ? 'textdoc_$documentId' : documentId;
+    Future<void> chooseSources(BuildContext menu) async {
+      var saved = false;
+      final screen = AiNotesScreen(
+        documentId: documentId,
+        recordingNotebookId: audioId,
+        isTextDocument: isTextDocument,
+        userId: userId,
+        title: title,
+        session: session,
+        onSave: (result) async {
+          await saveGenerated(result);
+          saved = true;
+        },
+      );
+      await Navigator.of(
+        context,
+      ).push<void>(_fadeRoute((_) => sourcesBuilder?.call(screen) ?? screen));
+      if (saved && menu.mounted) await showSummaries(menu);
+    }
 
-            return NotebookSettingsSheet(
-              title: 'AI summarize',
-              children: [
-                option(
-                  'images',
-                  Icons.photo_library_outlined,
-                  'From images',
-                  'Take a photo or choose from your gallery',
-                ),
-                const SizedBox(height: 12),
-                option(
-                  'summaries',
-                  Icons.description_outlined,
-                  'Summarized Notes',
-                  'Review and add saved notes',
-                ),
-                const SizedBox(height: 12),
-                option(
-                  'audio',
-                  Icons.mic_none_rounded,
-                  'Choose from recordings',
-                  'Use a saved transcript',
-                ),
-                const SizedBox(height: 12),
-                option(
-                  'comparison',
-                  Icons.compare_arrows_rounded,
-                  'Comparison',
-                  'Compare BART and Qwen on the same text',
-                ),
-              ],
-            );
-          },
-        );
-        if (choice == null || !context.mounted) return;
-        checkOwner();
-        if (choice == 'comparison') {
-          await Navigator.of(context).push<void>(
-            _fadeRoute(
-              (_) => AiNotesComparisonScreen(
-                documentId: documentId,
-                userId: userId,
-                title: title,
-                session: session,
-                pickImages:
-                    (context) => Navigator.of(context).push<String>(
-                      _fadeRoute(
-                        (_) => AiNotesScreen(
-                          documentId: documentId,
-                          userId: userId,
-                          title: title,
-                          session: session,
-                          onSave: null,
-                        ),
-                      ),
-                    ),
-                pickRecordings:
-                    (context) => showNotebookSheet<String>(
-                      context,
-                      NotebookAiSheet(
-                        notebookId: documentId,
-                        pageText: const [],
-                        selectOnly: true,
-                      ),
-                    ),
-              ),
-            ),
-          );
-          continue;
-        }
-        if (choice == 'summaries') {
-          await showSummaries();
-          continue;
-        }
-        if (choice == 'audio') {
-          final jobId = const Uuid().v4();
-          AiNotesResult? generatedAudio;
-          var saved = false;
-          Future<void> saveAudio(
-            String notes,
-            List<NotebookAudioRecording> selectedClips,
-          ) async {
-            await saveGenerated(
-              AiNotesResult(
-                jobId: generatedAudio?.jobId ?? jobId,
-                documentId: documentId,
-                markdown: notes,
-                sourceCount: selectedClips.length,
-                modelUsed: generatedAudio?.modelUsed ?? 'Qwen',
-                promptVersion: generatedAudio?.promptVersion,
-                sources: [
-                  for (final clip in selectedClips)
-                    CaptureSource(
-                      path: clip.localPath,
-                      text: clip.transcript!.trim(),
-                      kind: 'audio',
-                      capturedAt: clip.createdAt,
-                      durationSeconds:
-                          (clip.durationMilliseconds / 1000).ceil(),
-                    ),
-                ],
-              ),
-            );
-            saved = true;
-          }
-
-          final notes = await showNotebookSheet<String>(
-            context,
-            audioBuilder?.call(documentId) ??
-                NotebookAiSheet(
-                  notebookId: documentId,
-                  pageText: const [],
-                  generateNotes: (text) async {
-                    generatedAudio = await summarizeTranscript(
+    Future<void> compare(BuildContext _) async {
+      await Navigator.of(context).push<void>(
+        _fadeRoute(
+          (_) => AiNotesComparisonScreen(
+            documentId: documentId,
+            userId: userId,
+            title: title,
+            session: session,
+            pickImages:
+                (context) => Navigator.of(context).push<String>(
+                  _fadeRoute(
+                    (_) => AiNotesScreen(
                       documentId: documentId,
-                      title: title,
-                      text: text,
                       userId: userId,
+                      title: title,
                       session: session,
-                    );
-                    return generatedAudio!.markdown;
-                  },
-                  onGenerated: saveAudio,
+                      onSave: null,
+                    ),
+                  ),
                 ),
-          );
-          if (notes == null || notes.trim().isEmpty || !context.mounted) {
-            continue;
-          }
-          if (!saved) await saveAudio(notes, []);
-          await showSummaries();
-          continue;
-        }
-        var savedImages = false;
-        await Navigator.of(context).push<void>(
-          _fadeRoute(
-            (_) => AiNotesScreen(
-              documentId: documentId,
-              userId: userId,
-              title: title,
-              session: session,
-              onSave: (result) async {
-                await saveGenerated(result);
-                savedImages = true;
-              },
-            ),
+            pickRecordings:
+                (context) => showNotebookSheet<String>(
+                  context,
+                  NotebookAiSheet(
+                    notebookId: audioId,
+                    pageText: const [],
+                    selectOnly: true,
+                  ),
+                ),
           ),
-        );
-        if (savedImages && context.mounted) await showSummaries();
-      }
+        ),
+      );
+    }
+
+    try {
+      var opening = false;
+      final failure = await showNotebookSheet<(Object, StackTrace)>(
+        context,
+        Builder(
+          builder:
+              (host) => NotebookDraggableSheet(
+                panelKey: const ValueKey('summarize_notes_sheet'),
+                handleKey: const ValueKey('summarize_notes_handle'),
+                body: JmSheetNavigator(
+                  initialBuilder: (menu) {
+                    Widget option(
+                      IconData icon,
+                      String label,
+                      Future<void> Function(BuildContext) open,
+                    ) => NotebookMenuOption(
+                      icon: Icon(icon),
+                      title: label,
+                      onTap: () async {
+                        if (opening) return;
+                        opening = true;
+                        try {
+                          checkOwner();
+                          await open(menu);
+                        } catch (error, stack) {
+                          if (host.mounted &&
+                              ModalRoute.of(host)?.isCurrent == true) {
+                            Navigator.pop(host, (error, stack));
+                          }
+                        } finally {
+                          opening = false;
+                        }
+                      },
+                    );
+                    return NotebookSettingsSheet(
+                      title: 'Summarize Notes',
+                      embedded: true,
+                      children: [
+                        option(
+                          Icons.auto_awesome_outlined,
+                          'Generate Study Notes',
+                          chooseSources,
+                        ),
+                        option(
+                          Icons.description_outlined,
+                          'Summarize Notes',
+                          showSummaries,
+                        ),
+                        option(
+                          Icons.compare_arrows_rounded,
+                          'AI Comparison',
+                          compare,
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+        ),
+      );
+      if (failure != null) Error.throwWithStackTrace(failure.$1, failure.$2);
     } finally {
       _running = false;
     }
@@ -295,6 +245,9 @@ class AiNotesScreen extends StatefulWidget {
     required this.title,
     required this.session,
     required this.onSave,
+    this.recordingNotebookId,
+    this.isTextDocument = false,
+    this.audioStore,
     this.batch,
     this.clientFactory,
     this.endpoint,
@@ -302,6 +255,9 @@ class AiNotesScreen extends StatefulWidget {
   final String documentId, userId, title;
   final AiNotesSession? Function() session;
   final Future<void> Function(AiNotesResult)? onSave;
+  final String? recordingNotebookId;
+  final bool isTextDocument;
+  final NotebookAudioStore? audioStore;
   final AiImageBatch? batch;
   final AiNotesClient Function(Uri)? clientFactory;
   final Uri? endpoint;
@@ -309,9 +265,194 @@ class AiNotesScreen extends StatefulWidget {
   State<AiNotesScreen> createState() => _AiNotesScreenState();
 }
 
+typedef _SourceRef = ({String id, bool isAudio});
+
+_SourceRef _imageRef(String path) => (id: path, isAudio: false);
+_SourceRef _audioRef(String id) => (id: id, isAudio: true);
+
 class _AiNotesScreenState extends State<AiNotesScreen> {
   late final _batch = widget.batch ?? AiImageBatch();
   final _picker = ImagePicker();
+  late final _store = widget.audioStore ?? LocalNotebookAudioStore();
+  final _queue = <_SourceRef>[];
+  List<NotebookAudioRecording> _clips = [];
+  bool _loadingClips = false;
+  String? _loadError;
+  bool get _combined => widget.recordingNotebookId != null;
+  bool get _hasSources => _queue.isNotEmpty;
+  NotebookAudioPlayerController? _player;
+
+  @override
+  void initState() {
+    super.initState();
+    _queue.addAll(_batch.paths.map(_imageRef));
+    if (_combined) _loadClips();
+  }
+
+  Future<void> _loadClips() async {
+    if (_loadingClips) return;
+    setState(() {
+      _loadingClips = true;
+      _loadError = null;
+    });
+    try {
+      final clips = await _store.load(widget.recordingNotebookId!);
+      if (mounted) {
+        setState(() {
+          _clips = clips;
+          final ids = clips.map((clip) => clip.id).toSet();
+          _queue.removeWhere(
+            (source) => source.isAudio && !ids.contains(source.id),
+          );
+          _reset();
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadError = 'Could not load recordings');
+    } finally {
+      if (mounted) setState(() => _loadingClips = false);
+    }
+  }
+
+  Future<void> _openAudio() async {
+    if (_adding || _busy || _loadingClips) return;
+    setState(() => _adding = true);
+    try {
+      await _player?.stop();
+      if (!mounted) return;
+      await GlassesRecordingHost.openAudioPanel(context, (connection) async {
+        await showNotebookSheet<void>(
+          context,
+          NotebookAudioSheet(
+            notebookId: widget.recordingNotebookId!,
+            isTextDocument: widget.isTextDocument,
+            connection: connection,
+            store: _store,
+            onRecorded: (clip) {
+              if (!mounted || _cancelled) return;
+              setState(() {
+                _clips = [clip, ..._clips.where((item) => item.id != clip.id)];
+                final source = _audioRef(clip.id);
+                if (!_queue.contains(source)) _queue.add(source);
+                _reset();
+              });
+            },
+          ),
+        );
+      });
+      if (mounted) await _loadClips();
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Could not open Audio. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
+  }
+
+  bool _previewBusy = false;
+  Future<void> _preview(NotebookAudioRecording clip) async {
+    if (_previewBusy || _busy || _adding) return;
+    setState(() => _previewBusy = true);
+    try {
+      final player = _player ??= JustAudioNotebookAudioPlayerController();
+      if (player.state.value.localPath == clip.localPath &&
+          player.state.value.isPlaying) {
+        await player.pause();
+      } else {
+        await player.load(
+          localPath: clip.localPath,
+          fallbackDuration: clip.duration,
+        );
+        if (mounted && !_busy && !_adding) await player.play();
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not play this recording');
+    } finally {
+      if (mounted) setState(() => _previewBusy = false);
+    }
+  }
+
+  void _toggleSource(_SourceRef source) {
+    if (_busy || _adding) return;
+    setState(() {
+      if (!_queue.remove(source)) _queue.add(source);
+      _reset();
+    });
+  }
+
+  Widget _audioSection(Map<_SourceRef, int> positions) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Audio recordings',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          TextButton.icon(
+            onPressed: _adding || _busy || _loadingClips ? null : _openAudio,
+            style: TextButton.styleFrom(
+              backgroundColor: AppColors.primarySoftOf(context),
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+            ),
+            icon: const Icon(Icons.add),
+            label: const Text('Add audio'),
+          ),
+        ],
+      ),
+      if (_loadingClips)
+        const LinearProgressIndicator()
+      else if (_loadError != null)
+        TextButton(onPressed: _loadClips, child: Text('$_loadError · Retry'))
+      else if (_clips.isEmpty)
+        const Text('No recordings yet')
+      else
+        for (final clip in _clips)
+          NotebookAudioClipRow(
+            clip: clip,
+            selecting: true,
+            checked: positions.containsKey(_audioRef(clip.id)),
+            selectionPosition: positions[_audioRef(clip.id)] ?? 0,
+            preview:
+                _player == null
+                    ? _previewButton(clip, false)
+                    : ValueListenableBuilder<NotebookAudioPlaybackState>(
+                      valueListenable: _player!.state,
+                      builder:
+                          (_, state, __) => _previewButton(
+                            clip,
+                            state.localPath == clip.localPath &&
+                                state.isPlaying,
+                          ),
+                    ),
+            onTap:
+                _adding || _busy
+                    ? null
+                    : () => _toggleSource(_audioRef(clip.id)),
+          ),
+    ],
+  );
+
+  Widget _previewButton(
+    NotebookAudioRecording clip,
+    bool playing,
+  ) => IconButton(
+    style: IconButton.styleFrom(
+      backgroundColor: AppColors.primarySoftOf(context),
+      foregroundColor: Theme.of(context).colorScheme.onSurface,
+    ),
+    tooltip:
+        '${playing ? 'Pause' : 'Play'} ${clip.title} · '
+        '${clip.duration.inMinutes}:${(clip.duration.inSeconds % 60).toString().padLeft(2, '0')}'
+        '${clip.hasTranscript ? '' : ' · Transcription needed'}',
+    onPressed: _previewBusy || _adding || _busy ? null : () => _preview(clip),
+    icon: Icon(
+      playing ? Icons.pause_circle_outline : Icons.play_circle_outline,
+    ),
+  );
   late final _androidGallery =
       ImagePickerAndroid()..useAndroidPhotoPicker = true;
   AiNotesClient? _client;
@@ -332,6 +473,7 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
   @override
   void dispose() {
     _cancelled = true;
+    unawaited(_player?.dispose());
     unawaited(_connection?.close() ?? Future<void>.value());
     final decision = _exitDecision;
     if (decision != null && !decision.isCompleted) decision.complete(true);
@@ -396,8 +538,14 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
         paths = await _pickGallery(remaining);
       }
       if (!mounted || _cancelled || paths.isEmpty) return;
+      final firstAdded = _batch.paths.length;
       await _batch.add(paths, source: source);
-      if (mounted) setState(_reset);
+      if (mounted) {
+        setState(() {
+          _queue.addAll(_batch.paths.skip(firstAdded).map(_imageRef));
+          _reset();
+        });
+      }
     } catch (error) {
       if (mounted) {
         setState(
@@ -446,24 +594,30 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
   Future<void> _leave() async {
     if (_leaving || _saving) return;
     _leaving = true;
-    if (_busy || _batch.paths.isNotEmpty || _adding) {
+    if (_busy || _hasSources || _batch.paths.isNotEmpty || _adding) {
       final decision = _exitDecision = Completer<bool>();
       final discard = await showDialog<bool>(
         context: context,
         builder:
             (dialog) => AlertDialog(
+              backgroundColor: AppColors.secondaryToolbarOf(dialog),
+              surfaceTintColor: Colors.transparent,
               title: Text(
                 _busy ? 'Stop generating notes?' : 'Leave AI study notes?',
               ),
-              content: const Text(
-                'This request will be discarded\nYour gallery photos will stay on your phone',
-              ),
               actions: [
                 TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(dialog).colorScheme.onSurface,
+                  ),
                   onPressed: () => Navigator.pop(dialog, false),
                   child: const Text('Keep working'),
                 ),
                 FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primarySoftOf(dialog),
+                    foregroundColor: Theme.of(dialog).colorScheme.onSurface,
+                  ),
                   onPressed: () => Navigator.pop(dialog, true),
                   child: const Text('Discard request'),
                 ),
@@ -491,7 +645,7 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
   }
 
   Future<void> _generate() async {
-    if (_busy || _adding || _batch.paths.isEmpty) return;
+    if (_busy || _adding || _loadingClips || !_hasSources) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -502,6 +656,7 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
           'Your account changed\nReopen AI study notes',
         );
       }
+      await _player?.stop();
       final save = widget.onSave;
       if (save == null) {
         _sources ??= await _recognize();
@@ -537,13 +692,91 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
         _client = await _connection!.connect(endpoints);
       }
       if (_result == null) {
-        _sources ??= await _recognize();
-        if (_cancelled) throw const AiNotesCancelled();
-        _result = await _client!.summarize(
+        final selectedImages = [
+          for (final source in _queue)
+            if (!source.isAudio) source.id,
+        ];
+        _sources ??=
+            selectedImages.isEmpty
+                ? <String>[]
+                : await _recognize(selectedImages);
+        final images = {
+          for (final image in _batch.captureSources(
+            _sources!,
+            imagePaths: selectedImages,
+          ))
+            image.path: image,
+        };
+        final clips = {for (final clip in _clips) clip.id: clip};
+        final captures = <CaptureSource>[];
+        final whisper =
+            _queue.any(
+                  (source) =>
+                      source.isAudio && !clips[source.id]!.hasTranscript,
+                )
+                ? RemoteWhisperTranscriptionService(
+                  configuration: TranscriptionSessionService().create,
+                )
+                : null;
+        try {
+          for (final source in _queue) {
+            _checkGenerationOwner();
+            if (!source.isAudio) {
+              captures.add(images[source.id]!);
+              continue;
+            }
+            var clip = clips[source.id]!;
+            if (!clip.hasTranscript) {
+              try {
+                clip = await NotebookAudioRepository(
+                  store: _store,
+                  transcriptionService: whisper!,
+                ).transcribe(clip);
+              } on NotebookAudioTranscriptionFailure {
+                throw AiNotesException(
+                  'Could not transcribe "${clip.title}". Retry or deselect the recording.',
+                );
+              }
+            }
+            captures.add(
+              CaptureSource(
+                kind: 'audio',
+                path: clip.localPath,
+                text: clip.transcript!.trim(),
+                capturedAt: clip.createdAt,
+                durationSeconds: (clip.durationMilliseconds / 1000).ceil(),
+              ),
+            );
+          }
+        } finally {
+          await whisper?.dispose();
+        }
+        _checkGenerationOwner();
+        final request = <String>[];
+        for (final capture in captures) {
+          for (var offset = 0; offset < capture.text.length;) {
+            var end = (offset + 40000).clamp(0, capture.text.length);
+            if (end < capture.text.length &&
+                capture.text.codeUnitAt(end) >= 0xdc00 &&
+                capture.text.codeUnitAt(end) <= 0xdfff) {
+              end--;
+            }
+            request.add(capture.text.substring(offset, end));
+            offset = end;
+          }
+        }
+        if (request.length > AiNotesConfig.maxImages ||
+            request.fold<int>(0, (n, text) => n + text.length) > 180000) {
+          throw const AiNotesException(
+            'Too much source material. Choose fewer images or recordings.',
+          );
+        }
+        final generated = await _client!.summarize(
           documentId: widget.documentId,
           title: widget.title,
-          sources: _sources!,
+          sources: request,
         );
+        _result = generated.withSources(captures);
       }
       final decision = _exitDecision;
       if (decision != null && await decision.future) return;
@@ -555,7 +788,7 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
         );
       }
       setState(() => _saving = true);
-      await save(_result!.withSources(_batch.captureSources(_sources!)));
+      await save(_result!);
       await _connection!.close();
       if (mounted && !_cancelled) {
         // Retain the generation view throughout the route's outgoing fade.
@@ -588,12 +821,30 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
     }
   }
 
-  Future<List<String>> _recognize() => _batch.recognize(
-    cancelled: () => _cancelled || widget.session()?.userId != widget.userId,
-  );
+  void _checkGenerationOwner() {
+    if (_cancelled) throw const AiNotesCancelled();
+    if (widget.session()?.userId != widget.userId) {
+      throw const AiNotesException(
+        'Your account changed\nReopen AI study notes',
+      );
+    }
+  }
+
+  Future<List<String>> _recognize([List<String>? imagePaths]) =>
+      _batch.recognize(
+        imagePaths: imagePaths,
+        cancelled:
+            () => _cancelled || widget.session()?.userId != widget.userId,
+      );
 
   @override
   Widget build(BuildContext context) {
+    final positions = {for (final (i, source) in _queue.indexed) source: i + 1};
+    final imagePositions = {
+      for (final entry in positions.entries)
+        if (!entry.key.isAudio) entry.key.id: entry.value,
+    };
+    final audioCount = positions.length - imagePositions.length;
     return PopScope(
       canPop: _allowPop,
       onPopInvokedWithResult: (popped, _) {
@@ -608,7 +859,7 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
           ),
           title: Text(
             !_busy
-                ? 'Add images'
+                ? (_combined ? 'Generate Study Notes' : 'Add images')
                 : widget.onSave == null
                 ? 'Reading images'
                 : 'AI study notes',
@@ -626,7 +877,11 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
                   layoutBuilder:
                       (current, previous) => Stack(
                         alignment: Alignment.topCenter,
-                        children: [...previous, if (current != null) current],
+                        children: [
+                          for (final outgoing in previous)
+                            IgnorePointer(child: outgoing),
+                          if (current != null) current,
+                        ],
                       ),
                   child:
                       _busy
@@ -635,6 +890,11 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
                           )
                           : AiImageSelectionView(
                             key: const ValueKey('ai_notes_selection'),
+                            audioSection:
+                                _combined ? _audioSection(positions) : null,
+                            imagePositions: imagePositions,
+                            onToggleImage:
+                                (path) => _toggleSource(_imageRef(path)),
                             paths: List.unmodifiable(_batch.paths),
                             adding: _adding,
                             glassesAvailable: Platform.isAndroid,
@@ -642,6 +902,7 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
                             onSource:
                                 (source) => _addingOperation = _add(source),
                             onRemove: (index) async {
+                              _queue.remove(_imageRef(_batch.paths[index]));
                               final operation = _batch.remove(index);
                               setState(_reset);
                               await operation;
@@ -650,11 +911,27 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
                                 (from, to) => setState(() {
                                   final path = _batch.paths.removeAt(from);
                                   _batch.paths.insert(to, path);
+                                  _queue.insert(to, _queue.removeAt(from));
                                   _reset();
                                 }),
                           ),
                 ),
               ),
+              if (_combined && !_busy)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      const Expanded(child: Text('Selected sources')),
+                      Flexible(
+                        child: Text(
+                          '${imagePositions.length} ${imagePositions.length == 1 ? 'image' : 'images'} · $audioCount ${audioCount == 1 ? 'recording' : 'recordings'}',
+                          textAlign: TextAlign.end,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                 child:
@@ -667,12 +944,21 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
                           child: const Text('Cancel'),
                         )
                         : FilledButton.icon(
+                          key: const ValueKey('study_notes_generate'),
                           style: FilledButton.styleFrom(
+                            backgroundColor:
+                                _combined
+                                    ? AppColors.primarySoftOf(context)
+                                    : null,
+                            foregroundColor:
+                                _combined
+                                    ? Theme.of(context).colorScheme.onSurface
+                                    : null,
                             minimumSize: const Size.fromHeight(56),
                             shape: const StadiumBorder(),
                           ),
                           onPressed:
-                              _batch.paths.isEmpty || _adding
+                              !_hasSources || _adding || _loadingClips
                                   ? null
                                   : () {
                                     _operation = _generate();
@@ -688,6 +974,8 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
                                 ? 'Try again'
                                 : widget.onSave == null
                                 ? 'Use image text'
+                                : _combined
+                                ? 'Generate Study Notes'
                                 : 'Create study notes',
                           ),
                         ),

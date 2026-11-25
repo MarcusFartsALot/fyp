@@ -225,7 +225,7 @@ void main() {
       );
       final flow = FakeAiNotesFlow(repeatDelivery: true);
       await mount(tester, repo, aiFlow: flow, width: 320);
-      await tester.tap(find.byTooltip('AI summarize'));
+      await tester.tap(find.byTooltip('Summarize Notes'));
       await tester.pumpAndSettle();
       expect(flow.documents, ['doc']);
       expect(repo.document.plainText, startsWith('My original notes'));

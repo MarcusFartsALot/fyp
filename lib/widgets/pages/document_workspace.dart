@@ -464,10 +464,15 @@ class DocumentHeader extends StatefulWidget {
     required this.onHome,
     this.onTitle,
     this.titleSearchQuery = '',
+    this.backgroundColor = documentNavy,
+    this.activeTabColor = documentTabBlue,
+    this.iconColor,
     this.actions = const [],
   });
   final String pageId, title;
   final String titleSearchQuery;
+  final Color backgroundColor, activeTabColor;
+  final Color? iconColor;
   final VoidCallback onHome;
   final VoidCallback? onTitle;
   final List<Widget> actions;
@@ -495,9 +500,11 @@ class _DocumentHeaderState extends State<DocumentHeader> {
             ? Duration.zero
             : documentTransition;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: documentNavy),
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: widget.backgroundColor,
+      ),
       child: Material(
-        color: documentNavy,
+        color: widget.backgroundColor,
         child: SafeArea(
           bottom: false,
           child: SizedBox(
@@ -509,9 +516,9 @@ class _DocumentHeaderState extends State<DocumentHeader> {
                   tooltip: 'Home',
                   onPressed:
                       workspace == null ? widget.onHome : workspace.goHome,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.home_outlined,
-                    color: Colors.white70,
+                    color: widget.iconColor ?? Colors.white70,
                     size: 23,
                   ),
                   constraints: const BoxConstraints.tightFor(
@@ -585,7 +592,9 @@ class _DocumentHeaderState extends State<DocumentHeader> {
                               clipBehavior: Clip.antiAlias,
                               decoration: BoxDecoration(
                                 color:
-                                    selected ? documentTabBlue : documentNavy,
+                                    selected
+                                        ? widget.activeTabColor
+                                        : widget.backgroundColor,
                                 borderRadius: documentTabRadius,
                               ),
                               child: Material(
@@ -637,10 +646,12 @@ class _DocumentHeaderState extends State<DocumentHeader> {
                                                 ),
                                                 if (selected &&
                                                     widget.onTitle != null)
-                                                  const Icon(
+                                                  Icon(
                                                     Icons.keyboard_arrow_down,
                                                     size: 17,
-                                                    color: Colors.white70,
+                                                    color:
+                                                        widget.iconColor ??
+                                                        Colors.white70,
                                                   ),
                                               ],
                                             ),
@@ -659,10 +670,12 @@ class _DocumentHeaderState extends State<DocumentHeader> {
                                                 width: 36,
                                                 height: 40,
                                               ),
-                                          icon: const Icon(
+                                          icon: Icon(
                                             Icons.close,
                                             size: 15,
-                                            color: Colors.white54,
+                                            color:
+                                                widget.iconColor ??
+                                                Colors.white54,
                                           ),
                                         ),
                                       ],

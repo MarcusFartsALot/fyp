@@ -90,7 +90,40 @@ flutter:
   assets:
     - assets/
     - assets/fonts/
+    - assets/fonts/roobert/Befonts-License.txt
   fonts:
+    - family: Roobert
+      fonts:
+        - asset: assets/fonts/roobert/RoobertTRIAL-Light.otf
+          weight: 300
+        - asset: assets/fonts/roobert/RoobertTRIAL-LightItalic.otf
+          weight: 300
+          style: italic
+        - asset: assets/fonts/roobert/RoobertTRIAL-Regular.otf
+          weight: 400
+        - asset: assets/fonts/roobert/RoobertTRIAL-RegularItalic.otf
+          weight: 400
+          style: italic
+        - asset: assets/fonts/roobert/RoobertTRIAL-Medium.otf
+          weight: 500
+        - asset: assets/fonts/roobert/RoobertTRIAL-MediumItalic.otf
+          weight: 500
+          style: italic
+        - asset: assets/fonts/roobert/RoobertTRIAL-SemiBold.otf
+          weight: 600
+        - asset: assets/fonts/roobert/RoobertTRIAL-SemiBoldItalic.otf
+          weight: 600
+          style: italic
+        - asset: assets/fonts/roobert/RoobertTRIAL-Bold.otf
+          weight: 700
+        - asset: assets/fonts/roobert/RoobertTRIAL-BoldItalic.otf
+          weight: 700
+          style: italic
+        - asset: assets/fonts/roobert/RoobertTRIAL-Heavy.otf
+          weight: 800
+        - asset: assets/fonts/roobert/RoobertTRIAL-HeavyItalic.otf
+          weight: 800
+          style: italic
     - family: NotebookModern
       fonts:
         - asset: assets/fonts/Roboto-Regular.ttf

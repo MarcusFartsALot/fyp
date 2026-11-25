@@ -10,6 +10,7 @@ import 'package:jm_notes/services/notebook_audio_storage.dart';
 import 'package:jm_notes/services/notebook_audio_player.dart';
 import 'package:jm_notes/services/summarized_notes_store.dart';
 import 'package:jm_notes/theme/app_theme.dart';
+import 'package:jm_notes/widgets/common/source_order_badge.dart';
 import 'package:jm_notes/widgets/notebook/notebook_ai_sheet.dart';
 import 'package:jm_notes/widgets/notebook/notebook_tool_sheets.dart';
 import 'package:jm_notes/widgets/pages/ai_notes_flow.dart';
@@ -93,17 +94,65 @@ class PreviewPlayer extends Fake implements NotebookAudioPlayerController {
 }
 
 void main() {
+  testWidgets(
+    'source numbers center on the badge at normal and large text sizes',
+    (tester) async {
+      for (final scale in [1.0, 2.0]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+              child: const Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SourceOrderBadge(1),
+                    SourceOrderBadge(12, onPhoto: true),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        for (final number in ['1', '12']) {
+          final digits = find.text(number);
+          final badge = find.ancestor(
+            of: digits,
+            matching: find.byType(SourceOrderBadge),
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(digits);
+          final painter = TextPainter(
+            text: paragraph.text,
+            textDirection: paragraph.textDirection,
+            textScaler: paragraph.textScaler,
+          )..layout();
+          final baseline = painter.computeLineMetrics().single.baseline;
+          painter.dispose();
+          final inkCenter = paragraph.localToGlobal(
+            Offset(paragraph.size.width / 2, baseline - 14 * scale * .35),
+          );
+          expect((inkCenter - tester.getCenter(badge)).distance, lessThan(1));
+        }
+      }
+    },
+  );
+
   testWidgets('audio and summarized notes go back to the AI menu', (
     tester,
   ) async {
     final flow = AiNotesFlow(
       session: () => const AiNotesSession('owner', 'token'),
       notesStore: SummaryStore(),
-      audioBuilder:
-          (id) => NotebookAiSheet(
-            notebookId: id,
-            pageText: const [],
-            store: AudioStore([]),
+      sourcesBuilder:
+          (screen) => AiNotesScreen(
+            documentId: screen.documentId,
+            recordingNotebookId: screen.recordingNotebookId,
+            userId: screen.userId,
+            title: screen.title,
+            session: screen.session,
+            onSave: screen.onSave,
+            audioStore: AudioStore([]),
           ),
     );
     await tester.pumpWidget(
@@ -118,7 +167,7 @@ void main() {
                         documentId: 'doc',
                         userId: 'owner',
                         title: 'Notebook',
-                        onSave: (_) async {},
+                        onSave: (_, __) async {},
                       ),
                   child: const Text('Open AI'),
                 ),
@@ -128,29 +177,67 @@ void main() {
     );
     await tester.tap(find.text('Open AI'));
     await tester.pumpAndSettle();
+    final panel = find.byKey(const ValueKey('summarize_notes_sheet'));
+    final handle = find.byKey(const ValueKey('summarize_notes_handle'));
+    final compact = tester.getRect(panel);
+    expect(
+      compact.height,
+      closeTo(tester.getSize(find.byType(Scaffold).first).height * .5 - 8, 1),
+    );
+    await tester.drag(handle, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final expanded = tester.getRect(panel);
+    expect(expanded.height, greaterThan(compact.height));
     expect(find.text('Use your transcribed recordings'), findsNothing);
+    final options = tester.widgetList<ListTile>(find.byType(ListTile)).toList();
+    expect(options.map((tile) => (tile.title! as Text).data), [
+      'Generate Study Notes',
+      'Summarize Notes',
+      'AI Comparison',
+    ]);
+    expect(options.every((tile) => tile.subtitle == null), isTrue);
     Finder tile(String label) =>
         find.ancestor(of: find.text(label), matching: find.byType(ListTile));
     expect(
-      tester.getSize(tile('Choose from recordings')),
-      tester.getSize(tile('Summarized Notes')),
+      tester.getSize(tile('Generate Study Notes')),
+      tester.getSize(tile('Summarize Notes')),
     );
-    await tester.tap(find.text('Choose from recordings'));
+    final menu = tester.element(tile('Generate Study Notes'));
+    await tester.tap(find.text('Generate Study Notes'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
     await tester.pumpAndSettle();
-    expect(find.text('Audio notes'), findsOneWidget);
+    expect(find.text('0 added'), findsOneWidget);
+    expect(find.text('No images added yet'), findsOneWidget);
+    final gallery = tester.getCenter(find.text('Gallery'));
+    final camera = tester.getCenter(find.text('Camera'));
+    final glasses = tester.getCenter(find.text('Glasses'));
+    expect(gallery.dy, camera.dy);
+    expect(camera.dy, glasses.dy);
+    expect(gallery.dx, lessThan(camera.dx));
+    expect(camera.dx, lessThan(glasses.dx));
+    expect(find.text('Audio recordings'), findsOneWidget);
+    expect(menu.mounted, isTrue);
+    expect(find.byType(BottomSheet, skipOffstage: false), findsOneWidget);
     expect(find.byTooltip('Close'), findsNothing);
-    await tester.tap(find.byTooltip('Back'));
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('AI summarize'), findsOneWidget);
-    await tester.tap(find.text('Summarized Notes'));
+    expect(find.text('Summarize Notes'), findsNWidgets(2));
+    await tester.tap(find.widgetWithText(ListTile, 'Summarize Notes'));
     await tester.pumpAndSettle();
     expect(find.text('No summarized notes yet'), findsOneWidget);
+    expect(tester.getRect(panel), expanded);
     expect(find.byTooltip('Close'), findsNothing);
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.text('Choose from recordings'), findsOneWidget);
+    expect(find.text('Generate Study Notes'), findsOneWidget);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Open AI'));
+    await tester.pumpAndSettle();
+    await tester.drag(handle, const Offset(0, 380));
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -170,12 +257,22 @@ void main() {
       final flow = AiNotesFlow(
         notesStore: summaries,
         session: () => const AiNotesSession('owner', 'test-token'),
-        audioBuilder: (id) {
-          openedDocument = id;
+        sourcesBuilder: (screen) {
+          openedDocument = screen.documentId;
           return Builder(
             builder:
                 (context) => TextButton(
-                  onPressed: () => Navigator.pop(context, 'My audio summary'),
+                  onPressed: () async {
+                    await screen.onSave!(
+                      AiNotesResult(
+                        documentId: screen.documentId,
+                        jobId: 'audio-job',
+                        sourceCount: 1,
+                        markdown: 'My audio summary',
+                      ),
+                    );
+                    if (context.mounted) Navigator.pop(context);
+                  },
                   child: const Text('Return audio notes'),
                 ),
           );
@@ -193,7 +290,7 @@ void main() {
                           documentId: 'document',
                           userId: 'owner',
                           title: 'Workshop',
-                          onSave: (result) async {
+                          onSave: (_, result) async {
                             attempts.add(result.jobId);
                             if (cancelAdd) {
                               cancelAdd = false;
@@ -214,7 +311,7 @@ void main() {
       );
       await tester.tap(find.text('Open AI'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Choose from recordings'));
+      await tester.tap(find.text('Generate Study Notes'));
       await tester.pumpAndSettle();
       expect(openedDocument, 'document');
       await tester.tap(find.text('Return audio notes'));
@@ -251,7 +348,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('notebook_sheet_back')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Summarized Notes'));
+      await tester.tap(find.widgetWithText(ListTile, 'Summarize Notes'));
       await tester.pumpAndSettle();
       expect(find.text('My audio summary'), findsOneWidget);
       await tester.tap(find.text('My audio summary'));
@@ -425,7 +522,8 @@ void main() {
     expect(player.state.value.localPath, 'Second lecture.wav');
     expect(player.state.value.isPlaying, isTrue);
     expect(find.byTooltip('Pause Second lecture'), findsOneWidget);
-    tester.widget<Slider>(find.byType(Slider)).onChanged!(30000);
+    await tester.ensureVisible(find.byType(Slider));
+    await tester.tap(find.byType(Slider));
     await tester.pumpAndSettle();
     expect(player.state.value.position, const Duration(seconds: 30));
     await tester.ensureVisible(find.byTooltip('Pause Second lecture'));

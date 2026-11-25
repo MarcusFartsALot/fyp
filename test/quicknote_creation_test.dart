@@ -9,6 +9,7 @@ import 'package:jm_notes/data/page_model.dart';
 import 'package:jm_notes/providers/providers.dart';
 import 'package:jm_notes/repositories/notebook_repository.dart';
 import 'package:jm_notes/screens/home/home_screen.dart';
+import 'package:jm_notes/screens/home/home_shell.dart';
 import 'package:jm_notes/screens/folders/folder_screen.dart';
 
 class _CreationRepo implements NotebookRepository {
@@ -55,17 +56,25 @@ void main() {
         );
         final router = GoRouter(
           routes: [
-            GoRoute(
-              path: '/',
-              builder:
-                  (_, _) =>
-                      inFolder
-                          ? FolderScreen(folder: folder)
-                          : HomeScreen(
-                            userId: 'user',
-                            favouritesOnly: inFavourites,
-                          ),
-            ),
+            if (inFolder)
+              GoRoute(
+                path: '/',
+                builder: (_, _) => FolderScreen(folder: folder),
+              )
+            else
+              ShellRoute(
+                builder: (_, _, child) => HomeShell(child: child),
+                routes: [
+                  GoRoute(
+                    path: '/',
+                    builder:
+                        (_, _) => HomeScreen(
+                          userId: 'user',
+                          favouritesOnly: inFavourites,
+                        ),
+                  ),
+                ],
+              ),
             GoRoute(
               path: '/pages/:type/:id',
               builder: (_, _) => const Scaffold(body: Text('Opened QuickNote')),
@@ -108,8 +117,17 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        final settingsTab = find.byIcon(Icons.settings_outlined);
+        expect(settingsTab.hitTestable(), findsOneWidget);
         await tester.tap(find.text('New'));
         await tester.pumpAndSettle();
+        expect(settingsTab.hitTestable(), findsNothing);
+        expect(
+          tester
+              .getRect(find.byType(BottomSheet))
+              .contains(tester.getCenter(settingsTab)),
+          isTrue,
+        );
         await tester.tap(find.text('Quicknote'));
         await tester.pumpAndSettle();
         expect(repo.folders, [inFolder ? 'folder' : null]);

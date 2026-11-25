@@ -94,7 +94,8 @@ class NotebookModeToolbar extends StatelessWidget {
                                 color:
                                     (eraser.size - eraser.sizes[i]).abs() < .01
                                         ? Theme.of(context).colorScheme.primary
-                                        : AppColors.borderOf(context),
+                                        : IconTheme.of(context).color ??
+                                            AppColors.borderOf(context),
                                 width:
                                     (eraser.size - eraser.sizes[i]).abs() < .01
                                         ? 3
@@ -127,7 +128,11 @@ class NotebookModeToolbar extends StatelessWidget {
                         child: Row(
                           children: [
                             Text('${text.fontSize.round()}'),
-                            const Icon(Icons.keyboard_arrow_down, size: 16),
+                            Icon(
+                              Icons.keyboard_arrow_down,
+                              size: 16,
+                              color: IconTheme.of(context).color,
+                            ),
                           ],
                         ),
                       ),
@@ -339,7 +344,10 @@ class _NotebookShapesToolbar extends StatelessWidget {
                   zIndex: 0,
                   strokeWidth: 1.5,
                   strokeColor: notebookColorHex(
-                    Theme.of(context).colorScheme.onSurface,
+                    shape.shape == kind
+                        ? Theme.of(context).colorScheme.onSurface
+                        : IconTheme.of(context).color ??
+                            Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
               ),

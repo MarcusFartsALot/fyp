@@ -1,4 +1,5 @@
 import '../../../widgets/common/jm_bottom_sheet.dart';
+import '../../../widgets/common/jm_sheet_navigation.dart';
 import '../../../widgets/pages/glasses_recording_host.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -57,17 +58,55 @@ import '../../../data/ai_notes.dart';
 import '../../../services/ai_notes_canvas_layout.dart';
 import '../../../services/ocr_canvas_text.dart';
 
-class NotebooksEditorScreen extends ConsumerStatefulWidget {
+class NotebooksEditorScreen extends StatelessWidget {
   const NotebooksEditorScreen({super.key, required this.page});
 
   final NotePage page;
 
   @override
-  ConsumerState<NotebooksEditorScreen> createState() =>
-      _NotebooksEditorScreenState();
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    ButtonStyle whiteIcons(ButtonStyle? base) =>
+        (base ?? const ButtonStyle()).copyWith(
+          iconColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled) ||
+                states.contains(WidgetState.selected)) {
+              return base?.iconColor?.resolve(states) ??
+                  base?.foregroundColor?.resolve(states);
+            }
+            return Colors.white;
+          }),
+        );
+    return Theme(
+      data:
+          theme.brightness == Brightness.light
+              ? theme
+              : theme.copyWith(
+                iconTheme: theme.iconTheme.copyWith(color: Colors.white),
+                listTileTheme: theme.listTileTheme.copyWith(
+                  iconColor: Colors.white,
+                ),
+                iconButtonTheme: IconButtonThemeData(
+                  style: whiteIcons(theme.iconButtonTheme.style),
+                ),
+                menuButtonTheme: MenuButtonThemeData(
+                  style: whiteIcons(theme.menuButtonTheme.style),
+                ),
+              ),
+      child: _NotebookEditor(page: page),
+    );
+  }
 }
 
-class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
+class _NotebookEditor extends ConsumerStatefulWidget {
+  const _NotebookEditor({required this.page});
+  final NotePage page;
+
+  @override
+  ConsumerState<_NotebookEditor> createState() => _NotebooksEditorScreenState();
+}
+
+class _NotebooksEditorScreenState extends ConsumerState<_NotebookEditor>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const Uuid _uuid = Uuid();
 
@@ -1108,6 +1147,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     if (notebook == null || currentPageId == null || _pages.isEmpty) return;
     _cacheCurrentPageElements();
     await showJMBottomSheet<void>(
+      useNotebookColors: true,
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1135,6 +1175,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
     await GlassesRecordingHost.openAudioPanel(context, (connection) async {
       if (!mounted) return;
       await showJMBottomSheet<void>(
+        useNotebookColors: true,
         context: context,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
@@ -1350,10 +1391,9 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
               _setTool(tool == NotebookTool.pen ? _lastWritingTool : tool),
       rulerVisible: _rulerVisible,
       onRuler: () => setState(() => _rulerVisible = !_rulerVisible),
-      onAudio:
-          () => WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _showAudio();
-          }),
+      onAudio: () {
+        if (mounted) _showAudio();
+      },
       onImageToText: () {
         if (mounted) unawaited(_imageToText());
       },
@@ -1374,7 +1414,7 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
             documentId: widget.page.id,
             userId: widget.page.userId,
             title: widget.page.pageTitle ?? 'this document',
-            onSave: (result) async {
+            onSave: (detailContext, result) async {
               if (!mounted ||
                   ref.read(currentUserProvider)?.id != widget.page.userId ||
                   result.documentId != widget.page.id) {
@@ -1395,51 +1435,59 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
               )) {
                 return;
               }
-              final targetId = await showJMBottomSheet<String>(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder:
-                    (sheetContext) => NotebookSettingsSheet(
-                      title: 'Choose a page',
-                      showBackButton: true,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 12),
-                          child: Text(
-                            'Notes are added after existing content. Longer summaries continue on new pages after your selection.',
-                          ),
-                        ),
-                        for (final target in _pages.where(
-                          (page) =>
-                              page.deletedAt == null &&
-                              !NotebookPageSettings.of(page.elements).trashed,
-                        ))
-                          ListTile(
-                            key: ValueKey('summary_target_${target.id}'),
-                            leading: const Icon(Icons.description_outlined),
-                            title: Text('Page ${target.pageNumber}'),
-                            subtitle:
-                                NotebookPageSettings.of(
-                                      target.elements,
-                                    ).outline.isEmpty
-                                    ? null
-                                    : Text(
-                                      NotebookPageSettings.of(
-                                        target.elements,
-                                      ).outline,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                            trailing:
-                                target.id == _currentPageId
-                                    ? const Icon(Icons.check_rounded)
-                                    : null,
-                            onTap: () => Navigator.pop(sheetContext, target.id),
-                          ),
-                      ],
+              if (!detailContext.mounted) throw const AiNotesCancelled();
+              Widget pagePicker(
+                BuildContext sheetContext,
+              ) => NotebookSettingsSheet(
+                title: 'Choose a page',
+                showBackButton: true,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      'Notes are added after existing content. Longer summaries continue on new pages after your selection.',
                     ),
+                  ),
+                  for (final target in _pages.where(
+                    (page) =>
+                        page.deletedAt == null &&
+                        !NotebookPageSettings.of(page.elements).trashed,
+                  ))
+                    ListTile(
+                      key: ValueKey('summary_target_${target.id}'),
+                      leading: const Icon(Icons.description_outlined),
+                      title: Text('Page ${target.pageNumber}'),
+                      subtitle:
+                          NotebookPageSettings.of(
+                                target.elements,
+                              ).outline.isEmpty
+                              ? null
+                              : Text(
+                                NotebookPageSettings.of(
+                                  target.elements,
+                                ).outline,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                      trailing:
+                          target.id == _currentPageId
+                              ? const Icon(Icons.check_rounded)
+                              : null,
+                      onTap: () => Navigator.pop(sheetContext, target.id),
+                    ),
+                ],
               );
+              final targetId =
+                  detailContext
+                              .findAncestorWidgetOfExactType<
+                                JmSheetNavigator
+                              >() !=
+                          null
+                      ? await pushJmSheetPage<String>(detailContext, pagePicker)
+                      : await showNotebookSheet<String>(
+                        detailContext,
+                        Builder(builder: pagePicker),
+                      );
               if (targetId == null || !mounted) throw const AiNotesCancelled();
               if (ref.read(currentUserProvider)?.id != widget.page.userId) {
                 throw const AiNotesException(
@@ -2441,6 +2489,11 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
         appBar: PreferredSize(
           preferredSize: const Size.fromHeight(46),
           child: DocumentHeader(
+            iconColor: Colors.white,
+            backgroundColor:
+                _readingMode ? const Color(0xFF1E2951) : documentNavy,
+            activeTabColor:
+                _readingMode ? notebookReadOnlyBar : documentTabBlue,
             pageId: widget.page.id,
             title: _displayTitle,
             titleSearchQuery:
@@ -2504,33 +2557,63 @@ class _NotebooksEditorScreenState extends ConsumerState<NotebooksEditorScreen>
                         onSelect: () => _setTool(NotebookTool.select),
                         onCurrentTool: () => _showToolSettings(_tool),
                       ),
-                      if (!_readingMode && !isWritingTool(_tool))
-                        NotebookModeToolbar(
-                          tool: _tool,
-                          text: _textTarget,
-                          shape: _shapeTarget,
-                          eraser: _eraser,
-                          onReadOnly: () => _setReadOnly(true),
-                          onAction: _showContextPanel,
-                          onEraserSize:
-                              (size) => setState(
-                                () => _eraser = _eraser.copyWith(size: size),
-                              ),
-                          onShapeKind: _chooseShapeKind,
-                        ),
-                      if (!_readingMode && isWritingTool(_tool))
-                        NotebookToolbar(
-                          tool: _tool,
-                          pen: _optionsFor(NotebookTool.pen).inkStyle.pen,
-                          color: _color,
-                          onToolChanged: _setTool,
-                          onReadOnly: () => _setReadOnly(true),
-                          onToolSettings: _showToolSettings,
-                          onThickness:
-                              () =>
-                                  _showToolSettings(_tool, thicknessOnly: true),
-                          onColor: _showColors,
-                        ),
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(end: _readingMode ? 0.0 : 1.0),
+                        duration:
+                            MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : documentTransition,
+                        curve: Curves.easeOutCubic,
+                        builder:
+                            (_, amount, child) =>
+                                amount == 0
+                                    ? const SizedBox.shrink()
+                                    : ClipRect(
+                                      child: Align(
+                                        alignment: Alignment.topCenter,
+                                        heightFactor: amount,
+                                        child: IgnorePointer(
+                                          ignoring: _readingMode,
+                                          child: child,
+                                        ),
+                                      ),
+                                    ),
+                        child:
+                            !isWritingTool(_tool)
+                                ? NotebookModeToolbar(
+                                  tool: _tool,
+                                  text: _textTarget,
+                                  shape: _shapeTarget,
+                                  eraser: _eraser,
+                                  onReadOnly: () => _setReadOnly(true),
+                                  onAction: _showContextPanel,
+                                  onEraserSize:
+                                      (size) => setState(
+                                        () =>
+                                            _eraser = _eraser.copyWith(
+                                              size: size,
+                                            ),
+                                      ),
+                                  onShapeKind: _chooseShapeKind,
+                                )
+                                : NotebookToolbar(
+                                  tool: _tool,
+                                  pen:
+                                      _optionsFor(
+                                        NotebookTool.pen,
+                                      ).inkStyle.pen,
+                                  color: _color,
+                                  onToolChanged: _setTool,
+                                  onReadOnly: () => _setReadOnly(true),
+                                  onToolSettings: _showToolSettings,
+                                  onThickness:
+                                      () => _showToolSettings(
+                                        _tool,
+                                        thicknessOnly: true,
+                                      ),
+                                  onColor: _showColors,
+                                ),
+                      ),
                       if (_isExporting) ...[
                         const LinearProgressIndicator(),
                         Padding(

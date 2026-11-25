@@ -6,6 +6,8 @@ import '../../theme/app_theme.dart';
 import '../pages/document_workspace.dart';
 import 'notebook_tool_icon.dart';
 
+const notebookReadOnlyBar = Color(0xFF1C1D34);
+
 class NotebookNavigationBar extends StatelessWidget {
   const NotebookNavigationBar({
     super.key,
@@ -53,7 +55,11 @@ class NotebookNavigationBar extends StatelessWidget {
       icon: icon,
     );
     return Material(
-      color: documentTabBlue,
+      color: readOnly ? notebookReadOnlyBar : documentTabBlue,
+      animationDuration:
+          MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : documentTransition,
       child: IconTheme(
         data: const IconThemeData(color: Colors.white, size: 23),
         child: SizedBox(
@@ -78,7 +84,7 @@ class NotebookNavigationBar extends StatelessWidget {
                       ),
                       button(
                         'notebook_ask_ai',
-                        'AI summarize',
+                        'Summarize Notes',
                         const Icon(
                           Icons.auto_awesome_outlined,
                           color: Colors.white,
@@ -98,32 +104,44 @@ class NotebookNavigationBar extends StatelessWidget {
                             key: const ValueKey('notebook_read_only'),
                             onTap: onToggleReadOnly,
                             borderRadius: BorderRadius.circular(12),
-                            child: Container(
+                            child: AnimatedContainer(
+                              duration:
+                                  MediaQuery.disableAnimationsOf(context)
+                                      ? Duration.zero
+                                      : documentTransition,
                               height: 42,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                               ),
                               decoration: BoxDecoration(
                                 color:
-                                    readOnly
-                                        ? Colors.white.withValues(alpha: .13)
-                                        : null,
+                                    readOnly ? const Color(0xFF2C2A40) : null,
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.chrome_reader_mode_outlined),
-                                  if (readOnly) ...[
-                                    const SizedBox(width: 8),
-                                    const Text(
-                                      'Read Only',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 15,
-                                      ),
+                              child: AnimatedSize(
+                                alignment: Alignment.centerLeft,
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : documentTransition,
+                                curve: Curves.easeOutCubic,
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.chrome_reader_mode_outlined,
                                     ),
+                                    if (readOnly) ...[
+                                      const SizedBox(width: 8),
+                                      const Text(
+                                        'Read Only',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -171,11 +189,13 @@ class NotebookNavigationBar extends StatelessWidget {
                                 color: const Color(0xFF17354C),
                               ),
                               if (tool == NotebookTool.laser)
-                                const Icon(
-                                  key: ValueKey('notebook_laser_settings'),
+                                Icon(
+                                  key: const ValueKey(
+                                    'notebook_laser_settings',
+                                  ),
                                   Icons.keyboard_arrow_down_rounded,
                                   size: 19,
-                                  color: Color(0xFF17354C),
+                                  color: const Color(0xFF17354C),
                                 ),
                             ],
                           ),

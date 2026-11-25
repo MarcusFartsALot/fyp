@@ -101,8 +101,9 @@ class _NotebookPageBrowserState extends State<NotebookPageBrowser> {
           key: const ValueKey('notebook_page_search'),
           controller: _query,
           onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.search),
+          decoration: InputDecoration(
+            prefixIconColor: IconTheme.of(context).color,
+            prefixIcon: const Icon(Icons.search),
             hintText: 'Search text and PDF content',
           ),
         ),

@@ -95,6 +95,7 @@ class _NotebookPagesSheetState extends State<NotebookPagesSheet> {
 
   Future<void> _showPageActions(NotebookPage page, int index) async {
     final action = await showJMBottomSheet<NotebookPagesMenuAction>(
+      useNotebookColors: true,
       context: context,
       showDragHandle: true,
       builder:
@@ -169,20 +170,13 @@ class _NotebookPagesSheetState extends State<NotebookPagesSheet> {
         alignment: Alignment.bottomCenter,
         child: JMSurfaceCard(
           key: const ValueKey('notebook_pages_sheet'),
+          color: AppColors.secondaryToolbarOf(context),
           margin: EdgeInsets.zero,
           padding: EdgeInsets.zero,
           radius: AppRadii.sheet,
           child: Column(
             children: [
-              const SizedBox(height: 8),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.strongBorderOf(context),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
+              const NotebookSheetHandle(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 6, 8, 4),
                 child: Row(
@@ -365,7 +359,16 @@ class _NotebookPageTile extends StatelessWidget {
                             color:
                                 selected
                                     ? Theme.of(context).colorScheme.primary
-                                    : AppColors.secondaryTextOf(context),
+                                    : null,
+                            shadows:
+                                !selected && AppColors.isDark(context)
+                                    ? const [
+                                      Shadow(
+                                        color: Colors.black87,
+                                        blurRadius: 3,
+                                      ),
+                                    ]
+                                    : null,
                           ),
                         ),
                       ),
@@ -420,7 +423,7 @@ class _AddPageTile extends StatelessWidget {
           Expanded(
             child: Container(
               decoration: BoxDecoration(
-                color: AppColors.subtleSurfaceOf(context),
+                color: AppColors.sheetGroupOf(context),
                 borderRadius: BorderRadius.circular(AppRadii.small),
                 border: Border.all(
                   color: Theme.of(context).colorScheme.primary,

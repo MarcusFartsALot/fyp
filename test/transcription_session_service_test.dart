@@ -15,12 +15,13 @@ void main() {
     expect(config.websocketUri.host, 'computer.example.ts.net');
     expect(config.headers, {'Authorization': 'Bearer ticket'});
   });
-  test('configured Whisper route uses private WSS and no team ticket', () {
+  test('configured Whisper route forwards its admission ticket', () {
     const config = TranscriptionConfig(
       url: 'wss://computer.example.ts.net/whisper/ws/transcribe',
+      token: 'ticket',
     );
     expect(config.websocketUri.path, '/whisper/ws/transcribe');
-    expect(config.headers, isEmpty);
+    expect(config.headers, {'Authorization': 'Bearer ticket'});
   });
   test('rejects expired, missing, malformed and insecure backend sessions', () {
     for (final data in [

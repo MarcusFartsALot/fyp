@@ -25,6 +25,7 @@ class JMTextDocAttachmentMenu extends StatelessWidget {
   Widget build(BuildContext context) => SafeArea(
         top: false,
         child: JMSurfaceCard(
+          color: AppColors.secondaryToolbarOf(context),
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(
             mainAxisSize: MainAxisSize.min,

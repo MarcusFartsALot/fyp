@@ -705,9 +705,10 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
           .run(
             context,
             documentId: widget.page.id,
+            isTextDocument: true,
             userId: widget.page.userId,
             title: _documentTitle,
-            onSave: (result) async {
+            onSave: (_, result) async {
               if (!mounted ||
                   ref.read(currentUserProvider)?.id != widget.page.userId ||
                   result.documentId != widget.page.id) {

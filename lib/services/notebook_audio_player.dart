@@ -94,6 +94,7 @@ class JustAudioNotebookAudioPlayerController
       <StreamSubscription<dynamic>>[];
 
   String? _loadedPath;
+  int _sourceRevision = 0;
   bool _disposed = false;
 
   @override
@@ -111,6 +112,7 @@ class JustAudioNotebookAudioPlayerController
       return;
     }
 
+    final revision = ++_sourceRevision;
     _loadedPath = localPath;
     _state.value = NotebookAudioPlaybackState(
       localPath: localPath,
@@ -119,13 +121,13 @@ class JustAudioNotebookAudioPlayerController
     );
     try {
       final detectedDuration = await _player.setFilePath(localPath);
-      if (_loadedPath != localPath || _disposed) return;
-      _state.value = NotebookAudioPlaybackState(
-        localPath: localPath,
+      if (_sourceRevision != revision || _disposed) return;
+      _state.value = _state.value.copyWith(
         duration: detectedDuration ?? fallbackDuration,
+        isLoading: false,
       );
     } on Object catch (error) {
-      if (_loadedPath != localPath || _disposed) return;
+      if (_sourceRevision != revision || _disposed) return;
       _state.value = NotebookAudioPlaybackState(
         localPath: localPath,
         duration: fallbackDuration,
@@ -145,14 +147,9 @@ class JustAudioNotebookAudioPlayerController
     if (current.isCompleted ||
         (current.duration > Duration.zero &&
             current.position >= current.duration)) {
+      final revision = _sourceRevision;
       await _player.seek(Duration.zero);
-      _publish(
-        current.copyWith(
-          position: Duration.zero,
-          isCompleted: false,
-          clearError: true,
-        ),
-      );
+      if (revision != _sourceRevision || _disposed) return;
     }
     // just_audio's play future completes when playback is paused, stopped, or
     // reaches the end. Starting it unawaited keeps the UI action responsive.
@@ -182,24 +179,18 @@ class JustAudioNotebookAudioPlayerController
     _checkNotDisposed();
     final current = _state.value;
     if (!current.hasSource) return;
-    final clamped = _clampDuration(position, current.duration);
-    await _player.seek(clamped);
-    _publish(
-      current.copyWith(
-        position: clamped,
-        isCompleted:
-            current.duration > Duration.zero && clamped >= current.duration,
-        clearError: true,
-      ),
-    );
+    // just_audio emits the new position on its stream even while paused.
+    // A seek may finish after a pause, another seek or a change of clip.
+    await _player.seek(_clampDuration(position, current.duration));
   }
 
   @override
   Future<void> stop() async {
     if (_disposed) return;
+    _sourceRevision++;
     _loadedPath = null;
-    await _player.stop();
     _publish(const NotebookAudioPlaybackState());
+    await _player.stop();
   }
 
   @override
@@ -218,15 +209,7 @@ class JustAudioNotebookAudioPlayerController
     final current = _state.value;
     if (_disposed || _loadedPath == null || !current.hasSource) return;
     final clamped = _clampDuration(position, current.duration);
-    _publish(
-      current.copyWith(
-        position: clamped,
-        isCompleted:
-            current.duration > Duration.zero &&
-            clamped >= current.duration &&
-            !current.isPlaying,
-      ),
-    );
+    _publish(current.copyWith(position: clamped));
   }
 
   void _onDuration(Duration? duration) {

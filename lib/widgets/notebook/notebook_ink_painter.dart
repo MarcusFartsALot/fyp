@@ -158,7 +158,10 @@ class NotebookInkPainter extends CustomPainter {
     Offset position(NotebookPoint point) =>
         Offset(point.x * size.width, point.y * size.height);
     final opacity = stroke.opacity.clamp(0.0, 1.0);
-    final pattern = stroke.inkStyle.pattern;
+    final pattern =
+        stroke.tool == NotebookTool.highlighter
+            ? NotebookStrokePattern.solid
+            : stroke.inkStyle.pattern;
     final solid = pattern == NotebookStrokePattern.solid;
     if (stroke.points.length > 1 &&
         solid &&

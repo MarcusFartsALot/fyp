@@ -512,6 +512,7 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
       query: _query,
     );
     return SafeArea(
+      bottom: false,
       child: Column(
         children: [
           Padding(
@@ -874,6 +875,9 @@ class _LibraryBrowserState extends State<LibraryBrowser> {
                                     ),
                                   ),
                         ),
+                      SliverToBoxAdapter(
+                        child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
+                      ),
                     ],
                   ),
                 );

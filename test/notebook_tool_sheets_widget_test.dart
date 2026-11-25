@@ -10,6 +10,7 @@ void main() {
     WidgetTester tester,
     Widget sheet, {
     double textScale = 1,
+    bool dark = false,
   }) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
@@ -17,7 +18,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.lightTheme,
+        theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
         builder:
             (context, child) => MediaQuery(
               data: MediaQuery.of(
@@ -53,6 +54,11 @@ void main() {
         textScale: 1.3,
       );
       final title = find.text('Fountain Pen').first;
+      final close = find.byKey(const ValueKey('notebook_sheet_close'));
+      expect(
+        tester.getCenter(close).dx,
+        greaterThan(tester.getCenter(title).dx),
+      );
       expect(
         DefaultTextStyle.of(tester.element(title)).style.color,
         AppTheme.lightTheme.colorScheme.onSurface,
@@ -68,6 +74,53 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('nested notebook controls inherit the dark sheet palette', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      NotebookColorSheet(
+        color: Colors.red,
+        history: const [],
+        onChanged: (_) {},
+      ),
+      dark: true,
+    );
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+    final theme = Theme.of(
+      tester.element(find.byKey(const ValueKey('notebook_custom_color'))),
+    );
+    expect(theme.colorScheme.surface, AppColors.secondaryToolbarDark);
+    expect(
+      theme.inputDecorationTheme.fillColor,
+      AppColors.sheetOptionGroupDark,
+    );
+    expect(
+      theme.chipTheme.selectedColor,
+      AppTheme.darkTheme.chipTheme.selectedColor,
+    );
+    expect(theme.popupMenuTheme.color, AppColors.sheetOptionGroupDark);
+  });
+
+  testWidgets('highlighter width settings omit stroke patterns', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      NotebookToolSettingsSheet(
+        tool: NotebookTool.highlighter,
+        options: const NotebookToolOptions(),
+        onChanged: (_) {},
+      ),
+    );
+    await tester.tap(find.text('Stroke width'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Slider), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('Stroke Type'), findsNothing);
+  });
 
   testWidgets('custom colors remain editable with the keyboard visible', (
     tester,

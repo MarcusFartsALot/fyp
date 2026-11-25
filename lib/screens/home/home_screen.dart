@@ -39,31 +39,29 @@ class HomeScreen extends ConsumerWidget {
       value: 'folder',
       icon: Icons.folder_outlined,
       label: 'Folder',
-      description: 'Organize related pages together',
     ),
     CreateOption(
       value: PageType.quicknote,
       icon: Icons.bolt_outlined,
       label: 'Quicknote',
-      description: 'Start writing on narrow-ruled paper',
     ),
     CreateOption(
       value: PageType.notebook,
       icon: Icons.menu_book_outlined,
       label: 'Notebook',
-      description: 'Start a structured notebook page',
     ),
     CreateOption(
       value: PageType.textdoc,
       icon: Icons.description_outlined,
       label: 'Text Doc',
-      description: 'Write a plain text document',
     ),
   ];
 
   Future<void> _showCreateMenu(BuildContext context, WidgetRef ref) async {
     final selected = await showJMBottomSheet<String>(
       context: context,
+      useRootNavigator: true,
+      backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder:
           (_) => const CreateNewSheet(
@@ -114,6 +112,7 @@ class HomeScreen extends ConsumerWidget {
   Future<void> _createFolder(BuildContext context, WidgetRef ref) async {
     final result = await showJMBottomSheet<FolderFormResult>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       builder: (_) => const CreateEditFolderSheet(),
     );
@@ -137,6 +136,7 @@ class HomeScreen extends ConsumerWidget {
   ) async {
     final result = await showJMBottomSheet<FolderFormResult>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       builder: (_) => CreateEditFolderSheet(existing: folder),
     );

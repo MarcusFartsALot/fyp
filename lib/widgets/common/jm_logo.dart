@@ -37,7 +37,7 @@ class JMLogoWidget extends StatelessWidget {
               TextSpan(
                 text: 'J&M ',
                 style: TextStyle(
-                  fontFamily: 'Inter',
+                  fontFamily: AppTheme.fontFamily,
                   fontSize: 28,
                   fontWeight: FontWeight.w800,
                   color: Theme.of(context).colorScheme.primary,
@@ -46,7 +46,7 @@ class JMLogoWidget extends StatelessWidget {
               TextSpan(
                 text: 'Notes',
                 style: TextStyle(
-                  fontFamily: 'Inter',
+                  fontFamily: AppTheme.fontFamily,
                   fontSize: 28,
                   fontWeight: FontWeight.w400,
                   color: Theme.of(context).colorScheme.onSurface,
@@ -91,7 +91,7 @@ class _LogoBadge extends StatelessWidget {
             color: Colors.white,
             fontWeight: FontWeight.w800,
             fontSize: size * 0.35,
-            fontFamily: 'Inter',
+            fontFamily: AppTheme.fontFamily,
           ),
         ),
       ),

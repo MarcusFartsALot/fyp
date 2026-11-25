@@ -117,7 +117,17 @@ void main() {
         await tester.tap(find.text('Scan'));
         await tester.pumpAndSettle();
         expect(find.text('Image to text'), findsOneWidget);
-        await tester.binding.handlePopRoute();
+        final panel = find.byKey(const ValueKey('image_to_text_sheet'));
+        final handle = find.byKey(const ValueKey('image_to_text_handle'));
+        final compact = tester.getSize(panel);
+        if (attempt == 0) {
+          await tester.drag(handle, const Offset(0, -300));
+          await tester.pumpAndSettle();
+          expect(tester.getSize(panel).height, greaterThan(compact.height));
+          await tester.tap(find.byTooltip('Close'));
+        } else {
+          await tester.drag(handle, Offset(0, compact.height + 80));
+        }
         await tester.pumpAndSettle();
         expect(completed, attempt + 1);
       }
@@ -188,13 +198,13 @@ void main() {
       await tester.tap(find.text('Import'));
       await pumpWithIo(tester);
       expect(find.text('Import Meta AI photo'), findsNothing);
-      await tester.tap(
-        find.text(switch (source) {
-          'camera' => 'Scan with camera',
-          'gallery' => 'Choose existing image',
-          _ => 'Glasses capture',
-        }),
-      );
+      final option = find.text(switch (source) {
+        'camera' => 'Scan with camera',
+        'gallery' => 'Choose existing image',
+        _ => 'Glasses capture',
+      });
+      await tester.ensureVisible(option);
+      await tester.tap(option);
       await pumpWithIo(tester);
       if (source == 'gallery') {
         expect(picker.width, isNull);

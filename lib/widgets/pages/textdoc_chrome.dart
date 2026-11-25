@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import '../notebook/notebook_tool_sheets.dart';
 import 'document_workspace.dart';
@@ -76,7 +77,7 @@ class TextDocNavigation extends StatelessWidget {
                         ),
                         if (onAskAi != null)
                           button(
-                            'AI summarize',
+                            'Summarize Notes',
                             Icons.auto_awesome_outlined,
                             onAskAi!,
                           ),
@@ -106,7 +107,7 @@ class TextDocNavigation extends StatelessWidget {
                           onTable,
                         ),
                         button(
-                          'Recordings & Transcripts',
+                          'Audio',
                           Icons.mic_none_rounded,
                           onAudio,
                         ),
@@ -175,7 +176,7 @@ class _TextDocFormatSheetState extends State<TextDocFormatSheet> {
       );
   Widget group(List<Widget> children) => Container(
     decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      color: AppColors.secondaryToolbarOf(context),
       borderRadius: BorderRadius.circular(12),
     ),
     child: Row(
@@ -446,7 +447,7 @@ class TextDocShareSheet extends StatelessWidget {
     VoidCallback action,
     BuildContext context,
   ) => Material(
-    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+    color: AppColors.secondaryToolbarOf(context),
     borderRadius: BorderRadius.circular(24),
     child: ListTile(
       leading: Icon(icon),

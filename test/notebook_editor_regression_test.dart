@@ -10,6 +10,7 @@ import 'package:jm_notes/providers/ocr_provider.dart';
 import 'package:jm_notes/widgets/pages/image_to_text_flow.dart';
 import 'package:jm_notes/search/search_recognizer.dart';
 import 'package:jm_notes/widgets/notebook/notebook_search_sheet.dart';
+import 'package:jm_notes/widgets/notebook/notebook_tool_icon.dart';
 import 'search_test.dart' show MemorySearchSource, FakeSearchRecognizer;
 import 'dart:async';
 import 'dart:io';
@@ -310,6 +311,7 @@ void main() {
     NotebookExportService? exportService,
     List<NotebookElement>? initialElements,
     bool readOnly = false,
+    bool dark = false,
     SearchDestination? searchDestination,
     Size size = const Size(400, 850),
     double textScale = 1,
@@ -449,7 +451,7 @@ void main() {
           notebookSyncErrorProvider.overrideWith((_) => const Stream.empty()),
         ],
         child: MaterialApp(
-          theme: AppTheme.lightTheme,
+          theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
           builder:
               (context, child) => MediaQuery(
                 data: MediaQuery.of(
@@ -552,7 +554,7 @@ void main() {
         );
         final original =
             repository.snapshot.pages.first.elements.first.toJson();
-        await tester.tap(find.byTooltip('AI summarize'));
+        await tester.tap(find.byTooltip('Summarize Notes'));
         await tester.pumpAndSettle();
         expect(find.text('Choose a page'), findsOneWidget);
         final target = repository.snapshot.pages[1];
@@ -606,9 +608,7 @@ void main() {
           await tester.ensureVisible(action);
           expect(
             tester.getTopLeft(action).dy,
-            greaterThan(
-              tester.getTopLeft(find.text('Recordings & Transcripts')).dy,
-            ),
+            greaterThan(tester.getTopLeft(find.text('Show Recordings')).dy),
           );
           await tester.tap(action);
           await tester.pumpAndSettle();
@@ -1367,6 +1367,55 @@ void main() {
     },
   );
 
+  testWidgets('notebook tools use white idle icons on dark surfaces', (
+    tester,
+  ) async {
+    await pumpEditor(tester, dark: true);
+    Finder iconIn(String key, IconData icon) => find.descendant(
+      of: find.byKey(ValueKey(key)),
+      matching: find.byIcon(icon),
+    );
+    Color? renderedColor(Finder finder) {
+      final icon = tester.widget<Icon>(finder);
+      return icon.color ?? IconTheme.of(tester.element(finder)).color;
+    }
+
+    expect(
+      renderedColor(
+        iconIn('notebook_exit_annotation', Icons.arrow_back_rounded),
+      ),
+      Colors.white,
+    );
+    expect(
+      renderedColor(iconIn('editor_undo', Icons.undo_rounded)),
+      isNot(Colors.white),
+    );
+    final selectedPen = find.descendant(
+      of: find.byKey(const ValueKey('notebook_tool_pen')),
+      matching: find.byType(NotebookToolIcon),
+    );
+    expect(
+      tester.widget<NotebookToolIcon>(selectedPen).color,
+      AppTheme.darkTheme.colorScheme.primary,
+    );
+    await tester.tap(find.byKey(const ValueKey('notebook_all_tools')));
+    await tester.pumpAndSettle();
+    expect(
+      renderedColor(iconIn('notebook_pick_text', Icons.text_fields_rounded)),
+      Colors.white,
+    );
+    expect(renderedColor(find.byIcon(Icons.mic_none_rounded)), Colors.white);
+    final eraser = find.descendant(
+      of: find.byKey(const ValueKey('notebook_pick_eraser')),
+      matching: find.byType(NotebookToolIcon),
+    );
+    expect(IconTheme.of(tester.element(eraser)).color, Colors.white);
+    expect(
+      renderedColor(iconIn('notebook_sheet_close', Icons.close)),
+      Colors.white,
+    );
+  });
+
   testWidgets(
     'floating shape controls move sides and stay at screen size while zooming',
     (tester) async {
@@ -1915,11 +1964,11 @@ void main() {
       await dot(tester);
       expect(canvas(tester).elements, hasLength(3));
       await capturePreview(tester, 'notebook-read-only');
-      await tester.tap(find.byTooltip('AI summarize'));
+      await tester.tap(find.byTooltip('Summarize Notes'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('From images'), findsOneWidget);
-      Navigator.of(tester.element(find.text('From images'))).pop();
+      expect(find.text('Generate Study Notes'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Generate Study Notes'))).pop();
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('notebook_read_only')));
       await tester.pumpAndSettle();

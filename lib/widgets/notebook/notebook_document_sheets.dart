@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
 import '../../data/notebook_model.dart';
 import '../../data/notebook_page_model.dart';
 import '../../data/notebook_page_settings.dart';
@@ -71,7 +72,7 @@ Widget notebookDocumentGroup(List<Widget> rows) => Builder(
         margin: const EdgeInsets.only(bottom: 18),
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          color: AppColors.sheetGroupOf(context),
           borderRadius: BorderRadius.circular(24),
         ),
         child: Column(

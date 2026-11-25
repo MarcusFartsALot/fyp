@@ -9,20 +9,18 @@
 //    option in here — folders can't be created inside another folder)
 
 import 'package:flutter/material.dart';
-import '../../theme/app_theme.dart';
-import 'jm_surface_card.dart';
+import '../notebook/notebook_tool_sheets.dart' show NotebookSettingsSheet;
+import 'sheet_option_group.dart';
 
 class CreateOption {
   final String value;
   final IconData icon;
   final String label;
-  final String description;
 
   const CreateOption({
     required this.value,
     required this.icon,
     required this.label,
-    required this.description,
   });
 }
 
@@ -38,73 +36,25 @@ class CreateNewSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.borderOf(context),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 14),
-            ...options.map(
-              (option) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: JMSurfaceCard(
-                  onTap: () => Navigator.pop(context, option.value),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  child: Row(
-                    children: [
-                      JMIconBadge(icon: option.icon, size: 44, iconSize: 21),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              option.label,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.w700),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              option.description,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                    color: AppColors.secondaryTextOf(context),
-                                  ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right,
-                        color: AppColors.disabledTextOf(context),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+    Widget row(CreateOption option) => ListTile(
+      leading: Icon(option.icon),
+      title: Text(option.label),
+      onTap: () => Navigator.pop(context, option.value),
+    );
+
+    final folders = options.where((option) => option.value == 'folder');
+    final documents = options.where((option) => option.value != 'folder');
+    return NotebookSettingsSheet(
+      title: title,
+      floating: true,
+      children: [
+        if (folders.isNotEmpty)
+          SheetOptionGroup(children: folders.map(row).toList()),
+        if (folders.isNotEmpty && documents.isNotEmpty)
+          const SizedBox(height: 16),
+        if (documents.isNotEmpty)
+          SheetOptionGroup(children: documents.map(row).toList()),
+      ],
     );
   }
 }

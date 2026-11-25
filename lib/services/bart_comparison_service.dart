@@ -70,7 +70,7 @@ Future<Map<String, dynamic>> _requestBart(
   final routes = team == null ? hosts : [team.url];
   for (final host in routes) {
     if (supabase.auth.currentUser?.id != user) {
-      throw const FormatException('Your account changed. Reopen AI summarize.');
+      throw const FormatException('Your account changed. Reopen Summarize Notes.');
     }
     try {
       final result = await _postBart(
@@ -82,7 +82,7 @@ Future<Map<String, dynamic>> _requestBart(
       );
       if (supabase.auth.currentUser?.id != user) {
         throw const FormatException(
-          'Your account changed. Reopen AI summarize.',
+          'Your account changed. Reopen Summarize Notes.',
         );
       }
       return result;

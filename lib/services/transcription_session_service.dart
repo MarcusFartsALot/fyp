@@ -21,6 +21,7 @@ class TranscriptionSessionService {
     }
     try {
       final hosts = await AiNotesConfig.loadWhisperEndpoints();
+      Uri? selectedHost;
       if (hosts.isNotEmpty) {
         final transport =
             HttpClient()..connectionTimeout = const Duration(seconds: 4);
@@ -50,12 +51,8 @@ class TranscriptionSessionService {
                   'Your account changed. Open Audio again.',
                 );
               }
-              return TranscriptionConfig(
-                url:
-                    host
-                        .replace(scheme: 'wss', path: '/whisper/ws/transcribe')
-                        .toString(),
-              );
+              selectedHost = host;
+              break;
             } on AudioTranscriptionException {
               rethrow;
             } catch (_) {
@@ -65,9 +62,11 @@ class TranscriptionSessionService {
         } finally {
           transport.close(force: true);
         }
-        throw const AudioTranscriptionException(
-          'Whisper is unavailable. Start it on a configured host and connect Tailscale.',
-        );
+        if (selectedHost == null) {
+          throw const AudioTranscriptionException(
+            'Whisper is unavailable. Start it on a configured host and connect Tailscale.',
+          );
+        }
       }
       final response = await client.functions
           .invoke('transcription-session', body: {'purpose': 'transcribe'})
@@ -77,7 +76,17 @@ class TranscriptionSessionService {
           'Your account changed. Open Audio again.',
         );
       }
-      return parse(response.data);
+      // Every host requires a fresh ticket, including developer-configured PCs.
+      // Probe first so the ticket's short admission window starts at connection.
+      final session = parse(response.data);
+      if (selectedHost == null) return session;
+      return TranscriptionConfig(
+        url:
+            selectedHost
+                .replace(scheme: 'wss', path: '/whisper/ws/transcribe')
+                .toString(),
+        token: session.token,
+      );
     } on AudioTranscriptionException {
       rethrow;
     } on FunctionException catch (error) {

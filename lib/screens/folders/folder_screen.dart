@@ -36,19 +36,16 @@ class FolderScreen extends ConsumerWidget {
       value: PageType.quicknote,
       icon: Icons.bolt_outlined,
       label: 'Quicknote',
-      description: 'Start writing on narrow-ruled paper',
     ),
     CreateOption(
       value: PageType.notebook,
       icon: Icons.menu_book_outlined,
       label: 'Notebook',
-      description: 'Start a structured notebook page',
     ),
     CreateOption(
       value: PageType.textdoc,
       icon: Icons.description_outlined,
       label: 'Text Doc',
-      description: 'Write a plain text document',
     ),
   ];
 
@@ -59,6 +56,8 @@ class FolderScreen extends ConsumerWidget {
   ) async {
     final selected = await showJMBottomSheet<String>(
       context: context,
+      useRootNavigator: true,
+      backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder:
           (_) => const CreateNewSheet(
@@ -185,6 +184,7 @@ class FolderScreen extends ConsumerWidget {
         folder;
     final result = await showJMBottomSheet<FolderFormResult>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       builder: (_) => CreateEditFolderSheet(existing: editing),
     );
@@ -250,6 +250,7 @@ class FolderScreen extends ConsumerWidget {
             .firstOrNull ??
         folder;
     return Scaffold(
+      extendBody: true,
       bottomNavigationBar: LibraryNavigationBar(
         selectedIndex: 0,
         onDestinationSelected:

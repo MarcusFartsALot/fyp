@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
 import '../../data/notebook_element.dart';
 import '../../data/notebook_annotation_options.dart';
 import 'notebook_shape_painter.dart';
@@ -70,9 +71,7 @@ class _NotebookEraserSheetState extends State<NotebookEraserSheet> {
                             color:
                                 _options.mode == mode
                                     ? const Color(0xFF58B8E8)
-                                    : Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
+                                    : null,
                           ),
                           const SizedBox(height: 16),
                           Text(
@@ -88,15 +87,7 @@ class _NotebookEraserSheetState extends State<NotebookEraserSheet> {
               ),
           ],
         ),
-        const SizedBox(height: 20),
-        Text(switch (_options.mode) {
-          NotebookEraserMode.precision =>
-            'A small tip for accurate cuts in crowded handwriting',
-          NotebookEraserMode.standard =>
-            'Erase the touched parts of a stroke and keep the remaining ink',
-          NotebookEraserMode.stroke =>
-            'Remove an entire ink stroke when you touch any part of it',
-        }, style: const TextStyle(height: 1.5)),
+
         const SizedBox(height: 16),
       ],
       if (widget.advanced) ...[
@@ -134,13 +125,7 @@ class _NotebookEraserSheetState extends State<NotebookEraserSheet> {
             ),
           ],
         ),
-        const Padding(
-          padding: EdgeInsets.all(12),
-          child: Text(
-            'The eraser ignores ink from tools that are turned off',
-            style: TextStyle(fontSize: 12),
-          ),
-        ),
+        const SizedBox(height: 12),
         AnnotationGroup(
           children: [
             ListTile(
@@ -156,9 +141,6 @@ class _NotebookEraserSheetState extends State<NotebookEraserSheet> {
             ),
             SwitchListTile(
               title: const Text('Auto-Deselect'),
-              subtitle: const Text(
-                'Return to your last writing tool after erasing',
-              ),
               value: _options.autoDeselect,
               onChanged: (v) => _change(_options.copyWith(autoDeselect: v)),
             ),
@@ -847,7 +829,7 @@ class AnnotationGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      color: AppColors.sheetGroupOf(context),
       borderRadius: BorderRadius.circular(22),
     ),
     child: Column(

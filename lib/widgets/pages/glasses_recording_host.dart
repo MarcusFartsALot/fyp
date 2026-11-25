@@ -55,6 +55,7 @@ class GlassesRecordingHost extends StatefulWidget {
             status: status,
             onPressed:
                 () => showJMBottomSheet<void>(
+                  useNotebookColors: true,
                   context: context,
                   showDragHandle: true,
                   isScrollControlled: true,

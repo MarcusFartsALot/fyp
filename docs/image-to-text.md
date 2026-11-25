@@ -36,7 +36,7 @@ without picker resizing or recompression; there is no duplicate Meta import opti
 - `lib/services/ocr_canvas_text.dart`: reviewed result → standard canvas text box.
 
 Notebook and Quick Note expose **Tools → Accessories → Image to text**, directly
-below Recordings & transcripts. Both use `NotebooksEditorScreen`. Accepted text
+below Show Recordings. Both use `NotebooksEditorScreen`. Accepted text
 is added to the page where scanning began, selected in move mode, with undo and
 the normal local save/sync path. Canceling does not insert anything. If the page
 changes before acceptance, insertion is stopped rather than targeting another

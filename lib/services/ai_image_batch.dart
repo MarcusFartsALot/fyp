@@ -14,17 +14,21 @@ class AiImageBatch {
   final List<String> paths = [];
   final Map<String, ({String kind, DateTime at})> _origins = {};
 
-  List<CaptureSource> captureSources(List<String> text) {
-    if (text.length != paths.length) {
+  List<CaptureSource> captureSources(
+    List<String> text, {
+    List<String>? imagePaths,
+  }) {
+    final selected = imagePaths ?? paths;
+    if (text.length != selected.length) {
       throw StateError('Capture source mismatch');
     }
     return [
-      for (var i = 0; i < paths.length; i++)
+      for (final (i, path) in selected.indexed)
         CaptureSource(
-          path: paths[i],
+          path: path,
           text: text[i],
-          kind: _origins[paths[i]]?.kind ?? 'gallery',
-          capturedAt: _origins[paths[i]]?.at ?? DateTime.now().toUtc(),
+          kind: _origins[path]?.kind ?? 'gallery',
+          capturedAt: _origins[path]?.at ?? DateTime.now().toUtc(),
         ),
     ];
   }
@@ -111,35 +115,39 @@ class AiImageBatch {
     }
   }
 
-  Future<List<String>> recognize({required bool Function() cancelled}) async {
+  Future<List<String>> recognize({
+    required bool Function() cancelled,
+    List<String>? imagePaths,
+  }) async {
     final recognizer = TextRecognizer(script: appOcrScript);
     final sources = <String>[];
     var totalLength = 0;
     try {
-      for (var i = 0; i < paths.length; i++) {
+      for (final path in imagePaths ?? paths) {
+        final number = paths.indexOf(path) + 1;
         if (cancelled()) throw const AiNotesCancelled();
         String text;
         try {
           text = await recognizeMlKitText(
             recognizer,
-            paths[i],
+            path,
             usePageLayout: true,
           );
         } catch (_) {
           if (cancelled()) throw const AiNotesCancelled();
           throw AiNotesException(
-            'Could not read image ${i + 1}\nRetake it or choose a clearer image',
+            'Could not read image $number\nRetake it or choose a clearer image',
           );
         }
         if (cancelled()) throw const AiNotesCancelled();
         if (text.trim().isEmpty) {
           throw AiNotesException(
-            'No readable text found in image ${i + 1}\nRetake it or remove it',
+            'No readable text found in image $number\nRetake it or remove it',
           );
         }
         if (text.length > 40000) {
           throw AiNotesException(
-            'Image ${i + 1} contains too much text\nUse a smaller section',
+            'Image $number contains too much text\nUse a smaller section',
           );
         }
         totalLength += text.length;

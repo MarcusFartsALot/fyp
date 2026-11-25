@@ -15,6 +15,7 @@ class HomeShell extends StatelessWidget {
             ? 1
             : 0;
     return Scaffold(
+      extendBody: true,
       body: child,
       bottomNavigationBar: LibraryNavigationBar(
         selectedIndex: selected,
@@ -39,7 +40,11 @@ class LibraryNavigationBar extends StatelessWidget {
     top: false,
     child: Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-      child: ClipRRect(
+      child: Material(
+        elevation: 4,
+        color: Theme.of(context).navigationBarTheme.backgroundColor,
+        surfaceTintColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
         borderRadius: BorderRadius.circular(42),
         child: NavigationBar(
           selectedIndex: selectedIndex,

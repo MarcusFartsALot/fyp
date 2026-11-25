@@ -5,6 +5,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../config/ai_notes_config.dart';
 import '../../theme/app_theme.dart';
 import '../common/jm_surface_card.dart';
+import '../common/source_order_badge.dart';
 
 class AiImageSelectionView extends StatelessWidget {
   const AiImageSelectionView({
@@ -16,6 +17,9 @@ class AiImageSelectionView extends StatelessWidget {
     required this.adding,
     required this.glassesAvailable,
     this.error,
+    this.audioSection,
+    this.imagePositions = const {},
+    this.onToggleImage,
   });
   final List<String> paths;
   final ValueChanged<String> onSource;
@@ -23,6 +27,9 @@ class AiImageSelectionView extends StatelessWidget {
   final void Function(int from, int to) onMove;
   final bool adding, glassesAvailable;
   final String? error;
+  final Widget? audioSection;
+  final Map<String, int> imagePositions;
+  final ValueChanged<String>? onToggleImage;
 
   @override
   Widget build(BuildContext context) {
@@ -33,47 +40,84 @@ class AiImageSelectionView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Add photos of slides, pages, or handwritten notes.',
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: colors.onSurfaceVariant,
+          if (audioSection != null) ...[
+            Text(
+              'Add images or recordings to generate your study notes.',
+              style: theme.textTheme.bodyMedium,
             ),
-          ),
-          const SizedBox(height: 16),
-          _AiImageSources(
-            enabled: !adding && paths.length < AiNotesConfig.maxImages,
-            onSelect: onSource,
-            glassesAvailable: glassesAvailable,
-          ),
-          const SizedBox(height: 28),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Your images',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Images', style: theme.textTheme.titleMedium),
                 ),
+                Text('${paths.length} added', style: theme.textTheme.bodySmall),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _AiImageSources(
+              enabled: !adding && paths.length < AiNotesConfig.maxImages,
+              onSelect: onSource,
+              glassesAvailable: glassesAvailable,
+              combinedPicker: true,
+            ),
+          ] else ...[
+            Text(
+              'Add photos of slides, pages, or handwritten notes.',
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: colors.onSurfaceVariant,
               ),
-              if (paths.isNotEmpty)
-                Semantics(
-                  label:
-                      '${paths.length} of ${AiNotesConfig.maxImages} images selected',
-                  excludeSemantics: true,
+            ),
+            const SizedBox(height: 16),
+            _AiImageSources(
+              enabled: !adding && paths.length < AiNotesConfig.maxImages,
+              onSelect: onSource,
+              glassesAvailable: glassesAvailable,
+            ),
+            const SizedBox(height: 28),
+            Row(
+              children: [
+                Expanded(
                   child: Text(
-                    '${paths.length} / ${AiNotesConfig.maxImages}',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
+                    'Your images',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-            ],
-          ),
+                if (paths.isNotEmpty)
+                  Semantics(
+                    label:
+                        '${paths.length} of ${AiNotesConfig.maxImages} images selected',
+                    excludeSemantics: true,
+                    child: Text(
+                      '${paths.length} / ${AiNotesConfig.maxImages}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 10),
-          if (paths.isEmpty)
+          if (paths.isEmpty && audioSection != null)
+            CustomPaint(
+              painter: _EmptyImageBorder(AppColors.borderOf(context)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Column(
+                  children: [
+                    Icon(Icons.image_outlined, color: colors.onSurfaceVariant),
+                    const SizedBox(height: 8),
+                    const Text('No images added yet'),
+                  ],
+                ),
+              ),
+            )
+          else if (paths.isEmpty)
             JMSurfaceCard(
-              color: AppColors.subtleSurfaceOf(context),
+              color: AppColors.sheetGroupOf(context),
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
@@ -89,6 +133,96 @@ class AiImageSelectionView extends StatelessWidget {
                   ),
                 ],
               ),
+            )
+          else if (audioSection != null)
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: paths.length,
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 112,
+                crossAxisSpacing: 3,
+                mainAxisSpacing: 3,
+              ),
+              itemBuilder: (context, index) {
+                final path = paths[index];
+                final position = imagePositions[path] ?? 0;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Semantics(
+                      key: ValueKey('study_image_$path'),
+                      label: 'Image ${index + 1}',
+                      checked: position > 0,
+                      value: position > 0 ? 'Selection $position' : null,
+                      button: true,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: adding ? null : () => onToggleImage?.call(path),
+                        child: ExcludeSemantics(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ColoredBox(
+                                color: AppColors.sheetGroupOf(context),
+                                child: Image.file(
+                                  File(path),
+                                  cacheWidth: 300,
+                                  fit: BoxFit.cover,
+                                  errorBuilder:
+                                      (_, __, ___) =>
+                                          const Icon(Icons.image_outlined),
+                                ),
+                              ),
+                              if (position > 0)
+                                ColoredBox(
+                                  color: AppColors.primarySoftOf(
+                                    context,
+                                  ).withValues(alpha: .16),
+                                ),
+                              Positioned(
+                                right: 4,
+                                bottom: 4,
+                                child: SourceOrderBadge(
+                                  position,
+                                  onPhoto: true,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.topLeft,
+                      child: FractionallySizedBox(
+                        widthFactor: .44,
+                        heightFactor: .44,
+                        child: IconButton(
+                          tooltip: 'Remove image ${index + 1}',
+                          onPressed: adding ? null : () => onRemove(index),
+                          icon: const DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.black54,
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.all(3),
+                              child: Icon(
+                                Icons.close,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          alignment: Alignment.topLeft,
+                          padding: const EdgeInsets.all(4),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             )
           else ...[
             if (paths.length > 1) ...[
@@ -112,6 +246,7 @@ class AiImageSelectionView extends StatelessWidget {
               ),
               itemBuilder:
                   (context, index) => JMSurfaceCard(
+                    color: AppColors.sheetGroupOf(context),
                     padding: EdgeInsets.zero,
                     child: Column(
                       children: [
@@ -182,6 +317,10 @@ class AiImageSelectionView extends StatelessWidget {
                   ),
             ),
           ],
+          if (audioSection != null) ...[
+            const SizedBox(height: 24),
+            audioSection!,
+          ],
           if (adding)
             const Padding(
               padding: EdgeInsets.only(top: 16),
@@ -219,13 +358,41 @@ class AiImageSelectionView extends StatelessWidget {
   }
 }
 
+class _EmptyImageBorder extends CustomPainter {
+  const _EmptyImageBorder(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outline =
+        Path()..addRRect(
+          RRect.fromRectAndRadius(
+            (Offset.zero & size).deflate(.5),
+            const Radius.circular(AppRadii.card),
+          ),
+        );
+    final paint =
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke;
+    final edge = outline.computeMetrics().first;
+    for (double start = 0; start < edge.length; start += 7) {
+      canvas.drawPath(edge.extractPath(start, start + 4), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_EmptyImageBorder old) => color != old.color;
+}
+
 class _AiImageSources extends StatelessWidget {
   const _AiImageSources({
     required this.enabled,
     required this.onSelect,
     this.glassesAvailable = false,
+    this.combinedPicker = false,
   });
-  final bool enabled, glassesAvailable;
+  final bool enabled, glassesAvailable, combinedPicker;
   final ValueChanged<String> onSelect;
 
   @override
@@ -234,18 +401,18 @@ class _AiImageSources extends StatelessWidget {
     children: [
       _source(
         context,
-        'camera',
-        'Camera',
-        const Icon(Icons.camera_alt_outlined),
-      ),
-      const SizedBox(width: 10),
-      _source(
-        context,
         'gallery',
         'Gallery',
         const Icon(Icons.photo_library_outlined),
       ),
-      if (glassesAvailable) ...[
+      const SizedBox(width: 10),
+      _source(
+        context,
+        'camera',
+        'Camera',
+        const Icon(Icons.camera_alt_outlined),
+      ),
+      if (glassesAvailable || combinedPicker) ...[
         const SizedBox(width: 10),
         _source(
           context,
@@ -263,20 +430,24 @@ class _AiImageSources extends StatelessWidget {
     String label,
     Widget icon,
   ) {
+    final canSelect = enabled && (value != 'glasses' || glassesAvailable);
     final colors = Theme.of(context).colorScheme;
     return Expanded(
       child: JMSurfaceCard(
-        color: AppColors.subtleSurfaceOf(context),
+        color:
+            combinedPicker && canSelect
+                ? AppColors.primarySoftOf(context)
+                : AppColors.sheetGroupOf(context),
         radius: AppRadii.card,
-        onTap: enabled ? () => onSelect(value) : null,
+        onTap: canSelect ? () => onSelect(value) : null,
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 16),
         child: Column(
           children: [
             IconTheme(
               data: IconThemeData(
                 color:
-                    enabled
-                        ? colors.primary
+                    canSelect
+                        ? (combinedPicker ? colors.onSurface : colors.primary)
                         : colors.onSurfaceVariant.withValues(alpha: .4),
               ),
               child: icon,
@@ -286,7 +457,7 @@ class _AiImageSources extends StatelessWidget {
               label,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: enabled ? colors.onSurface : colors.onSurfaceVariant,
+                color: canSelect ? colors.onSurface : colors.onSurfaceVariant,
               ),
             ),
           ],

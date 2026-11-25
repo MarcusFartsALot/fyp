@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
 import 'package:flutter/gestures.dart';
 
 class NotebookRuler {
@@ -326,7 +327,7 @@ class _RulerPainter extends CustomPainter {
             text: TextSpan(
               text: '${i ~/ 5}',
               style: const TextStyle(
-                fontFamily: 'NotebookModern',
+                fontFamily: AppTheme.fontFamily,
                 fontSize: 9,
                 color: Color(0xFF29445C),
               ),

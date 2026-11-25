@@ -97,10 +97,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SwitchListTile), findsOneWidget);
       expect(find.textContaining('two minutes'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Manual Backup Documents'), findsOneWidget);
+      await tester.tap(find.text('Automatic Backup'));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('Done'));
       await tester.pumpAndSettle();
-      expect(find.text('Cloud & Backup Status'), findsNothing);
+      expect(find.byType(CloudBackupSheet), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

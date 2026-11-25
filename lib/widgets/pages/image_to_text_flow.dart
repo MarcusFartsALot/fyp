@@ -1,4 +1,5 @@
-import '../common/jm_bottom_sheet.dart';
+import '../common/notebook_draggable_sheet.dart';
+import '../notebook/notebook_tool_sheets.dart';
 import 'glasses_recording_host.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -67,66 +68,53 @@ class ImageToTextFlow {
     try {
       if (imagePath == null) {
         if (source == null) {
-          final choice = await showJMBottomSheet<_InputSource>(
-            context: context,
-            isScrollControlled: true,
-            showDragHandle: true,
-            builder:
-                (sheetContext) => SafeArea(
-                  top: false,
-                  child: SingleChildScrollView(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Image to text',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 12),
-                          ListTile(
-                            leading: const Icon(
-                              Icons.document_scanner_outlined,
+          final choice = await showNotebookSheet<_InputSource>(
+            context,
+            NotebookDraggableSheet(
+              panelKey: const ValueKey('image_to_text_sheet'),
+              handleKey: const ValueKey('image_to_text_handle'),
+              body: Builder(
+                builder:
+                    (sheetContext) => NotebookSettingsSheet(
+                      title: 'Image to text',
+                      embedded: true,
+                      children: [
+                        NotebookMenuOption(
+                          icon: const Icon(Icons.document_scanner_outlined),
+                          title: 'Scan with camera',
+                          onTap:
+                              () => Navigator.pop(
+                                sheetContext,
+                                _InputSource.camera,
+                              ),
+                        ),
+                        NotebookMenuOption(
+                          icon: const Icon(Icons.photo_library_outlined),
+                          title: 'Choose existing image',
+                          onTap:
+                              () => Navigator.pop(
+                                sheetContext,
+                                _InputSource.gallery,
+                              ),
+                        ),
+                        if (!kIsWeb &&
+                            defaultTargetPlatform == TargetPlatform.android)
+                          NotebookMenuOption(
+                            icon: const FaIcon(
+                              FontAwesomeIcons.glasses,
+                              size: 22,
                             ),
-                            title: const Text('Scan with camera'),
+                            title: 'Glasses capture',
                             onTap:
                                 () => Navigator.pop(
                                   sheetContext,
-                                  _InputSource.camera,
+                                  _InputSource.glasses,
                                 ),
                           ),
-                          ListTile(
-                            leading: const Icon(Icons.photo_library_outlined),
-                            title: const Text('Choose existing image'),
-                            onTap:
-                                () => Navigator.pop(
-                                  sheetContext,
-                                  _InputSource.gallery,
-                                ),
-                          ),
-                          if (!kIsWeb &&
-                              defaultTargetPlatform == TargetPlatform.android)
-                            ListTile(
-                              leading: const FaIcon(
-                                FontAwesomeIcons.glasses,
-                                size: 22,
-                              ),
-                              title: const Text('Glasses capture'),
-                              subtitle: const Text(
-                                'Connect your glasses in Meta AI first',
-                              ),
-                              onTap:
-                                  () => Navigator.pop(
-                                    sheetContext,
-                                    _InputSource.glasses,
-                                  ),
-                            ),
-                        ],
-                      ),
+                      ],
                     ),
-                  ),
-                ),
+              ),
+            ),
           );
           if (choice == null || !context.mounted) return null;
           if (choice == _InputSource.glasses) {

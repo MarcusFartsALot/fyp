@@ -42,7 +42,7 @@ class JMButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadii.control),
           ),
           textStyle: const TextStyle(
-            fontFamily: 'Inter',
+            fontFamily: AppTheme.fontFamily,
             fontSize: 15,
             fontWeight: FontWeight.w600,
           ),
@@ -64,7 +64,7 @@ class JMButton extends StatelessWidget {
         ),
         elevation: 0,
         textStyle: const TextStyle(
-          fontFamily: 'Inter',
+          fontFamily: AppTheme.fontFamily,
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),

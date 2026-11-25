@@ -10,9 +10,10 @@ class FakeAiNotesFlow extends AiNotesFlow {
   Future<void> run(
     BuildContext context, {
     required String documentId,
+    bool isTextDocument = false,
     required String userId,
     required String title,
-    required Future<void> Function(AiNotesResult) onSave,
+    required Future<void> Function(BuildContext, AiNotesResult) onSave,
   }) async {
     documents.add(documentId);
     final result = AiNotesResult(
@@ -22,7 +23,7 @@ class FakeAiNotesFlow extends AiNotesFlow {
       markdown:
           '# Workshop notes\n\n## Main idea\n- Keep important ideas\n- Review after the workshop\n',
     );
-    await onSave(result);
-    if (repeatDelivery) await onSave(result);
+    await onSave(context, result);
+    if (repeatDelivery && context.mounted) await onSave(context, result);
   }
 }
