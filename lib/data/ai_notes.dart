@@ -13,6 +13,13 @@ class AiNotesConnectionException extends AiNotesException {
   const AiNotesConnectionException(super.message);
 }
 
+class AiNotesInsufficientSource extends AiNotesException {
+  const AiNotesInsufficientSource()
+    : super(
+        'Add a clearer image or a recording with more detail, then try again.',
+      );
+}
+
 class AiNotesCancelled implements Exception {
   const AiNotesCancelled();
 }
@@ -51,6 +58,16 @@ class AiNotesResult {
   );
 
   List<AiNoteBlock> get blocks => _parseAiNoteBlocks(markdown);
+
+  /// Older model hosts return the insufficient-evidence result as Markdown.
+  bool get needsMoreSource =>
+      !blocks.any((block) {
+        if (block.headingLevel != 0) return false;
+        final text = block.plainText.trim().toLowerCase();
+        return text.isNotEmpty &&
+            text.replaceFirst(RegExp(r'[.!]$'), '') !=
+                'there is not enough source content to explain this topic';
+      });
   List<dynamic> get delta {
     final result = Delta();
     for (final block in blocks) {

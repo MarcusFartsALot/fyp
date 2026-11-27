@@ -16,7 +16,7 @@ The phone and computer do **not** need the same Wi-Fi. A phone on mobile data an
 
 Do not give other people your account password. Your own devices can use your account; teammates should be invited into the same tailnet with their own accounts and appropriate access rules.
 
-Sources: [Tailscale quickstart](https://tailscale.com/docs/how-to/quickstart), [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve). Tailscale currently offers a free Personal plan with up to six users; check eligibility and current limits before the demo: [official pricing](https://tailscale.com/pricing). Tailscale provides connectivity, not model compute or model storage.
+See the [Tailscale quickstart](https://tailscale.com/docs/how-to/quickstart), [Tailscale Serve guide](https://tailscale.com/docs/features/tailscale-serve), and [plan limits](https://tailscale.com/pricing). Inference and model storage stay on the host computer.
 
 ## Developer-only routing file
 
@@ -78,7 +78,8 @@ The Check action shows Tailscale status, the local Windows AI server, and each c
 1. Connect the model computer and the phone to the same Tailscale network. On the Windows host, run `./tools/ai-notes.ps1 -Action Start` from the FYP project. Keep the terminal open and the computer awake.
 2. From the Flutter project folder, run `./tools/ai-notes.ps1 -Action Check`. A reachable result means the private URL reaches FastAPI and the server is asking for sign-in.
 3. Build and install once with Android Studio, or use `./tools/ai-notes.ps1 -Action Build -Mode debug` and transfer the APK to the phone. You can unplug after installation. To verify the wireless route from the phone, open the configured host's `/v1/health` in its browser. The `sign_in_required` response means the phone reached J&M Notes.
-4. Sign in, open a test document and generate AI study notes from one clear image. To verify Supabase, check that the document has a session, a linked image row and a structured note. Use the image row's `storage_path` to find its file in the private `image-captures` bucket.
+4. Sign in, open a test document and generate study notes from a clear image. For a mixed-source demo, also start Whisper, record a clip and check the numbered sources before generating. Open the result in **Summarized Notes**.
+5. To verify capture-history sync, tap **Add to document**, then sync the document. Check that the document has a session, a linked image row and a structured note. Use the image row's `storage_path` to find its file in the private `image-captures` bucket.
 
 | Message or symptom | What to check |
 | --- | --- |
@@ -87,13 +88,14 @@ The Check action shows Tailscale status, the local Windows AI server, and each c
 | **The AI service is temporarily unavailable** | The private route returned an upstream error. Run the Check action and start the AI server if the local check fails. |
 | **Sign in again to create your notes** | The server responded and rejected the app session. Sign in again before retrying. |
 | Generation starts and then fails | Check the model server's console for errors loading the local model, adapter or source checker. Try a clear image with readable text to verify the OCR input. |
+| **More detail needed** | Add an image with clearer text or a recording with more detail, then generate again. The source selection stays open. |
 | Notes appear in the editor but Supabase history has not appeared | Confirm the app's sync setting and internet connection. With automatic sync off, run manual sync for the document's location. |
 
-Image summarization uses the local Qwen model through FastAPI. The audio option uses the team's separate BART service. The image availability message above comes from the Flutter build configuration before any model request, so an Anthropic key is irrelevant to that message.
+Qwen summarizes image and audio text through FastAPI. Whisper transcribes audio. BART is used for **AI Comparison**.
 
 ## Switching to the MacBook Air
 
-1. Copy the separate **JM Notes AI - Mac M4** bundle to the Mac and follow its `START_HERE.md`. It contains the selected v7 model in an Apple Silicon-compatible format. Sign into the same Tailscale network as the phone.
+1. Copy the **JM Notes AI - MacBook M4 All Models** bundle to the Mac and follow its `START_HERE.md`. It contains the selected v7 model in an Apple Silicon-compatible format. Sign into the same Tailscale network as the phone.
 2. Run `bash start-mac.sh` on the Mac. In another Mac terminal, enable private HTTPS and copy the URL from Serve:
 
 ```sh

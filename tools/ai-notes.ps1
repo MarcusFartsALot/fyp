@@ -7,14 +7,14 @@ param(
     [string[]]$WhisperUrl = @(),
     [ValidateSet('debug', 'profile', 'release')]
     [string]$Mode = 'debug',
-    [string]$Device
+    [string]$Device,
+    [string]$ModelDirectory = (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'JM Notes AI')
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repoPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $configPath = Join-Path $repoPath 'config/ai-notes.json'
-$desktopLab = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'FYP LLM Lab'
 $localAddress = 'http://127.0.0.1:8765/'
 
 function Test-AiHealth([string]$Address, [string]$Label, [int]$TimeoutSeconds = 8) {
@@ -52,46 +52,33 @@ function Test-AiHealth([string]$Address, [string]$Label, [int]$TimeoutSeconds = 
     return $false
 }
 
-if ($Action -eq 'StartBart') {
-    $launcher = Join-Path $desktopLab 'BART/run.ps1'
-    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
-        throw "BART launcher is missing at $launcher. See docs/ai-models.md"
+if ($Action -in @('Start', 'StartBart', 'StartWhisper')) {
+    $service = switch ($Action) {
+        'Start' { 'Qwen' }
+        'StartBart' { 'BART' }
+        'StartWhisper' { 'Whisper' }
     }
-    & $launcher -Personal
-    return
-}
-
-if ($Action -eq 'StartWhisper') {
-    $launcher = Join-Path $desktopLab 'Whisper/run.ps1'
-    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
-        throw "Whisper launcher is missing at $launcher. See docs/ai-models.md"
-    }
-    & $launcher
-    return
-}
-
-if ($Action -eq 'Start') {
-    $localUri = [Uri]::new($localAddress)
-    $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
-    $portInUse = $listeners | Where-Object {
-        $_.Port -eq $localUri.Port -and $_.Address.ToString() -in @($localUri.Host, '0.0.0.0', '::')
-    } | Select-Object -First 1
-    if ($portInUse) {
-        if (Test-AiHealth $localAddress 'AI server on this PC' 3) {
-            Write-Output 'The AI server is already running. You can use AI notes now'
-            return
+    if ($service -eq 'Qwen') {
+        $localUri = [Uri]::new($localAddress)
+        $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+        $portInUse = $listeners | Where-Object {
+            $_.Port -eq $localUri.Port -and $_.Address.ToString() -in @($localUri.Host, '0.0.0.0', '::')
+        } | Select-Object -First 1
+        if ($portInUse) {
+            if (Test-AiHealth $localAddress 'AI server on this PC' 3) {
+                Write-Output 'The AI server is already running. You can use AI notes now'
+                return
+            }
+            throw "Port $($localUri.Port) is occupied by a listener that did not respond as J&M Notes. Check the process using that port before starting the AI server"
         }
-        throw "Port $($localUri.Port) is occupied by a listener that did not respond as J&M Notes. Check the process using that port before starting the AI server"
     }
-    $launcher = Join-Path $desktopLab 'Qwen/api/Start_AI_Server.ps1'
+    $launcher = Join-Path $ModelDirectory 'start-windows.ps1'
     if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
-        throw "AI server launcher is missing at $launcher"
+        throw "Model launcher is missing at $launcher. Extract the Windows bundle or pass -ModelDirectory. See docs/ai-models.md"
     }
-    Write-Output 'Starting the AI server. Leave this terminal open while using AI notes'
-    Push-Location -LiteralPath $repoPath
-    try { & $launcher; $serverExit = $LASTEXITCODE }
-    finally { Pop-Location }
-    exit $serverExit
+    Write-Output "Starting $service. Leave this terminal open while using the service"
+    & $launcher -Service $service
+    return
 }
 
 function ConvertTo-AiAddress([string]$Value) {

@@ -111,7 +111,6 @@ class _NotebookAiSheetState extends State<NotebookAiSheet> {
               ? await widget.generateNotes!(input)
               : (await summarizeTranscript(
                 documentId: widget.notebookId,
-                title: 'Study notes',
                 text: input,
                 userId: Supabase.instance.client.auth.currentUser?.id ?? '',
                 session: () {

@@ -84,7 +84,6 @@ class Client extends AiNotesClient {
   @override
   Future<AiNotesResult> summarize({
     required String documentId,
-    required String title,
     required List<String> sources,
   }) {
     submitted = sources;
@@ -370,41 +369,111 @@ void main() {
     expect(sources.single, expected);
   });
 
-  test('lost POST response retries the same request ID', () async {
-    final requests = <String>[];
-    final dio = Dio(BaseOptions(baseUrl: 'https://pc.test.ts.net/'));
-    dio.httpClientAdapter = Adapter((options) async {
-      requests.add((options.data as Map)['request_id'] as String);
-      if (requests.length == 1) {
-        throw DioException(
-          requestOptions: options,
-          type: DioExceptionType.connectionError,
+  test(
+    'mixed text reaches Qwen in order and a lost POST reuses the payload',
+    () async {
+      final requests = <Map>[];
+      final transcript = '${'a' * 39999}📚 final transcript words';
+      const image = 'Readable text from the second source';
+      final dio = Dio(BaseOptions(baseUrl: 'https://pc.test.ts.net/'));
+      dio.httpClientAdapter = Adapter((options) async {
+        if (options.method == 'DELETE') return ResponseBody.fromString('', 204);
+        requests.add(options.data as Map);
+        if (requests.length == 1) {
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+          );
+        }
+        return ResponseBody.fromString(
+          '{"job_id":"$job","document_id":"$doc","status":"completed","result":{"job_id":"$job","document_id":"$doc","source_count":3,"markdown":"# Checked notes\\n\\nReview the details in the second source."}}',
+          202,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
         );
-      }
-      return ResponseBody.fromString(
-        '{"job_id":"$job","document_id":"$doc","status":"completed","result":{"job_id":"$job","document_id":"$doc","source_count":1,"markdown":"# Checked notes"}}',
-        202,
-        headers: {
-          Headers.contentTypeHeader: ['application/json'],
-        },
+      });
+      final client = AiNotesClient(
+        endpoint: Uri.parse(dio.options.baseUrl),
+        ownerId: 'owner',
+        session: () => identity,
+        dio: dio,
       );
-    });
-    final client = AiNotesClient(
-      endpoint: Uri.parse(dio.options.baseUrl),
-      ownerId: 'owner',
-      session: () => identity,
-      dio: dio,
+      Future<AiNotesResult> generate() =>
+          client.summarize(documentId: doc, sources: [transcript, image]);
+      await expectLater(generate(), throwsA(isA<AiNotesException>()));
+      expect((await generate()).documentId, doc);
+      expect(requests[0], requests[1]);
+      expect(requests.first.containsKey('title'), isFalse);
+      expect(requests.first['sources'], [
+        {'image_index': 1, 'text': 'a' * 39999},
+        {'image_index': 2, 'text': '📚 final transcript words'},
+        {'image_index': 3, 'text': image},
+      ]);
+      await client.close();
+    },
+  );
+
+  test('source limits reject unreadable and oversized input', () {
+    expect(
+      () => prepareAiSourceTexts(['valid image', '  ']),
+      throwsA(isA<AiNotesException>()),
     );
-    Future<AiNotesResult> generate() => client.summarize(
-      documentId: doc,
-      title: 'Security',
-      sources: ['Eight readable words from a security workshop are here'],
+    expect(
+      () => prepareAiSourceTexts(List.filled(21, 'source')),
+      throwsA(isA<AiNotesException>()),
     );
-    await expectLater(generate(), throwsA(isA<AiNotesException>()));
-    expect((await generate()).documentId, doc);
-    expect(requests[0], requests[1]);
-    await client.close();
+    expect(
+      () => prepareAiSourceTexts(['x' * 180001]),
+      throwsA(isA<AiNotesException>()),
+    );
   });
+
+  test(
+    'a lone topic is rejected and brief factual text gets one retry',
+    () async {
+      final requests = <Map>[];
+      final dio = Dio(BaseOptions(baseUrl: 'https://pc.test.ts.net/'));
+      dio.httpClientAdapter = Adapter((options) async {
+        if (options.method == 'DELETE') return ResponseBody.fromString('', 204);
+        requests.add(options.data as Map);
+        return ResponseBody.fromString(
+          '{"job_id":"$job","document_id":"$doc","status":"completed","result":'
+          '{"job_id":"$job","document_id":"$doc","source_count":1,'
+          '"markdown":"# Backup\\n\\nThere is not enough source content to explain this topic"}}',
+          202,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        );
+      });
+      final client = AiNotesClient(
+        endpoint: Uri.parse(dio.options.baseUrl),
+        ownerId: 'owner',
+        session: () => identity,
+        dio: dio,
+      );
+      addTearDown(client.close);
+      await expectLater(
+        client.summarize(documentId: doc, sources: ['Backup']),
+        throwsA(isA<AiNotesInsufficientSource>()),
+      );
+      expect(requests, isEmpty);
+
+      await expectLater(
+        client.summarize(
+          documentId: doc,
+          sources: ['Backups preserve files. Store one copy off site.'],
+        ),
+        throwsA(isA<AiNotesInsufficientSource>()),
+      );
+      expect(requests, hasLength(2));
+      expect(requests.first['sources'], requests.last['sources']);
+      expect(requests.first['request_id'], isNot(requests.last['request_id']));
+      expect(requests.first.containsKey('title'), isFalse);
+      expect(requests.last['title'], contains('facts explicitly stated'));
+    },
+  );
 
   test('response after account switch is rejected', () async {
     AiNotesSession? active = identity;
@@ -477,7 +546,6 @@ void main() {
       await expectLater(
         client.summarize(
           documentId: doc,
-          title: 'Workshop',
           sources: ['One image of readable workshop text is given here'],
         ),
         throwsA(isA<AiNotesException>()),
@@ -590,6 +658,36 @@ void main() {
       expect(find.text('1 added'), findsOneWidget);
     },
   );
+
+  testWidgets('insufficient model output stays on the picker and is not saved', (
+    tester,
+  ) async {
+    final client = Client();
+    var saved = false;
+    await mount(tester, Batch(), client, (_) async => saved = true);
+    final generate = find.byKey(const ValueKey('study_notes_generate'));
+    await tester.tap(generate);
+    await tester.pump();
+    client.ready.complete(
+      const AiNotesResult(
+        jobId: job,
+        documentId: doc,
+        sourceCount: 1,
+        markdown:
+            '# Backup\n\nThere is not enough source content to explain this topic.',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(saved, isFalse);
+    expect(
+      find.widgetWithText(AlertDialog, 'More detail needed'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Back to sources'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(tester.widget<FilledButton>(generate).onPressed, isNull);
+  });
 
   testWidgets(
     'mixed sources keep their queue positions through edits, submission and saving',

@@ -5,8 +5,9 @@ The title is editable in the document and through the header. An empty title
 appears as **Untitled**, including in the page list. The title, rich Delta, and
 staged table cell text are saved through the existing offline-first repository.
 
-- Left navigation: Outlines lists the title and Quill headings and jumps to them;
-  Audio opens the document's local recording collection.
+- Left navigation: Outlines lists the title and Quill headings and jumps to them.
+- Summarize Notes: generate from selected images and recordings, then review and
+  append the result with **Add to document**. See [AI study notes](ai-study-notes.md).
 - Aa: horizontally scrolling paragraph, heading, code and quote styles; bold,
   italic, underline, strike, color, lists, indent and checklist. The columns
   control inserts a three-column text block.
@@ -16,12 +17,12 @@ staged table cell text are saved through the existing offline-first repository.
 - Columns: dashed editable text areas with two/three column and unequal layouts.
   Reducing a layout merges the removed columns' text into the last retained
   column, preserving content.
-- Microphone: opens Audio and begins recording after microphone permission.
+- Audio: opens the document's recording collection. Tap **Record** to begin.
   Stop saves the clip. The Audio area supports playback, seek, ten-second skips,
-  speed/volume, rename/delete, local transcription, copy and transcript search.
+  speed/volume, rename/delete, copy and transcript search. Transcription uses
+  the configured Whisper host.
   It uses the existing audio services with a separate `textdoc_<page-id>`
-  collection. Audio and transcripts are device-local. Generate Notes is disabled
-  for TextDoc because summary generation is not connected.
+  collection. The recording and transcript are saved locally for reuse.
 - Share and Export: shares or saves a formatted PDF with title, text styles,
   tables, columns and images. Videos/audio are represented by filenames in PDFs;
   playable media stays in the document. No live collaboration is implied.

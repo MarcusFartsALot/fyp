@@ -35,7 +35,7 @@ retained for recovery. These changes require no database migration.
 
 Grid and list show the actual creation date. Notebook/QuickNote thumbnails render the locally saved first page using the editor's export renderer, including paper, annotations, and locally cached PDF content. TextDoc thumbnails show saved text and table content. Missing local content falls back to a paper/book preview. Preview generation does not initiate cloud downloads or uploads; remote-only content appears after it has been opened and cached.
 
-The avatar uses Google identity metadata when available, then profile initials. Its grouped profile sheet opens account details, Settings, Manage Notebook Templates, Cloud & Backup, Trash Bin, and an in-app User Guide. About is a disabled placeholder. Subscription, report-issue, and app-store rating entries are omitted. Notifications shows sync notices observed while the library is open, or an empty state. It does not claim to provide a server push-notification service.
+The avatar uses Google identity metadata when available, then profile initials. Its profile sheet opens account details, Settings, Manage Notebook Templates, Cloud & Backup, Trash Bin, and the User Guide. The notification bell opens the developer announcement inbox. Android users can also enable optional background alerts. See [Notifications](notifications.md).
 
 ## Validation
 

@@ -1,12 +1,12 @@
 # Document audio transcription
 
 **Audio → Record** captures 16 kHz mono PCM16, saves a local WAV, and streams it
-to computer-hosted faster-whisper. The default is multilingual **large-v3-turbo / CUDA /
-int8_float16**. Inference runs on the PC, not the phone or Supabase.
+to computer-hosted Whisper. The Windows bundle uses faster-whisper with CUDA.
+The Apple Silicon bundle uses MLX.
 
 ## Connection and security
 
-The signed-in app calls the Supabase `transcription-session` Edge Function. It
+For the team route, the signed-in app calls the Supabase `transcription-session` Edge Function. It
 verifies the caller with Supabase Auth and returns the configured WSS address and
 a signed, 60-second admission ticket. The PC checks HS256 signature, issuer,
 audience, expiry, subject, scope and ticket ID. Each ticket is admitted once per
@@ -15,15 +15,14 @@ every new recording/retry obtains a fresh ticket. The app opens the microphone
 only after the server sends `ready`.
 
 `WHISPER_WS_URL` is configured in Supabase secrets. `WHISPER_TICKET_SECRET` exists
-only in Supabase secrets and the ignored PC `whisper/.env`. No shared secret is
+only in Supabase secrets and the team host's private environment. No shared secret is
 embedded in Flutter, stored in preferences or passed in query strings. The Audio
 panel no longer has address/token fields. Authorized clients necessarily receive
 the address; TLS and ticket verification provide security, not hiding the URL.
 
-The selected Tailscale Serve hostname avoids router DHCP changes. The launcher
-binds to loopback by default. Both devices must join the private Tailscale network. Radmin has no Android client.
-See [setup instructions](../whisper/README.md). The live deployment requires a
-real WSS hostname and Supabase access; source changes alone do not deploy it.
+With private hosts set in `WHISPER_API_URLS`, the app checks those hosts and
+uses the private Tailscale route. An empty setting selects the team ticket route.
+See [model setup](ai-models.md) for both modes.
 
 ## Recording and storage
 

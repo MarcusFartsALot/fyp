@@ -189,13 +189,11 @@ class NotebookNavigationBar extends StatelessWidget {
                                 color: const Color(0xFF17354C),
                               ),
                               if (tool == NotebookTool.laser)
-                                Icon(
-                                  key: const ValueKey(
-                                    'notebook_laser_settings',
-                                  ),
+                                const Icon(
+                                  key: ValueKey('notebook_laser_settings'),
                                   Icons.keyboard_arrow_down_rounded,
                                   size: 19,
-                                  color: const Color(0xFF17354C),
+                                  color: Color(0xFF17354C),
                                 ),
                             ],
                           ),

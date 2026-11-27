@@ -33,7 +33,6 @@ class ProbeClient extends AiNotesClient {
   @override
   Future<AiNotesResult> summarize({
     required String documentId,
-    required String title,
     required List<String> sources,
   }) async {
     jobs++;
@@ -131,11 +130,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(clients[pc]!.released, isTrue);
       expect(clients.values.every((client) => client.jobs == 0), isTrue);
-      await chosen.summarize(
-        documentId: 'doc',
-        title: 'Workshop',
-        sources: ['Text'],
-      );
+      await chosen.summarize(documentId: 'doc', sources: ['Text']);
       expect(clients[pc]!.jobs, 0);
       expect(clients[laptop]!.jobs, 1);
       expect(await connection.connect([pc, laptop]), same(chosen));
@@ -240,7 +235,11 @@ void main() {
       find.textContaining('isn’t set up in this app version'),
       findsOneWidget,
     );
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(
+      find.widgetWithText(AlertDialog, 'Could not create study notes'),
+      findsOneWidget,
+    );
+    expect(find.byType(TextField), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

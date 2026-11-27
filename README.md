@@ -1,16 +1,34 @@
-# fyp
+# J&M Notes
 
-FYP J&M Note-Taking App
+J&M Notes is an Android note-taking app for Text Docs, Notebooks, and Quick Notes. It supports handwriting, offline editing, image-to-text with Google ML Kit, audio transcription, study-note generation, and capture from compatible Meta smart glasses.
 
-## Getting Started
+## Run the Android app
 
-This project is a starting point for a Flutter application.
+Use the Flutter SDK version compatible with the pinned dependencies in `pubspec.lock`, an Android SDK, and JDK 17. The app requires Android 10 (API 29) or later. Use a physical device for phone and glasses capture.
 
-A few resources to get you started if this is your first Flutter project:
+```sh
+flutter doctor
+flutter pub get
+flutter devices
+flutter run
+```
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+Android Studio can also run `lib/main.dart`. Check the [authentication guide](docs/authentication.md) if sign-in fails and the [glasses guide](docs/glasses-capture.md) before connecting glasses.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Connect the AI models
+
+1. Extract and set up the separate **JM Notes AI** bundle using its `START_HERE.md`. Start Qwen for study notes, Whisper for new transcripts, and BART for AI Comparison.
+2. Connect the model host and the phone to the private Tailscale network. Set up the private routes described in the [AI demo setup](docs/ai-demo-setup.md).
+3. Copy `config/ai-notes.example.json` to `config/ai-notes.json`, fill in the approved host addresses, then build and reinstall the app.
+4. In a document, open **Summarize Notes → Generate Study Notes** and pick images, recordings, or both. The numbered badges show the order sent to Qwen.
+
+The local endpoint file and optional Android Firebase setup file are Git-ignored. Keep server credentials with their respective services. See the [notifications guide](docs/notifications.md) for Firebase setup.
+
+## Verify changes
+
+```sh
+flutter analyze --no-pub
+flutter test --no-pub
+```
+
+See the [project guide](docs/README.md) for architecture, editor workflows, AI hosting, storage, and troubleshooting.

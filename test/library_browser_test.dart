@@ -9,6 +9,8 @@ import 'package:jm_notes/data/library_item.dart';
 import 'package:jm_notes/data/folder_model.dart';
 import 'package:jm_notes/data/page_model.dart';
 import 'package:jm_notes/data/text_document_model.dart';
+import 'package:jm_notes/providers/notification_provider.dart';
+import 'package:jm_notes/services/notification_service.dart';
 import 'package:jm_notes/widgets/library/library_browser.dart';
 import 'package:jm_notes/widgets/library/library_preview.dart';
 import 'package:jm_notes/theme/app_theme.dart';
@@ -68,6 +70,7 @@ void main() {
   Future<void> mount(
     WidgetTester tester, {
     bool favourites = false,
+    bool emptyNotifications = false,
     String userId = 'owner',
     double scale = 1,
     bool dark = false,
@@ -84,6 +87,15 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (emptyNotifications)
+            notificationServiceProvider(userId).overrideWith(
+              (_) => NotificationService(
+                userId,
+                watchAnnouncements: () => Stream.value([]),
+                watchReadIds: () => Stream.value({}),
+                saveReadIds: (_) async {},
+              ),
+            ),
           if (trash)
             trashItemsProvider(userId).overrideWith((_) async => initial),
           libraryPreviewProvider.overrideWith(
@@ -420,12 +432,20 @@ void main() {
   testWidgets(
     'favourites shows only saved items and notifications have an honest empty state',
     (tester) async {
-      await mount(tester, favourites: true);
+      const channel = MethodChannel('jm_notes/notifications');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {'configured': false},
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await mount(tester, favourites: true, emptyNotifications: true);
       expect(find.byKey(const ValueKey('page:n')), findsOneWidget);
       expect(find.byKey(const ValueKey('page:q')), findsNothing);
       await tester.tap(find.byTooltip('Notifications'));
       await tester.pumpAndSettle();
-      expect(find.text('You’re all caught up'), findsOneWidget);
+      expect(find.text('No notifications yet'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

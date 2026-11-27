@@ -1435,7 +1435,6 @@ class _NotebooksEditorScreenState extends ConsumerState<_NotebookEditor>
               )) {
                 return;
               }
-              if (!detailContext.mounted) throw const AiNotesCancelled();
               Widget pagePicker(
                 BuildContext sheetContext,
               ) => NotebookSettingsSheet(
@@ -1477,17 +1476,25 @@ class _NotebooksEditorScreenState extends ConsumerState<_NotebookEditor>
                     ),
                 ],
               );
-              final targetId =
-                  detailContext
-                              .findAncestorWidgetOfExactType<
-                                JmSheetNavigator
-                              >() !=
-                          null
-                      ? await pushJmSheetPage<String>(detailContext, pagePicker)
-                      : await showNotebookSheet<String>(
-                        detailContext,
-                        Builder(builder: pagePicker),
-                      );
+              Future<String?> choosePage() {
+                if (!detailContext.mounted) throw const AiNotesCancelled();
+                if (detailContext
+                        .findAncestorWidgetOfExactType<JmSheetNavigator>() !=
+                    null) {
+                  return pushJmSheetPage<String>(detailContext, pagePicker);
+                }
+                return showNotebookSheet<String>(
+                  detailContext,
+                  Builder(builder: pagePicker),
+                );
+              }
+
+              if (ref.read(currentUserProvider)?.id != widget.page.userId) {
+                throw const AiNotesException(
+                  'Your account changed. Reopen AI study notes.',
+                );
+              }
+              final targetId = await choosePage();
               if (targetId == null || !mounted) throw const AiNotesCancelled();
               if (ref.read(currentUserProvider)?.id != widget.page.userId) {
                 throw const AiNotesException(

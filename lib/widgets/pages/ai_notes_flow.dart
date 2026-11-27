@@ -459,6 +459,7 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
   AiNotesConnection? _connection;
   List<String>? _sources;
   AiNotesResult? _result;
+  List<CaptureSource>? _preparedCaptures;
   Future<void>? _operation;
   Future<void>? _addingOperation;
   bool _busy = false,
@@ -469,6 +470,7 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
       _allowPop = false;
   Completer<bool>? _exitDecision;
   String? _error;
+  bool _needsMoreSource = false;
 
   @override
   void dispose() {
@@ -492,8 +494,10 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
     _connection = null;
     _client = null;
     _sources = null;
+    _preparedCaptures = null;
     _result = null;
     _error = null;
+    _needsMoreSource = false;
   }
 
   Future<void> _add(String source) async {
@@ -646,9 +650,11 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
 
   Future<void> _generate() async {
     if (_busy || _adding || _loadingClips || !_hasSources) return;
+    ({String title, String message, String action})? feedback;
     setState(() {
       _busy = true;
       _error = null;
+      _needsMoreSource = false;
     });
     try {
       if (widget.session()?.userId != widget.userId) {
@@ -667,7 +673,12 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
         await _pop(_sources!.join('\n\n'));
         return;
       }
-      if (_client == null) {
+      if (_queue.length > AiNotesConfig.maxImages) {
+        throw const AiNotesException(
+          'Choose up to 20 images and recordings in total.',
+        );
+      }
+      if (_client == null && _result == null) {
         List<Uri> endpoints;
         try {
           endpoints =
@@ -692,90 +703,13 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
         _client = await _connection!.connect(endpoints);
       }
       if (_result == null) {
-        final selectedImages = [
-          for (final source in _queue)
-            if (!source.isAudio) source.id,
-        ];
-        _sources ??=
-            selectedImages.isEmpty
-                ? <String>[]
-                : await _recognize(selectedImages);
-        final images = {
-          for (final image in _batch.captureSources(
-            _sources!,
-            imagePaths: selectedImages,
-          ))
-            image.path: image,
-        };
-        final clips = {for (final clip in _clips) clip.id: clip};
-        final captures = <CaptureSource>[];
-        final whisper =
-            _queue.any(
-                  (source) =>
-                      source.isAudio && !clips[source.id]!.hasTranscript,
-                )
-                ? RemoteWhisperTranscriptionService(
-                  configuration: TranscriptionSessionService().create,
-                )
-                : null;
-        try {
-          for (final source in _queue) {
-            _checkGenerationOwner();
-            if (!source.isAudio) {
-              captures.add(images[source.id]!);
-              continue;
-            }
-            var clip = clips[source.id]!;
-            if (!clip.hasTranscript) {
-              try {
-                clip = await NotebookAudioRepository(
-                  store: _store,
-                  transcriptionService: whisper!,
-                ).transcribe(clip);
-              } on NotebookAudioTranscriptionFailure {
-                throw AiNotesException(
-                  'Could not transcribe "${clip.title}". Retry or deselect the recording.',
-                );
-              }
-            }
-            captures.add(
-              CaptureSource(
-                kind: 'audio',
-                path: clip.localPath,
-                text: clip.transcript!.trim(),
-                capturedAt: clip.createdAt,
-                durationSeconds: (clip.durationMilliseconds / 1000).ceil(),
-              ),
-            );
-          }
-        } finally {
-          await whisper?.dispose();
-        }
+        final captures = _preparedCaptures ??= await _prepareCaptures();
         _checkGenerationOwner();
-        final request = <String>[];
-        for (final capture in captures) {
-          for (var offset = 0; offset < capture.text.length;) {
-            var end = (offset + 40000).clamp(0, capture.text.length);
-            if (end < capture.text.length &&
-                capture.text.codeUnitAt(end) >= 0xdc00 &&
-                capture.text.codeUnitAt(end) <= 0xdfff) {
-              end--;
-            }
-            request.add(capture.text.substring(offset, end));
-            offset = end;
-          }
-        }
-        if (request.length > AiNotesConfig.maxImages ||
-            request.fold<int>(0, (n, text) => n + text.length) > 180000) {
-          throw const AiNotesException(
-            'Too much source material. Choose fewer images or recordings.',
-          );
-        }
         final generated = await _client!.summarize(
           documentId: widget.documentId,
-          title: widget.title,
-          sources: request,
+          sources: captures.map((source) => source.text).toList(),
         );
+        if (generated.needsMoreSource) throw const AiNotesInsufficientSource();
         _result = generated.withSources(captures);
       }
       final decision = _exitDecision;
@@ -797,20 +731,31 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
       }
     } on AiNotesCancelled {
       // Cancellation owns navigation; a late result cannot save or reopen UI.
-    } catch (error) {
+    } on AiNotesInsufficientSource catch (error) {
       if (mounted && !_cancelled) {
-        setState(
-          () =>
-              _error =
-                  error is AiNotesException
-                      ? error.message
-                      : _result != null
-                      ? 'Your notes are ready but could not be saved\nTap retry to save them'
-                      : widget.onSave == null
-                      ? 'Could not read these images\nPlease try again'
-                      : 'Could not create your notes\nPlease try again',
+        setState(() => _needsMoreSource = true);
+        feedback = (
+          title: 'More detail needed',
+          message: error.message,
+          action: 'Back to sources',
         );
       }
+    } catch (error) {
+      feedback = (
+        title:
+            _result != null
+                ? 'Could not save your notes'
+                : widget.onSave == null
+                ? 'Could not read these images'
+                : 'Could not create study notes',
+        message:
+            error is AiNotesException
+                ? error.message
+                : _result != null
+                ? 'Your notes are ready. Tap Save notes to try again.'
+                : 'Please try again.',
+        action: 'OK',
+      );
     } finally {
       if (mounted && !_cancelled) {
         setState(() {
@@ -819,6 +764,93 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
         });
       }
     }
+    if (feedback == null || !mounted || _cancelled) return;
+    final decision = _exitDecision;
+    if (decision != null && await decision.future) return;
+    if (!mounted || _cancelled) return;
+    final (:title, :message, :action) = feedback;
+    await showDialog<void>(
+      context: context,
+      builder:
+          (dialog) => AlertDialog(
+            backgroundColor: AppColors.secondaryToolbarOf(dialog),
+            surfaceTintColor: Colors.transparent,
+            title: Text(title),
+            content: Text(message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: Text(action),
+              ),
+            ],
+          ),
+    );
+  }
+
+  Future<List<CaptureSource>> _prepareCaptures() async {
+    final selectedImages = [
+      for (final source in _queue)
+        if (!source.isAudio) source.id,
+    ];
+    _sources ??=
+        selectedImages.isEmpty ? <String>[] : await _recognize(selectedImages);
+    final images = {
+      for (final image in _batch.captureSources(
+        _sources!,
+        imagePaths: selectedImages,
+      ))
+        image.path: image,
+    };
+    final clips = {for (final clip in _clips) clip.id: clip};
+    final captures = <CaptureSource>[];
+    final whisper =
+        _queue.any(
+              (source) => source.isAudio && !clips[source.id]!.hasTranscript,
+            )
+            ? RemoteWhisperTranscriptionService(
+              configuration: TranscriptionSessionService().create,
+            )
+            : null;
+    try {
+      for (final source in _queue) {
+        _checkGenerationOwner();
+        if (!source.isAudio) {
+          captures.add(images[source.id]!);
+          continue;
+        }
+        var clip = clips[source.id]!;
+        if (!clip.hasTranscript) {
+          try {
+            clip = await NotebookAudioRepository(
+              store: _store,
+              transcriptionService: whisper!,
+            ).transcribe(clip);
+            _checkGenerationOwner();
+            _clips = [
+              for (final item in _clips) item.id == clip.id ? clip : item,
+            ];
+          } on NotebookAudioTranscriptionFailure {
+            _checkGenerationOwner();
+            throw AiNotesException(
+              'Could not transcribe "${clip.title}". Retry or deselect the recording.',
+            );
+          }
+        }
+        captures.add(
+          CaptureSource(
+            kind: 'audio',
+            path: clip.localPath,
+            text: clip.transcript!.trim(),
+            capturedAt: clip.createdAt,
+            durationSeconds: (clip.durationMilliseconds / 1000).ceil(),
+          ),
+        );
+      }
+    } finally {
+      await whisper?.dispose();
+    }
+    _checkGenerationOwner();
+    return captures;
   }
 
   void _checkGenerationOwner() {
@@ -958,7 +990,10 @@ class _AiNotesScreenState extends State<AiNotesScreen> {
                             shape: const StadiumBorder(),
                           ),
                           onPressed:
-                              !_hasSources || _adding || _loadingClips
+                              !_hasSources ||
+                                      _adding ||
+                                      _loadingClips ||
+                                      _needsMoreSource
                                   ? null
                                   : () {
                                     _operation = _generate();

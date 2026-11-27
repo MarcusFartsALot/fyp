@@ -52,19 +52,12 @@ This avoids resizing/reloading PDF backgrounds. Both `pinch.mp4` and
 `pinchmechanics.mp4` were inspected for the shared stack motion, magnification,
 panning, automatic return and open page gaps.
 
-Validation: all 317 tests passed in `build/document-zoom-full-final.log`, with
-native PDFium enabled. Static analysis reported no issues in
-`build/document-zoom-analysis-clean.log`. Checks cover shared magnification on
+The document-zoom validation used native PDFium. Checks cover shared magnification on
 adjacent pages, the moving pinch midpoint, horizontal and vertical panning,
 retained zoom after page navigation, automatic return, interrupting the return,
 correct drawing coordinates at 200%, selection controls and cross-page contacts.
-Phone previews include `build/notebook-document-zoom.png` (magnified ruled and
-squared pages together) and `build/notebook-pinch-out.png` (document overview),
-plus the existing `build/workspace-notebook.png`, `build/workspace-quicknote.png`
-and `build/workspace-textdoc.png`.
-
 Coverage includes mixed scrolling tabs, save failures, Android Back, duplicate
 prevention, deleted/foreign pages, reduced motion, actual Quill state across both
 canvas editors, immediate QuickNote creation in Home and folders, initial paper,
 and legacy text preservation. Native Android frame pacing and remote sync require
-device/backend verification; the supplied phone previews are Flutter widget renders.
+separate device and backend verification.

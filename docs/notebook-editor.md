@@ -1,6 +1,6 @@
 # Notebook editor
 
-Notebooks open in Read Only. The main bar contains Pages, Ask AI, the reading-mode switch, selection, the current tool, and the tool picker. Tap Read Only to annotate; the back arrow in an annotation toolbar returns to reading.
+Notebooks open in Read Only. The main bar includes Pages, Summarize Notes, and the reading-mode switch. Tap Read Only to access annotation tools. The back arrow in the annotation toolbar returns to reading.
 
 ## Tools
 
@@ -28,7 +28,7 @@ Changes save locally after a short pause, when changing pages, when leaving, and
 
 Text and shape styles are stored with each element. Older documents use compatible defaults; legacy shape fills remain opaque. Modern uses bundled Roboto; Classic and Technical use bundled [Noto Serif](https://github.com/google/fonts/tree/main/ofl/notoserif) and [Noto Sans Mono](https://github.com/google/fonts/tree/main/ofl/notosansmono). Their license files are in assets/fonts. These choices work offline.
 
-Ask AI is the requested Not connected yet panel. It does not generate answers or send notebook contents to an AI service.
+**Summarize Notes** uses images and recordings selected from the current document workflow. Review the generated summary and choose a target page to add it. See [AI study notes](ai-study-notes.md).
 
 ## Verification
 

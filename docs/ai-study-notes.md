@@ -1,13 +1,13 @@
 # AI study notes
 
-The **AI summarize** menu is shared by Text Docs, Notebooks and Quick Notes. **From images** sends ML Kit text to Qwen. **Choose from recordings** sends saved Whisper transcripts to Qwen. **Comparison** runs the same text through Qwen and BART. Ordinary **Image to text** remains a separate crop-and-review tool.
+The **Summarize Notes** menu is shared by Text Docs, Notebooks and Quick Notes. **Generate Study Notes** accepts images and recordings in one selection. **AI Comparison** runs shared text through Qwen and BART. **Image to text** is the standalone crop-and-review tool.
 
 ## Compare BART and Qwen
 
-Open **AI summarize → Comparison** in a document. Select **From images** to use
+Open **Summarize Notes → AI Comparison** in a document. Select **From images** to use
 the existing camera, gallery, or glasses image flow and ML Kit OCR. Select
 **From recordings** to use the saved Whisper transcripts in that document. If the
-recording has no transcript yet, create one through **Show Recordings**
+recording has no transcript yet, create one through **Audio**
 with the Whisper service running.
 
 Review the shared source text, then tap **Run comparison**. Both models receive
@@ -41,22 +41,23 @@ judge. [SummEval](https://aclanthology.org/2021.tacl-1.24/),
 
 The normal generation screen shows one looping writing animation and **Creating your notes**. It does not display infrastructure names, model/OCR stages or fake percentages. Cancel stays available. Reduced motion is respected. The animation introduces no minimum wait and remains visible during the outgoing fade so the selection screen does not flash after saving.
 
-Text Docs append formatted headings, lists and text below existing content. Notebooks and Quick Notes append new sheets with editable, movable text boxes. Existing content remains in place. Job IDs protect retries from duplicate insertion.
+Successful results are saved in **Summarized Notes**. Use **Add to document** to insert a result. Text Docs append formatted headings, lists and text below existing content. Notebooks and Quick Notes let you choose a page and use new sheets for overflow. Job IDs protect retries from duplicate insertion.
+
+If the input has too little usable text, **More detail needed** opens with a **Back to sources** button. The current selection stays available to edit. Brief factual input can receive one automatic retry when Qwen explicitly reports insufficient material. An insufficient result stays out of saved notes.
 
 Start with 1–3 clear English images. The model produces English notes. Unclear handwriting, other languages, equations and diagrams need separate evaluation. Good OCR and source checks do not guarantee a correct summary.
 
 ## Pipeline
 
 ```text
-Gallery / phone camera / glasses images
-  -> private temporary copies on phone
-  -> whole-image ML Kit detection and recognition
-  -> recognized text blocks in image order
+Images -> accepted image regions and on-device ML Kit text
+Recordings -> saved or newly generated Whisper transcripts
+  -> shared selection order
   -> authenticated REST/JSON over private Tailscale HTTPS
   -> existing trained Qwen3-4B adapter and source checker on PC
   -> formatted notes
-  -> local save in originating document
-  -> existing Supabase synchronization
+  -> saved summary for the originating document
+  -> optional document insertion and capture-history sync
 ```
 
 ML Kit detects text regions and recognizes their words in one pass. The same
@@ -78,12 +79,12 @@ Use `tools/ai-notes.ps1` to configure, validate, check, run or build. See [ai-de
 
 ## Audio handoff for teammates
 
-**From audio** uses the originating document ID and its saved transcripts. The existing integration is restored:
+Recordings and transcripts belong to their originating document.
 
 | File | Responsibility |
 | --- | --- |
-| `lib/widgets/notebook/notebook_ai_sheet.dart` | Choose transcripts, generate audio notes and return accepted text |
-| `lib/services/qwen_notes_service.dart` | Shared Qwen job connection for normal transcript summaries |
+| `lib/widgets/pages/ai_notes_flow.dart` | Select images and recordings, transcribe missing clips and submit ordered text |
+| `lib/widgets/notebook/notebook_ai_sheet.dart` | Select saved transcripts for Comparison |
 | `lib/services/bart_comparison_service.dart` | BART summary and judge calls used by Comparison |
 | `lib/services/notebook_audio_storage.dart` | Document-scoped recording and transcript storage |
 
@@ -140,18 +141,16 @@ The upload code is in `lib/repositories/capture_history_repository.dart`. The mi
 
 ## Desktop backend
 
-Qwen backend files and weights are outside this Git repository in `C:\Users\junqu\Desktop\FYP LLM Lab\Qwen`. BART and Whisper occupy sibling folders:
+Qwen backend files and weights are in `JM Notes AI/Qwen` in the external model bundle. BART and Whisper occupy sibling folders.
 
 | Lab path | Responsibility |
 | --- | --- |
-| `api/Start_AI_Server.ps1` | Start the existing virtual environment with its offline cache |
+| `api/run_server.py` | Windows Qwen entry point called by the bundle's `start-windows.ps1` |
 | `api/app.py` | Validated REST endpoints |
 | `api/auth.py` | Verify bearer sessions through Supabase Auth |
 | `api/jobs.py` | Queue, ownership, idempotency, expiry and cancellation |
 | `api/engine.py` | Input partitioning, model calls and checked output |
 | `training/study_notes/notes_runtime.py` | Existing model runtime with cooperative generation cancellation |
-| `api/test_api.py` | API security, retry and cancellation tests |
-| `api/smoke_model.py` | Run Desktop `INPUT.txt` through the real model |
 
 Server-local configuration contains the existing Supabase URL/public client key. Every request requires a verified session. No service-role key is embedded in Flutter. Source images are not uploaded to the PC.
 
@@ -160,7 +159,7 @@ All REST endpoints require `Authorization: Bearer <current Supabase access token
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | GET | `/v1/health` | Compatibility and authentication check |
-| POST | `/v1/jobs` | Ordered OCR texts, document UUID and request UUID |
+| POST | `/v1/jobs` | Ordered source texts, document UUID and request UUID |
 | GET | `/v1/jobs/{job_id}` | Stage/counts and completed result |
 | DELETE | `/v1/jobs/{job_id}` | Cancel/release an owned job |
 | DELETE | `/v1/requests/{request_id}` | Cancel even if the create response was lost |
@@ -169,8 +168,8 @@ Returned job/document IDs and source count must match before insertion. The serv
 
 ## Limits and recovery
 
-- Up to 20 images, 25 MB each and 200 MB overall
-- At least 8 readable words per image, 40,000 characters per image and 180,000 overall
+- Up to 20 selected images and recordings combined. Images have a 25 MB limit each and a 200 MB combined limit.
+- The request can contain up to 20 text parts, with limits of 40,000 UTF-16 code units per part and 180,000 total. Long source texts can be split into multiple parts.
 - One GPU worker, four active jobs overall and two per account
 - Short HTTP requests with background model jobs, rather than one long HTTP response
 - Completed/cancelled results expire after 20 minutes; abandoned active work is cancelled after 30 minutes
@@ -190,4 +189,4 @@ flutter analyze --no-pub
 flutter test --no-pub test/ai_notes_connection_test.dart test/ai_notes_test.dart test/ai_notes_presentation_test.dart test/textdoc_redesign_test.dart test/notebook_editor_regression_test.dart
 ```
 
-Use a test document for live generation because successful image results save automatically. Check cancellation during OCR/generation, save retry, reopening and subsequent requests.
+Use a test document for live generation. Check both input orders, insufficient-source feedback, cancellation, and reopening saved results.

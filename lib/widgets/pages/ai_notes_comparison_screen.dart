@@ -91,7 +91,6 @@ class _AiNotesComparisonScreenState extends State<AiNotesComparisonScreen> {
       final client = await connection.connect(endpoints);
       return await client.summarize(
         documentId: widget.documentId,
-        title: widget.title,
         sources: [text],
       );
     } finally {

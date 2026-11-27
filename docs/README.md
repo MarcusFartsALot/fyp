@@ -1,6 +1,6 @@
 # Project guide
 
-Start here to understand J&M Notes. These categories organize the existing guides without moving files or breaking links. Some guides include dated investigation notes; those record past checks rather than a guarantee of the current remote configuration.
+Use the [root README](../README.md) to run the app. These guides explain how each feature works. Dated investigation entries record the configuration and results at the time.
 
 ## 1. Architecture and data
 
@@ -45,11 +45,11 @@ Ordinary OCR lets users correct extracted text before insertion. Google ML Kit i
 | [AI demo setup](ai-demo-setup.md) | Required services, Tailscale routing, configuration and demo checks. |
 | [Live transcription](live-transcription.md) | Streaming recording, Whisper connection tickets, audio storage and security. |
 
-- Images: camera/gallery/glasses → crop/review → ML Kit text → Qwen → study notes in the current document.
-- Audio: recording → external Whisper → transcript → Qwen → study notes.
+- Images go through on-device ML Kit. Audio goes through the host's Whisper service. Qwen receives the extracted text and transcripts in the order selected in **Generate Study Notes**.
+- Generated notes open in **Summarized Notes** for review before insertion. Insufficient source material opens a **More detail needed** dialog.
 - Comparison: the same source → Qwen and BART → summaries plus a local model-based assessment. Scores are experimental judgments, not certified accuracy.
 
-Endpoints belong in the ignored `config/ai-notes.json`; share the example template instead. Model runtimes live outside the app under Desktop/FYP LLM Lab. Start only the services needed for the selected feature. Tailscale supplies private connectivity; it does not start the models.
+Use the ignored `config/ai-notes.json` for endpoints and share the example template. Model runtimes live outside the app in the extracted **JM Notes AI** bundle. Start the services needed for the selected feature and use Tailscale to connect the phone to the host.
 
 ## 5. Notifications
 
@@ -70,7 +70,7 @@ Supabase dashboard → `notification` → recipient records and in-app inbox. Th
 | In-app Background alerts switch | Device preference; effective only when Android also allows alerts. |
 | `supabase/migrations/` | Database change history; retain applied migrations even if later migrations replace part of their schema. |
 
-## Latest maintenance review — 18 November 2026
+## Notification maintenance — 18 November 2026
 
 - Consolidated push permission/channel calls in one service shared by the bell and Settings.
 - Added a one-time, contextual permission invitation on the first bell visit. Existing saved choices are retained.

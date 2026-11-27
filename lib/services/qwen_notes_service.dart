@@ -5,7 +5,6 @@ import 'ai_notes_connection.dart';
 
 Future<AiNotesResult> summarizeTranscript({
   required String documentId,
-  required String title,
   required String text,
   required String userId,
   required AiNotesSession? Function() session,
@@ -28,21 +27,9 @@ Future<AiNotesResult> summarizeTranscript({
     final client = await connection.connect(
       await AiNotesConfig.loadEndpoints(),
     );
-    // Keep each transport segment within the image API's per-source limit.
-    final parts = <String>[];
-    for (var offset = 0; offset < transcript.length;) {
-      var end = (offset + 40000).clamp(0, transcript.length);
-      if (end < transcript.length) {
-        final boundary = transcript.lastIndexOf(RegExp(r'\s'), end - 1);
-        if (boundary > offset) end = boundary + 1;
-      }
-      parts.add(transcript.substring(offset, end));
-      offset = end;
-    }
     return await client.summarize(
       documentId: documentId,
-      title: title,
-      sources: parts,
+      sources: [transcript],
     );
   } finally {
     await connection.close();

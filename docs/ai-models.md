@@ -7,18 +7,18 @@ The app reads model addresses from `config/ai-notes.json`. This file is ignored 
 | Component | Location or route |
 | --- | --- |
 | Android app and endpoint template | FYP project |
-| Qwen server, cache, trained adapter and Python environment | Desktop → FYP LLM Lab → `Qwen` |
-| Whisper transcription service and platform model caches | Desktop → FYP LLM Lab → `Whisper` |
-| BART server, Python environment, weights, and comparison judge | Desktop → FYP LLM Lab → `BART` |
+| Qwen server, cache and trained adapter | `JM Notes AI/Qwen` |
+| Whisper transcription service and platform model caches | `JM Notes AI/Whisper` |
+| BART server, weights and comparison judge | `JM Notes AI/BART` |
 | Qwen on the Windows PC | Private Tailscale root route → `127.0.0.1:8765` |
 | Personal BART on the Windows PC | Private Tailscale `/bart` route → `127.0.0.1:8001` |
 | Personal Whisper on the Windows PC | Private Tailscale `/whisper` route → `127.0.0.1:8000` |
 
-Normal image notes follow **ML Kit → text → Qwen → summary**. Audio notes follow **Whisper → transcript → Qwen → summary**. BART is available through the Comparison screen. Both normal flows save the generated note through the existing document and capture-history logic.
+The app can combine ML Kit text and Whisper transcripts in one Qwen request. BART is available through **AI Comparison**. The app saves generated notes for review and queues capture history when the user adds the result to the document.
 
 ## Run on the Windows PC
 
-From the FYP folder, open separate PowerShell terminals for each service you need.
+Run `setup-windows.ps1` from the extracted Windows bundle first. From the FYP folder, open separate PowerShell terminals for the services you need.
 
 ```powershell
 .\tools\ai-notes.ps1 -Action Start
@@ -27,6 +27,8 @@ From the FYP folder, open separate PowerShell terminals for each service you nee
 ```
 
 Start Qwen for normal image and audio summaries. Start Whisper for new transcriptions and BART for comparison. Keep their terminals open. Sign in to Tailscale on the phone with the same account as the personal host.
+
+The helper uses the **JM Notes AI** folder on your Desktop. Add `-ModelDirectory 'D:\path\to\JM Notes AI'` to a start command if you extracted the bundle elsewhere. You can also run `start-windows.ps1 -Service Qwen` from inside the bundle and substitute `Whisper` or `BART` for the other services.
 
 ```powershell
 .\tools\ai-notes.ps1 -Action Check
@@ -109,7 +111,7 @@ curl --fail-with-body --max-time 210 -w '\nHTTP %{http_code} in %{time_total}s\n
 
 Check the BART terminal while the second command runs. If health succeeds and the judge fails, check for missing model weights, a model download, memory pressure, or a scoring error shown in that terminal. A 404 from the judge endpoint indicates that the running server needs the comparison-enabled BART bundle or that the proxy route needs correction. After three minutes without a scoring response the phone shows an error and keeps both summaries for **Retry evaluation**. The server may still be finishing the previous evaluation.
 
-Open **AI summarize → Comparison** and choose images or a saved transcript. Qwen and BART receive the same text. The score table puts Qwen on the left and BART on the right and highlights the higher score for each criterion. The generated summaries are below it. **Judge’s notes** shows the judge's reasons and **How scores are calculated** explains the rubric.
+Open **Summarize Notes → AI Comparison** and choose images or saved transcripts. Qwen and BART receive the same text. The score table puts Qwen on the left and BART on the right and highlights the higher score for each criterion. The generated summaries are below it. **Judge’s notes** shows the judge's reasons and **How scores are calculated** explains the rubric.
 
 SmolLM2-1.7B-Instruct reviews each summary against the source with the model names hidden. The app uses a custom rubric informed by summarization evaluation research.
 
@@ -132,7 +134,7 @@ This script measures results. The supplied folder contains no fine-tuning code o
 
 ## Cleanup and archive
 
-The project's `.local` folder has no runtime dependencies and remains Git-ignored for temporary work. Research material now lives in **Desktop → FYP LLM Lab → experiments → FYP archive**.
+Model files and research artifacts are kept outside the app repository. The Windows bundle stores research material under `experiments/FYP archive`.
 
 | Archived item | Purpose |
 | --- | --- |

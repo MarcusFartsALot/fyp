@@ -4,6 +4,53 @@ import 'package:uuid/uuid.dart';
 import '../config/ai_notes_config.dart';
 import '../data/ai_notes.dart';
 
+/// Split text into API-sized parts while preserving source order.
+List<String> prepareAiSourceTexts(Iterable<String> sources) {
+  const partLimit = 40000;
+  const totalLimit = 180000;
+  final parts = <String>[];
+  var total = 0;
+  final whitespace = RegExp(r'\s');
+  for (final raw in sources) {
+    final text = raw.trim();
+    if (text.isEmpty) {
+      throw const AiNotesException('A selected source has no readable text.');
+    }
+    total += text.length;
+    if (total > totalLimit) {
+      throw const AiNotesException(
+        'Too much source material. Choose fewer images or recordings.',
+      );
+    }
+    for (var offset = 0; offset < text.length;) {
+      var end = (offset + partLimit).clamp(0, text.length);
+      if (end < text.length) {
+        final boundary = text.lastIndexOf(whitespace, end - 1);
+        if (boundary >= end - 1024) {
+          end = boundary + 1;
+        } else if (text.codeUnitAt(end) >= 0xdc00 &&
+            text.codeUnitAt(end) <= 0xdfff) {
+          end--;
+        }
+      }
+      final part = text.substring(offset, end);
+      if (part.trim().isNotEmpty) parts.add(part);
+      offset = end;
+    }
+    if (parts.length > AiNotesConfig.maxImages) {
+      throw const AiNotesException(
+        'Too many source sections. Choose fewer images or recordings.',
+      );
+    }
+  }
+  if (parts.isEmpty) {
+    throw const AiNotesException(
+      'Choose an image or recording with readable text.',
+    );
+  }
+  return parts;
+}
+
 /// REST jobs separate model execution from short, cancellable HTTP requests.
 class AiNotesClient {
   AiNotesClient({
@@ -29,6 +76,7 @@ class AiNotesClient {
   String _requestId = const Uuid().v4();
   bool _closed = false;
   bool _posted = false;
+  bool _retriedBriefSource = false;
 
   Options get _options {
     final identity = session();
@@ -76,6 +124,7 @@ class AiNotesClient {
       final code = detail is Map ? detail['code'] : null;
       if (status == 404 && path.startsWith('v1/jobs/')) {
         jobId = null;
+        _requestId = const Uuid().v4();
         throw const AiNotesException(
           'This request has expired\nCreate your notes again',
         );
@@ -119,23 +168,24 @@ class AiNotesClient {
 
   Future<AiNotesResult> summarize({
     required String documentId,
-    required String title,
     required List<String> sources,
   }) async {
-    if (sources.isEmpty || sources.length > AiNotesConfig.maxImages) {
-      throw const AiNotesException(
-        'Choose between 1 and ${AiNotesConfig.maxImages} sources',
-      );
+    final parts = prepareAiSourceTexts(sources);
+    if (parts.length == 1 &&
+        RegExp(r'^[\p{L}\p{M}]+$', unicode: true).hasMatch(parts.single)) {
+      throw const AiNotesInsufficientSource();
     }
     Map<String, dynamic> status;
     if (jobId == null) {
       final payload = {
         'document_id': documentId,
         'request_id': _requestId,
-        'title': title.length > 140 ? title.substring(0, 140) : title,
+        // The document name is metadata, not a topic hint for the model.
+        if (_retriedBriefSource)
+          'title': 'Summarize the facts explicitly stated in this brief source',
         'sources': [
-          for (var i = 0; i < sources.length; i++)
-            {'image_index': i + 1, 'text': sources[i]},
+          for (var i = 0; i < parts.length; i++)
+            {'image_index': i + 1, 'text': parts[i]},
         ],
       };
       // Retrying after a lost response keeps this ID and cannot create a second job.
@@ -167,7 +217,7 @@ class AiNotesClient {
         if (result is! Map ||
             result['job_id'] != jobId ||
             result['document_id'] != documentId ||
-            result['source_count'] != sources.length ||
+            result['source_count'] != parts.length ||
             result['markdown'] is! String ||
             (result['markdown'] as String).trim().isEmpty ||
             (result['markdown'] as String).length > 240000) {
@@ -175,7 +225,7 @@ class AiNotesClient {
             'The generated notes could not be verified for this request',
           );
         }
-        return AiNotesResult(
+        final notes = AiNotesResult(
           jobId: jobId!,
           documentId: documentId,
           markdown: result['markdown'] as String,
@@ -183,17 +233,31 @@ class AiNotesClient {
           modelUsed: result['model_used'] as String?,
           promptVersion: result['prompt_version'] as String?,
         );
+        if (result['insufficient_evidence'] == true || notes.needsMoreSource) {
+          // Some hosts reject short factual paragraphs on the first pass.
+          // Try once with a fixed hint and the exact same source text.
+          if (!_retriedBriefSource &&
+              parts.length == 1 &&
+              RegExp(r'[.!?](?:\s|$)').allMatches(parts.single).length >= 2) {
+            _retriedBriefSource = true;
+            jobId = null;
+            _requestId = const Uuid().v4();
+            return summarize(documentId: documentId, sources: sources);
+          }
+          throw const AiNotesInsufficientSource();
+        }
+        return notes;
       }
       if (status['status'] == 'failed' || status['status'] == 'cancelled') {
         jobId = null;
         _requestId = const Uuid().v4();
         throw const AiNotesException(
-          'Could not finish your notes\nTry again with a smaller set of clear images',
+          'Could not finish your notes\nTry again with fewer sources',
         );
       }
       if (DateTime.now().isAfter(deadline)) {
         throw const AiNotesException(
-          'This is taking longer than expected\nTry a smaller set of images',
+          'This is taking longer than expected\nTry fewer sources',
         );
       }
       await Future<void>.delayed(const Duration(seconds: 2));
