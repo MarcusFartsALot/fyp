@@ -1,12 +1,45 @@
 # Notifications
 
-## Publish an announcement
+## Publish an announcement from the SQL Editor
 
-1. Open **AI_Glasses_FYP → Table Editor → notification** in Supabase.
-2. Insert one row with a **title** and **body** describing the version update. Keep the generated ID and publication time.
-3. Open the bell on the app’s Documents screen to check the result.
+Open **AI_Glasses_FYP → SQL Editor → New query** in Supabase. Copy one example below, replace the title and message with your own, and click **Run** once. Each run creates a new announcement for all users. [Open the project's SQL Editor](https://supabase.com/dashboard/project/ewvocnlcakdsupaiafok/sql/new)
 
-Example: title **Version 1.1 is available**, body **This update improves document scrolling and fixes image imports.** Title accepts up to 120 characters; body accepts up to 4,000 characters. A new row sends one push request through the configured webhook. Editing an existing row updates the inbox without sending a new push.
+**Example 1 — Version update**
+
+```sql
+insert into public.notification (title, body)
+values (
+    'Version 1.1 is available',
+    'This update improves document scrolling and fixes image imports.'
+)
+returning id, title, published_at;
+```
+
+**Example 2 — Maintenance notice**
+
+```sql
+insert into public.notification (title, body)
+values (
+    'Scheduled maintenance',
+    'Sync may be briefly unavailable during maintenance. You can still edit notes offline.'
+)
+returning id, title, published_at;
+```
+
+Titles can contain up to 120 characters and messages up to 4,000. Both are required. Supabase generates the ID and publication time and creates the recipient rows automatically. The existing webhook requests an Android push for each new row. Signed-in users can read the announcement under the bell on the **Documents** screen, and eligible devices with **Background alerts** enabled can receive a push.
+
+### Check what was published
+
+The insert returns the new announcement's ID and publication time. To check the latest posts without sending anything, run this query.
+
+```sql
+select id, title, body, published_at
+from public.notification
+order by published_at desc, id desc
+limit 10;
+```
+
+Editing an existing row updates the inbox entry. The push webhook runs on inserts only.
 
 ## What the user sees
 
@@ -18,8 +51,6 @@ Android permission and the app preference are separate gates: the switch is on o
 - Tapping **Read update** expands the full message and marks only that item as read. The bell's red dot disappears when there are no unread updates.
 - Turning **Background alerts** off blocks Android alerts and clears existing app alerts from the notification tray. Updates remain available in the in-app inbox.
 - Turning the setting on allows future alerts, subject to Android permission and delivery. This switch is saved per device; inbox read status is saved per account.
-
-Insert only the notification row. The database creates the recipient rows automatically; do not enter one copy of the message for each user.
 
 Each notification is shared by signed-in users and appears in the bell with just its title and text. The feed shows the latest 100 notifications. Supabase stores each profile's read status, and the app caches read IDs while offline. Regular app users can read notifications and update their own read status. Publishing, editing, and deleting posts are managed through Supabase administrative access.
 
@@ -76,6 +107,6 @@ Firebase Cloud Messaging is available at no cost on the Spark plan. Spark requir
 1. Open the Firebase Console and create a project on **Spark**. In the project overview, choose **Add app → Android** and register package `com.jm.notes`. Download `google-services.json` and save it as `android/app/google-services.json`. Git ignores this file. [Firebase Android setup](https://firebase.google.com/docs/android/setup)
 2. In the same Firebase project, open **Project settings → Service accounts** and obtain a service account key with permission to send FCM messages. In **Supabase → Edge Functions → Secrets**, set `FCM_SERVICE_ACCOUNT` to that JSON. Set `ANNOUNCEMENT_WEBHOOK_SECRET` to a random, 32-character-or-longer value with no surrounding spaces. Keep the private key out of the app and Git. [FCM HTTP v1 authorization](https://firebase.google.com/docs/cloud-messaging/send/v1-api)
 3. In Supabase **Integrations → Webhooks**, create a **Database Webhook** for **INSERT** on `public.notification`. Use **POST** with JSON to `https://ewvocnlcakdsupaiafok.supabase.co/functions/v1/push-announcement`. Add the `x-announcement-secret` header with the value from step 2. [Supabase Database Webhooks](https://supabase.com/docs/guides/database/webhooks)
-4. Rebuild and install Android. Turn on **Settings → Notifications → Background alerts** and allow notifications. Put the app in the background and publish a new notification from the dashboard to test delivery.
+4. Rebuild and install Android. Turn on **Settings → Notifications → Background alerts** and allow notifications. Put the app in the background and use the [publishing SQL above](#publish-an-announcement-from-the-sql-editor) to test delivery.
 
 The setting applies to this Android device. The app always keeps the bell available for signed-in accounts. Background alerts apply to new rows when the webhook is active. Editing a row changes the bell entry without sending another alert. The Android notification shows a short preview and the bell shows the full text. Android force-stop pauses delivery until the user opens the app again.
