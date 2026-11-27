@@ -317,7 +317,9 @@ class TextDocRepository {
       manual: manual,
       selection: selection,
     ).catchError((Object error) {
-      debugPrint('[TextDocRepository] Background sync deferred: $error');
+      debugPrint(
+        '[TextDocRepository] Background sync deferred: ${error.runtimeType}',
+      );
       if (manual || error is PostgrestException) {
         _reportError('Document sync could not complete');
       }
@@ -437,13 +439,12 @@ class TextDocRepository {
           _queueLatestContentPush(syncedPage, silent: silent, manual: manual),
         );
       }
-    } on PostgrestException catch (error) {
-      _reportError(
-        'Page sync failed (${error.code}): ${error.message}'
-        '${error.hint == null ? '' : ' — ${error.hint}'}',
-      );
+    } on PostgrestException {
+      _reportError('Document sync could not complete');
     } catch (error) {
-      debugPrint('[TextDocRepository] Page sync deferred: $error');
+      debugPrint(
+        '[TextDocRepository] Page sync deferred: ${error.runtimeType}',
+      );
       if (manual) _reportError('Document sync could not complete');
     }
   }
@@ -521,13 +522,12 @@ class TextDocRepository {
           document.copyWith(syncStatus: SyncStatus.synced),
         );
       }
-    } on PostgrestException catch (error) {
-      _reportError(
-        'Text document sync failed (${error.code}): ${error.message}'
-        '${error.hint == null ? '' : ' — ${error.hint}'}',
-      );
+    } on PostgrestException {
+      _reportError('Text document sync could not complete');
     } catch (error) {
-      debugPrint('[TextDocRepository] Text sync deferred: $error');
+      debugPrint(
+        '[TextDocRepository] Text sync deferred: ${error.runtimeType}',
+      );
       if (manual) _reportError('Document sync could not complete');
     }
   }
@@ -548,13 +548,12 @@ class TextDocRepository {
           quickNote.copyWith(syncStatus: SyncStatus.synced),
         );
       }
-    } on PostgrestException catch (error) {
-      _reportError(
-        'Quicknote sync failed (${error.code}): ${error.message}'
-        '${error.hint == null ? '' : ' — ${error.hint}'}',
-      );
+    } on PostgrestException {
+      _reportError('Quick Note sync could not complete');
     } catch (error) {
-      debugPrint('[TextDocRepository] Quick Note sync deferred: $error');
+      debugPrint(
+        '[TextDocRepository] Quick Note sync deferred: ${error.runtimeType}',
+      );
       if (manual) _reportError('Quick Note sync could not complete');
     }
   }

@@ -565,7 +565,9 @@ class NotebookRepository {
               ),
         )
         .catchError((Object error) {
-          debugPrint('[NotebookRepository] Canvas sync deferred: $error');
+          debugPrint(
+            '[NotebookRepository] Canvas sync deferred: ${error.runtimeType}',
+          );
           if (manual ||
               error is PostgrestException ||
               error is StorageException) {
@@ -657,12 +659,14 @@ class NotebookRepository {
           notebook.copyWith(syncStatus: SyncStatus.synced),
         );
       }
-    } on StorageException catch (error) {
-      _reportError('Notebook PDF upload failed: ${error.message}');
-    } on PostgrestException catch (error) {
-      _reportPostgrest('Notebook sync failed', error);
+    } on StorageException {
+      _reportError('Could not upload the notebook PDF');
+    } on PostgrestException {
+      _reportError('Notebook sync could not complete');
     } catch (error) {
-      debugPrint('[NotebookRepository] Notebook sync deferred: $error');
+      debugPrint(
+        '[NotebookRepository] Notebook sync deferred: ${error.runtimeType}',
+      );
       if (manual) _reportError('Notebook sync could not complete');
     }
   }
@@ -693,8 +697,8 @@ class NotebookRepository {
               .from('notebook_pages')
               .update({'page_number': 1000000 + index})
               .eq('id', updates[index].id);
-        } on PostgrestException catch (error) {
-          _reportPostgrest('Notebook reorder staging failed', error);
+        } on PostgrestException {
+          _reportError('Could not sync the notebook page order');
           return;
         }
       }
@@ -784,12 +788,14 @@ class NotebookRepository {
           pageToPush.copyWith(syncStatus: SyncStatus.synced),
         );
       }
-    } on StorageException catch (error) {
-      _reportError('Notebook image upload failed: ${error.message}');
-    } on PostgrestException catch (error) {
-      _reportPostgrest('Notebook page sync failed', error);
+    } on StorageException {
+      _reportError('Could not upload the notebook image');
+    } on PostgrestException {
+      _reportError('Notebook page sync could not complete');
     } catch (error) {
-      debugPrint('[NotebookRepository] Page sync deferred: $error');
+      debugPrint(
+        '[NotebookRepository] Page sync deferred: ${error.runtimeType}',
+      );
       if (manual) _reportError('Notebook page sync could not complete');
     }
   }
@@ -922,7 +928,9 @@ class NotebookRepository {
       await file.writeAsBytes(bytes, flush: true);
       return file.path;
     } catch (error) {
-      debugPrint('[NotebookRepository] Cache download failed: $error');
+      debugPrint(
+        '[NotebookRepository] Cache download failed: ${error.runtimeType}',
+      );
       return null;
     }
   }
@@ -980,13 +988,6 @@ class NotebookRepository {
     if (identical(_syncQueues[pageId], queued)) {
       _syncQueues.remove(pageId);
     }
-  }
-
-  void _reportPostgrest(String prefix, PostgrestException error) {
-    _reportError(
-      '$prefix (${error.code}): ${error.message}'
-      '${error.hint == null ? '' : ' — ${error.hint}'}',
-    );
   }
 
   void _reportError(String message) {

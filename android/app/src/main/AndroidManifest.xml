@@ -12,6 +12,7 @@
 
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
@@ -69,7 +70,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <!-- This listens for links like fyp://reset-password -->
+                <!-- Account confirmation and password recovery callbacks. -->
                 <data android:scheme="jmnotes" android:host="reset-password" />
                 <data android:scheme="jmnotes" android:host="auth-callback" />
             </intent-filter>

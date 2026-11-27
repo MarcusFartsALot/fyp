@@ -15,6 +15,10 @@ flutter run
 
 Android Studio can also run `lib/main.dart`. Check the [authentication guide](docs/authentication.md) if sign-in fails and the [glasses guide](docs/glasses-capture.md) before connecting glasses.
 
+### Android release signing
+
+Team debug builds use the shared debug key. For a release, create `android/key.properties` with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword` for a private release keystore. Use an absolute path or a path relative to the Android directory for `storeFile`. Keep both files private. Register the release certificate fingerprint with the project's sign-in integrations before testing a release. Switching from a debug installation to a release signed with a different key requires a fresh installation, so back up test data first. [Android app signing](https://developer.android.com/studio/publish/app-signing)
+
 ## Connect the AI models
 
 1. Extract and set up the separate **JM Notes AI** bundle using its `START_HERE.md`. Start Qwen for study notes, Whisper for new transcripts, and BART for AI Comparison.

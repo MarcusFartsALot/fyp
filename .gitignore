@@ -48,8 +48,10 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Allow the shared team debug keystore
-!debug.keystore
+# Keep signing keys local. The shared team debug key is for development only.
+*.jks
+*.keystore
+!/debug.keystore
 
 # Developer-only endpoint configuration; commit only the example.
 /config/ai-notes.json

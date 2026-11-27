@@ -4,6 +4,7 @@ import groovy.json.JsonSlurper
 import java.net.URI
 import java.nio.file.Files
 import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -12,6 +13,31 @@ plugins {
 
 if (file("google-services.json").isFile) {
     apply(plugin = "com.google.gms.google-services")
+}
+
+val releaseSigningFile = rootProject.file("key.properties")
+val releaseSigning = Properties().apply {
+    if (releaseSigningFile.isFile) {
+        releaseSigningFile.inputStream().use { load(it) }
+    }
+}
+val sharedDebugStore = rootProject.file("../debug.keystore")
+val releaseStore = releaseSigning.getProperty("storeFile")?.takeIf { it.isNotBlank() }
+    ?.let { rootProject.file(it) }
+val releaseSigningReady = releaseStore?.isFile == true &&
+    releaseStore.canonicalFile != sharedDebugStore.canonicalFile &&
+    listOf("storePassword", "keyAlias", "keyPassword").all {
+        !releaseSigning.getProperty(it).isNullOrBlank()
+    }
+val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    doLast {
+        check(releaseSigningReady) {
+            "Set up a private release keystore in android/key.properties. Use a debug build for team testing."
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyReleaseSigning)
 }
 
 // Package only the developer's AI host list. Keeping it in the Android assets
@@ -30,9 +56,10 @@ val prepareAiRouting = tasks.register("prepareAiRouting") {
         require(aiRoutingFile.length() <= 16384) { "The AI endpoint configuration is too large" }
         val config = JsonSlurper().parse(aiRoutingFile) as? Map<*, *>
             ?: error("config/ai-notes.json must be a JSON object")
-        val urls = config["AI_NOTES_API_URLS"] as? String
-            ?: error("config/ai-notes.json must contain AI_NOTES_API_URLS")
-        require(config.keys.all { it in listOf("AI_NOTES_API_URLS", "BART_API_URL", "WHISPER_API_URLS") }) {
+        val requiredKey = "AI_NOTES_API_URLS"
+        val allowedKeys = listOf(requiredKey, "BART_API_URL", "WHISPER_API_URLS")
+        require(config.containsKey(requiredKey)) { "config/ai-notes.json must contain $requiredKey" }
+        require(config.keys.all { it in allowedKeys }) {
             "config/ai-notes.json accepts AI_NOTES_API_URLS, BART_API_URL and WHISPER_API_URLS"
         }
         fun isPrivateHost(address: String): Boolean {
@@ -41,28 +68,15 @@ val prepareAiRouting = tasks.register("prepareAiRouting") {
                 uri.port in listOf(-1, 443) && uri.userInfo == null && uri.query == null &&
                 uri.fragment == null && uri.path in listOf("", "/")
         }
-        val addresses = urls.split(',').map(String::trim).distinct()
-        require(addresses.size in 1..3 && addresses.all(::isPrivateHost)) {
-            "Configure up to three private Tailscale HTTPS addresses in config/ai-notes.json"
-        }
-        val packaged = mutableMapOf("AI_NOTES_API_URLS" to addresses.joinToString(","))
-        if (config.containsKey("BART_API_URL")) {
-            val bart = (config["BART_API_URL"] as? String)?.trim()
-                ?: error("BART_API_URL must be a string")
-            val hosts = bart.split(',').map(String::trim).distinct()
-            require(bart.isEmpty() || hosts.size in 1..3 && hosts.all(::isPrivateHost)) {
-                "BART_API_URL must be blank for team routing or contain up to three private Tailscale HTTPS addresses"
+        val packaged = allowedKeys.filter { config.containsKey(it) }.associateWith { key ->
+            val value = (config[key] as? String)?.trim()
+                ?: error("$key must be a string in config/ai-notes.json")
+            val hosts = value.split(',').map(String::trim).distinct()
+            val blankAllowed = key != requiredKey && value.isEmpty()
+            require(blankAllowed || (hosts.size in 1..3 && hosts.all(::isPrivateHost))) {
+                "$key must contain up to three Tailscale HTTPS addresses in config/ai-notes.json"
             }
-            packaged["BART_API_URL"] = if (bart.isEmpty()) "" else hosts.joinToString(",")
-        }
-        if (config.containsKey("WHISPER_API_URLS")) {
-            val whisper = (config["WHISPER_API_URLS"] as? String)?.trim()
-            require(whisper != null) { "WHISPER_API_URLS must be a string" }
-            val hosts = whisper.split(',').map(String::trim).distinct()
-            require(whisper.isEmpty() || hosts.size in 1..3 && hosts.all(::isPrivateHost)) {
-                "WHISPER_API_URLS must be blank or contain up to three private HTTPS hosts"
-            }
-            packaged["WHISPER_API_URLS"] = if (whisper.isEmpty()) "" else hosts.joinToString(",")
+            hosts.joinToString(",")
         }
         output.parentFile.mkdirs()
         output.writeText(JsonOutput.toJson(packaged))
@@ -73,8 +87,7 @@ tasks.named("preBuild") { dependsOn(prepareAiRouting) }
 android {
     namespace = "com.jm.notes"
     compileSdk = flutter.compileSdkVersion
-    // This machine already has stable NDK r28 installed. NDK r28+ produces
-    // 16 KB-aligned native libraries, including the local whisper.cpp build.
+    // Pin the NDK so native libraries use the same build tools on each machine.
     ndkVersion = "28.2.13676358"
     sourceSets.getByName("main").assets.srcDir(aiRoutingAssets)
 
@@ -92,10 +105,18 @@ android {
     // ── Shared debug keystore (so all teammates use the same SHA-1) ──────────
     signingConfigs {
         create("sharedDebug") {
-            storeFile = file("../../debug.keystore")   // project root
+            storeFile = sharedDebugStore
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+        }
+        if (releaseSigningReady) {
+            create("privateRelease") {
+                storeFile = releaseStore
+                storePassword = releaseSigning.getProperty("storePassword")
+                keyAlias = releaseSigning.getProperty("keyAlias")
+                keyPassword = releaseSigning.getProperty("keyPassword")
+            }
         }
     }
 
@@ -123,7 +144,7 @@ android {
             isShrinkResources = false
         }
         getByName("release") {
-            signingConfig = signingConfigs.getByName("sharedDebug")
+            signingConfig = signingConfigs.findByName("privateRelease")
             isMinifyEnabled = false
             isShrinkResources = false
         }

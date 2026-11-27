@@ -238,7 +238,9 @@ class FolderRepository {
       manual: manual,
       selection: selection,
     ).catchError((Object error) {
-      debugPrint('[FolderRepository] Background sync deferred: $error');
+      debugPrint(
+        '[FolderRepository] Background sync deferred: ${error.runtimeType}',
+      );
       if (manual || error is PostgrestException) {
         _errorController.add('Folder sync could not complete');
       }
@@ -345,18 +347,13 @@ class FolderRepository {
         );
       }
       if (!silent) await _emit(userId);
-    } on PostgrestException catch (e) {
-      // Supabase's structured error — this is almost always the useful one.
-      // code 42501 / "row-level security policy" -> missing RLS policy.
-      // code 23503 -> foreign key violation (e.g. no matching profiles row).
-      final message =
-          'Sync failed (${e.code}): ${e.message}${e.hint != null ? ' — ${e.hint}' : ''}';
+    } on PostgrestException {
+      const message = 'Folder sync could not complete';
       debugPrint('[FolderRepository] $message');
       _errorController.add(message);
       // Left as pending in local storage — retried on the next syncAll().
     } catch (e) {
-      final message = 'Sync failed: $e';
-      debugPrint('[FolderRepository] $message');
+      debugPrint('[FolderRepository] Folder sync deferred: ${e.runtimeType}');
       if (manual) _errorController.add('Folder sync could not complete');
       // Left as pending in local storage — retried on the next syncAll().
     }
