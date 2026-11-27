@@ -130,11 +130,13 @@ class NotebookShareSheet extends StatelessWidget {
             'Export This Page',
             Icons.upload_file,
             NotebookDocumentAction.exportPage,
+            subtitle: 'Save this page as a PDF',
           ),
           row(
             'Export All',
             Icons.copy_all_outlined,
             NotebookDocumentAction.exportAll,
+            subtitle: 'Save all pages as a PDF',
           ),
           row('Print', Icons.print_outlined, NotebookDocumentAction.print),
         ]),

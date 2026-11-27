@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -253,16 +252,6 @@ class TextDocExportService {
     required List<dynamic> delta,
   }) async {
     final bytes = await buildPdf(title: title, delta: delta);
-    final path = await FilePicker.platform.saveFile(
-      dialogTitle: 'Export document',
-      fileName: '${NoteExportService.sanitizeFileName(title)}.pdf',
-      type: FileType.custom,
-      allowedExtensions: ['pdf'],
-      bytes: bytes,
-    );
-    if (path != null && !Platform.isAndroid && !Platform.isIOS) {
-      await File(path).writeAsBytes(bytes, flush: true);
-    }
-    return path;
+    return NoteExportService.savePdf(bytes, title);
   }
 }

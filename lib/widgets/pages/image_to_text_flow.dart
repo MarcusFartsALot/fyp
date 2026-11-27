@@ -8,6 +8,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../config/ocr_config.dart';
+import '../../services/document_media.dart';
 import '../../services/glasses_capture_service.dart';
 import '../../services/ocr_text_service.dart';
 import 'glasses_capture_screen.dart';
@@ -28,9 +29,17 @@ class ImageToTextFlow {
     GlassesCaptureSource? glasses,
   }) : _createService = createService ?? _mlKit,
        _picker = picker ?? ImagePicker(),
+       _pickGallery =
+           picker == null
+               ? pickDocumentImage
+               : (() => picker.pickImage(
+                 source: ImageSource.gallery,
+                 requestFullMetadata: false,
+               )),
        _glasses = glasses ?? MetaGlassesCaptureSource();
   final OcrServiceFactory _createService;
   final ImagePicker _picker;
+  final Future<XFile?> Function() _pickGallery;
   final GlassesCaptureSource _glasses;
   OcrLanguage _language = OcrLanguage.english;
   bool _running = false;
@@ -90,7 +99,7 @@ class ImageToTextFlow {
                         ),
                         NotebookMenuOption(
                           icon: const Icon(Icons.photo_library_outlined),
-                          title: 'Choose existing image',
+                          title: 'Choose photo',
                           onTap:
                               () => Navigator.pop(
                                 sheetContext,
@@ -143,12 +152,15 @@ class ImageToTextFlow {
               return null;
             }
           }
-          final picked = await _picker.pickImage(
-            source: source,
-            maxWidth: source == ImageSource.gallery ? null : 2400,
-            maxHeight: source == ImageSource.gallery ? null : 2400,
-            imageQuality: source == ImageSource.gallery ? null : 92,
-          );
+          final picked =
+              source == ImageSource.gallery
+                  ? await _pickGallery()
+                  : await _picker.pickImage(
+                    source: source,
+                    maxWidth: 2400,
+                    maxHeight: 2400,
+                    imageQuality: 92,
+                  );
           imagePath = picked?.path;
         }
       }

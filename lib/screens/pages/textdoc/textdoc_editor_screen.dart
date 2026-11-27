@@ -1054,10 +1054,10 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
         delta: _currentSnapshot.delta,
       );
       if (path != null) {
-        _showEditorMessage('PDF exported');
+        _showEditorMessage('PDF saved');
       }
-    } catch (error) {
-      _showEditorMessage('Could not export this document: $error');
+    } catch (_) {
+      _showEditorMessage('Could not save the PDF. Please try again.');
     }
   }
 

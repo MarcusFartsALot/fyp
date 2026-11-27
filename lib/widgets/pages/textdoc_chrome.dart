@@ -106,11 +106,7 @@ class TextDocNavigation extends StatelessWidget {
                           Icons.table_chart_outlined,
                           onTable,
                         ),
-                        button(
-                          'Audio',
-                          Icons.mic_none_rounded,
-                          onAudio,
-                        ),
+                        button('Audio', Icons.mic_none_rounded, onAudio),
                         if (onImageToText != null)
                           button(
                             'Image to text',
@@ -432,8 +428,8 @@ class TextDocShareSheet extends StatelessWidget {
         child: Text('Export', style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       _row(
-        'Export All',
-        'PDF document',
+        'Save PDF',
+        'Save a copy of this document',
         Icons.upload_file_outlined,
         onExport,
         context,

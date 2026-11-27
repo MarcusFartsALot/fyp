@@ -2194,7 +2194,13 @@ class _NotebooksEditorScreenState extends ConsumerState<_NotebookEditor>
       } else if (action == NotebookDocumentAction.print) {
         await service.printPdf(bytes, title);
       } else {
-        final saved = await service.save(bytes, title);
+        final saved = await service.save(bytes, title).onError<Exception>((
+          error,
+          stack,
+        ) {
+          _documentMessage('Could not save the PDF. Please try again.');
+          return null;
+        });
         if (saved != null) {
           _documentMessage('Annotated PDF exported');
         }

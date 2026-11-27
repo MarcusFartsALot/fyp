@@ -6,7 +6,6 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -310,22 +309,8 @@ class NotebookExportService {
     );
   }
 
-  Future<String?> save(Uint8List bytes, String title) async {
-    final path = await FilePicker.platform.saveFile(
-      dialogTitle: 'Export annotated PDF',
-      fileName: '${NoteExportService.sanitizeFileName(title)}.pdf',
-      type: FileType.custom,
-      allowedExtensions: ['pdf'],
-      bytes: bytes,
-    );
-    // Mobile implementations write bytes to the chosen document URI. Desktop
-    // implementations return the chosen path and leave writing to the caller.
-    if (path != null &&
-        (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
-      await File(path).writeAsBytes(bytes, flush: true);
-    }
-    return path;
-  }
+  Future<String?> save(Uint8List bytes, String title) =>
+      NoteExportService.savePdf(bytes, title);
 
   Future<bool> printPdf(Uint8List bytes, String title) => Printing.layoutPdf(
     name: title,

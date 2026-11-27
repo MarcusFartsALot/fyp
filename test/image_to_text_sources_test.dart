@@ -200,7 +200,7 @@ void main() {
       expect(find.text('Import Meta AI photo'), findsNothing);
       final option = find.text(switch (source) {
         'camera' => 'Scan with camera',
-        'gallery' => 'Choose existing image',
+        'gallery' => 'Choose photo',
         _ => 'Glasses capture',
       });
       await tester.ensureVisible(option);

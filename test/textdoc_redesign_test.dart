@@ -328,7 +328,7 @@ void main() {
       await tester.tap(find.byTooltip('Share and export'));
       await tester.pumpAndSettle();
       expect(find.text('Share…'), findsOneWidget);
-      expect(find.text('Export All'), findsOneWidget);
+      expect(find.text('Save PDF'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('notebook_sheet_close')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('textdoc_media')));

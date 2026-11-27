@@ -6,7 +6,7 @@ The shared chooser offers camera and gallery, plus **Glasses capture** on
 Android. Glasses opens a real Meta DAT live preview, then accepts one photo
 from the phone shutter or supported glasses-button input. The app has no
 simulator, bundled capture photo or automatic sample insertion. A normal glasses
-photo imported and saved to the phone by Meta AI uses **Choose existing image**,
+photo imported and saved to the phone by Meta AI uses **Choose photo**,
 just like any other gallery image. Gallery selection requests the original
 without picker resizing or recompression; there is no duplicate Meta import option.
 

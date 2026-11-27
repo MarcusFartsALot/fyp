@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'dart:ui' show Rect;
 
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart'
+    show MethodChannel, Uint8List, rootBundle;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -24,6 +26,26 @@ enum NoteExportFormat {
 /// edits that have not reached SQLite or Supabase yet.
 class NoteExportService {
   const NoteExportService();
+
+  static Future<String?> savePdf(Uint8List bytes, String title) async {
+    final name = '${sanitizeFileName(title)}.pdf';
+    if (Platform.isAndroid) {
+      return const MethodChannel(
+        'jm_notes/pdf_export',
+      ).invokeMethod<String>('savePdf', {'name': name, 'bytes': bytes});
+    }
+    final path = await FilePicker.platform.saveFile(
+      dialogTitle: 'Save PDF',
+      fileName: name,
+      type: FileType.custom,
+      allowedExtensions: ['pdf'],
+      bytes: bytes,
+    );
+    if (path != null && !Platform.isIOS) {
+      await File(path).writeAsBytes(bytes, flush: true);
+    }
+    return path;
+  }
 
   /// Shares the current note as plain text without creating a file.
   Future<ShareResult> sharePlainText({

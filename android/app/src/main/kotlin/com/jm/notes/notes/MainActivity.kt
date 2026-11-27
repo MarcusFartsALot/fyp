@@ -15,6 +15,7 @@ import io.flutter.plugin.common.MethodChannel
 // DAT records Meta AI's Developer Mode result through ComponentActivity's
 // activity-result registry. A plain FlutterActivity cannot deliver that result.
 class MainActivity : FlutterFragmentActivity() {
+    private val pdfExportBridge = PdfExportBridge(this)
     private var audioRouteBridge: AudioRouteBridge? = null
     private var glassesAudioBridge: GlassesAudioBridge? = null
     private var glassesCameraLauncher: GlassesCameraLauncher? = null
@@ -24,6 +25,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        pdfExportBridge.attach(messenger)
         audioRouteBridge = AudioRouteBridge(this, messenger)
         glassesAudioBridge = GlassesAudioBridge(this, messenger).also { it.handleIntent(intent) }
         NotificationBridge(this, flutterEngine.dartExecutor.binaryMessenger)
@@ -136,6 +138,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        pdfExportBridge.detach()
         audioRouteBridge?.dispose()
         glassesAudioBridge?.dispose()
         glassesCameraLauncher?.dispose()
