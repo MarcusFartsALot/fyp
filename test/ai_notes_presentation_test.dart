@@ -242,7 +242,7 @@ void main() {
   });
 
   testWidgets(
-    'From audio opens the restored path and saves into its originating document',
+    'Saved summary closes the whole sheet after successful insertion',
     (tester) async {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
@@ -329,35 +329,41 @@ void main() {
         find.text('Could not add these notes. Please try again.'),
         findsNothing,
       );
-      await tester.tap(find.text('Add to document'));
-      await tester.pumpAndSettle();
-      expect(saved.single.documentId, 'document');
-      expect(saved.single.markdown, 'My audio summary');
-      expect(find.text('Notes added'), findsOneWidget);
       failNextAdd = true;
       await tester.tap(find.text('Add to document'));
       await tester.pumpAndSettle();
-      expect(saved, hasLength(1));
+      expect(saved, isEmpty);
+      expect(
+        find.text('Could not add these notes. Please try again.'),
+        findsOneWidget,
+      );
       final interruptedId = attempts.last;
       await tester.tap(find.text('Add to document'));
       await tester.pumpAndSettle();
       expect(attempts.last, interruptedId);
-      expect(saved, hasLength(2));
-      expect(saved[0].jobId, isNot(saved[1].jobId));
-      await tester.tap(find.byKey(const ValueKey('notebook_sheet_back')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('notebook_sheet_back')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, 'Summarize Notes'));
-      await tester.pumpAndSettle();
-      expect(find.text('My audio summary'), findsOneWidget);
-      await tester.tap(find.text('My audio summary'));
-      await tester.pumpAndSettle();
-      expect(find.text('Add to document'), findsOneWidget);
+      expect(saved.single.documentId, 'document');
+      expect(saved.single.markdown, 'My audio summary');
+      expect(summaries.notes.single.added, isTrue);
+      expect(find.byKey(const ValueKey('summarize_notes_sheet')), findsNothing);
+      expect(find.text('Summarized Notes'), findsNothing);
+
+      Future<void> reopenSavedSummary() async {
+        await tester.tap(find.text('Open AI'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ListTile, 'Summarize Notes'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('My audio summary'));
+        await tester.pumpAndSettle();
+      }
+
+      await reopenSavedSummary();
       await tester.tap(find.text('Add to document'));
       await tester.pumpAndSettle();
-      expect(saved, hasLength(3));
-      expect(saved.map((result) => result.jobId).toSet(), hasLength(3));
+      expect(saved, hasLength(2));
+      expect(saved[0].jobId, isNot(saved[1].jobId));
+      expect(find.byKey(const ValueKey('summarize_notes_sheet')), findsNothing);
+
+      await reopenSavedSummary();
       await tester.tap(find.text('Delete summary'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
@@ -369,7 +375,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(summaries.notes, isEmpty);
       expect(find.text('No summarized notes yet'), findsOneWidget);
-      expect(saved, hasLength(3));
+      expect(saved, hasLength(2));
       await tester.tap(find.byKey(const ValueKey('notebook_sheet_back')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('notebook_sheet_close')));

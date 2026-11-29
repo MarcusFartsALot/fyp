@@ -225,6 +225,12 @@ void main() {
       );
       final flow = FakeAiNotesFlow(repeatDelivery: true);
       await mount(tester, repo, aiFlow: flow, width: 320);
+      final editor = tester.widget<quill.QuillEditor>(
+        find.byKey(const ValueKey('textdoc_body')),
+      );
+      editor.focusNode.requestFocus();
+      await tester.pumpAndSettle();
+      expect(editor.focusNode.hasFocus, isTrue);
       await tester.tap(find.byTooltip('Summarize Notes'));
       await tester.pumpAndSettle();
       expect(flow.documents, ['doc']);
@@ -234,6 +240,8 @@ void main() {
         hasLength(1),
       );
       expect(repo.document.plainText, contains('Keep important ideas'));
+      expect(editor.focusNode.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
       expect(tester.takeException(), isNull);
     },
   );

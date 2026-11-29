@@ -1,3 +1,5 @@
+import {readBoundedJson, RequestBodyTooLarge} from '../_shared/request-json.mjs';
+
 const headers = {
   'Content-Type': 'application/json',
   'Cache-Control': 'no-store',
@@ -12,10 +14,10 @@ export function createHandler({verifyGoogleToken, lookupAccount}) {
     if (request.method !== 'POST') return reply(405, {code: 'method_not_allowed'});
     let body;
     try {
-      const text = await request.text();
-      if (text.length > 16000) return reply(413, {code: 'invalid_request'});
-      body = JSON.parse(text);
-    } catch { return reply(400, {code: 'invalid_request'}); }
+      body = await readBoundedJson(request, 16000);
+    } catch (error) {
+      return reply(error instanceof RequestBodyTooLarge ? 413 : 400, {code: 'invalid_request'});
+    }
     if (typeof body?.id_token !== 'string' || !body.id_token || body.id_token.length > 12000) {
       return reply(400, {code: 'invalid_request'});
     }

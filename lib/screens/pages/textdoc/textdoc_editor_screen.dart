@@ -717,10 +717,17 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
                 );
               }
               if (!_insertedAiJobs.contains(result.jobId)) {
-                final added = appendRecognizedDocument(
-                  _controller,
-                  quill.Document.fromJson(result.delta),
-                );
+                final previousIgnoreFocus = _controller.ignoreFocusOnTextChange;
+                _controller.ignoreFocusOnTextChange = true;
+                final bool added;
+                try {
+                  added = appendRecognizedDocument(
+                    _controller,
+                    quill.Document.fromJson(result.delta),
+                  );
+                } finally {
+                  _controller.ignoreFocusOnTextChange = previousIgnoreFocus;
+                }
                 if (!added) {
                   throw const AiNotesException(
                     'The AI returned no notes to add',

@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import { createHandler } from './handler.mjs';
 const request = (body) => new Request('https://example.test', {method: 'POST', body: JSON.stringify(body)});
 
+test('rejects an oversized stream before verifying identity', async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(8192)); },
+    cancel() { cancelled = true; },
+  });
+  const handler = createHandler({
+    verifyGoogleToken: async () => assert.fail('must not verify an oversized body'),
+    lookupAccount: async () => assert.fail('must not query'),
+  });
+  const response = await handler(new Request('https://example.test', {
+    method: 'POST', body, duplex: 'half',
+  }));
+  assert.equal(response.status, 413);
+  assert.equal(cancelled, true);
+});
+
 test('rejects invalid Google proof before querying accounts', async () => {
   const handler = createHandler({verifyGoogleToken: async () => {throw Error('bad signature');},
     lookupAccount: async () => assert.fail('must not query')});

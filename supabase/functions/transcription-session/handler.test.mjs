@@ -41,6 +41,17 @@ test('auth outage does not issue tickets', async () => {
   assert.equal((await handler(request())).status, 503);
 });
 
+test('rejects an oversized body before issuing a ticket', async () => {
+  const handler = createHandler({
+    ...config, issueTicket: async () => assert.fail('must not issue a ticket'),
+  });
+  const response = await handler(new Request('https://backend/transcription-session', {
+    method: 'POST', headers: {Authorization: 'Bearer user-session'},
+    body: JSON.stringify({purpose: 'x'.repeat(16000)}),
+  }));
+  assert.equal(response.status, 413);
+});
+
 test('insecure, malformed and missing backend settings fail closed', async () => {
   for (const serverUrl of ['', 'ws://host/ws/transcribe', 'wss://user:pass@host/ws/transcribe',
       'wss://host/wrong-path', 'wss://host/ws/transcribe?token=secret']) {

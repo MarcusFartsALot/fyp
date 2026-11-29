@@ -1,3 +1,5 @@
+import {readBoundedJson, RequestBodyTooLarge} from '../_shared/request-json.mjs';
+
 const headers = {
   'Content-Type': 'application/json',
   'Cache-Control': 'no-store',
@@ -25,8 +27,10 @@ export function createHandler({getUser, issueTicket, serverUrl, signingSecret, n
         throw new Error('Invalid backend configuration');
       }
       let purpose;
-      if (request.body) {
-        try { purpose = (await request.json())?.purpose; } catch { return reply(400, {code: 'invalid_request'}); }
+      try {
+        purpose = (await readBoundedJson(request, 16000))?.purpose;
+      } catch (error) {
+        return reply(error instanceof RequestBodyTooLarge ? 413 : 400, {code: 'invalid_request'});
       }
       const notes = purpose === 'notes';
       if (notes) {

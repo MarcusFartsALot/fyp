@@ -248,16 +248,19 @@ class AiNotesClient {
         }
         return notes;
       }
-      if (status['status'] == 'failed' || status['status'] == 'cancelled') {
+      final jobStatus = status['status'];
+      if (jobStatus == 'failed' || jobStatus == 'cancelled') {
         jobId = null;
         _requestId = const Uuid().v4();
-        throw const AiNotesException(
-          'Could not finish your notes\nTry again with fewer sources',
+        throw AiNotesException(
+          jobStatus == 'cancelled'
+              ? 'The study note request was cancelled.'
+              : 'The AI service could not finish your note. Please try again.',
         );
       }
       if (DateTime.now().isAfter(deadline)) {
         throw const AiNotesException(
-          'This is taking longer than expected\nTry fewer sources',
+          'Your note is taking longer than expected. Check again in a moment.',
         );
       }
       await Future<void>.delayed(const Duration(seconds: 2));

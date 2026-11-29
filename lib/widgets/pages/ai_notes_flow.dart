@@ -99,7 +99,7 @@ class AiNotesFlow {
       checkOwner();
     }
 
-    Future<void> showSummaries(BuildContext menu) async {
+    Future<void> showSummaries(BuildContext menu, BuildContext host) async {
       checkOwner();
       await pushJmSheetPage<void>(
         menu,
@@ -111,12 +111,17 @@ class AiNotesFlow {
             checkOwner();
             await onSave(detail, result);
           },
+          onAdded: () {
+            if (!host.mounted || ModalRoute.isCurrentOf(host) != true) return;
+            FocusManager.instance.primaryFocus?.unfocus();
+            Navigator.of(host).pop();
+          },
         ),
       );
     }
 
     final audioId = isTextDocument ? 'textdoc_$documentId' : documentId;
-    Future<void> chooseSources(BuildContext menu) async {
+    Future<void> chooseSources(BuildContext menu, BuildContext host) async {
       var saved = false;
       final screen = AiNotesScreen(
         documentId: documentId,
@@ -133,7 +138,7 @@ class AiNotesFlow {
       await Navigator.of(
         context,
       ).push<void>(_fadeRoute((_) => sourcesBuilder?.call(screen) ?? screen));
-      if (saved && menu.mounted) await showSummaries(menu);
+      if (saved && menu.mounted) await showSummaries(menu, host);
     }
 
     Future<void> compare(BuildContext _) async {
@@ -211,12 +216,12 @@ class AiNotesFlow {
                         option(
                           Icons.auto_awesome_outlined,
                           'Generate Study Notes',
-                          chooseSources,
+                          (menu) => chooseSources(menu, host),
                         ),
                         option(
                           Icons.description_outlined,
                           'Summarize Notes',
-                          showSummaries,
+                          (menu) => showSummaries(menu, host),
                         ),
                         option(
                           Icons.compare_arrows_rounded,

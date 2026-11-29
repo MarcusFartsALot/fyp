@@ -16,11 +16,13 @@ class SummarizedNotesSheet extends StatefulWidget {
     required this.documentId,
     required this.store,
     required this.onAdd,
+    required this.onAdded,
     this.selectedNote,
   });
   final String userId, documentId;
   final SummarizedNotesStore store;
   final Future<void> Function(BuildContext, AiNotesResult) onAdd;
+  final VoidCallback onAdded;
   final SummarizedNote? selectedNote;
   @override
   State<SummarizedNotesSheet> createState() => _SummarizedNotesSheetState();
@@ -28,9 +30,8 @@ class SummarizedNotesSheet extends StatefulWidget {
 
 class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
   List<SummarizedNote> _notes = [];
-  late SummarizedNote? _selected = widget.selectedNote;
+  SummarizedNote? get _selected => widget.selectedNote;
   bool _loading = true, _adding = false, _deleting = false;
-  bool _added = false;
   AiNotesResult? _pendingInsertion;
   String? _error;
 
@@ -53,6 +54,7 @@ class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
         documentId: widget.documentId,
         store: widget.store,
         onAdd: widget.onAdd,
+        onAdded: widget.onAdded,
         selectedNote: note,
       ),
     );
@@ -75,7 +77,6 @@ class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
     if (note == null || _adding || _deleting) return;
     setState(() {
       _adding = true;
-      _added = false;
       _error = null;
     });
     try {
@@ -91,31 +92,24 @@ class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
       );
       await widget.onAdd(context, _pendingInsertion!);
       _pendingInsertion = null;
-      final added = SummarizedNote(
-        userId: note.userId,
-        result: note.result,
-        createdAt: note.createdAt,
-        added: true,
-      );
-      if (mounted) {
-        setState(() {
-          _selected = added;
-          _added = true;
-        });
+      try {
+        if (!note.added) await widget.store.markAdded(note);
+      } on Object {
+        if (mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text('Notes added. Could not save their status.'),
+            ),
+          );
+        }
       }
-      if (!note.added) await widget.store.markAdded(note);
+      if (mounted) widget.onAdded();
     } on AiNotesCancelled {
       _pendingInsertion = null;
       // The user returned from choosing a notebook page.
     } on Object {
       if (mounted) {
-        setState(
-          () =>
-              _error =
-                  _added
-                      ? 'Notes added. Could not save their status.'
-                      : 'Could not add these notes. Please try again.',
-        );
+        setState(() => _error = 'Could not add these notes. Please try again.');
       }
     } finally {
       if (mounted) setState(() => _adding = false);
@@ -155,8 +149,6 @@ class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
         }
         setState(() {
           _notes.removeWhere((item) => item.result.jobId == note.result.jobId);
-          _pendingInsertion = null;
-          _added = false;
           _error = null;
         });
       }
@@ -219,15 +211,6 @@ class _SummarizedNotesSheetState extends State<SummarizedNotesSheet> {
             icon: const Icon(Icons.note_add_outlined),
             label: Text(_adding ? 'Adding…' : 'Add to document'),
           ),
-          if (_added)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text(
-                'Notes added',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.success),
-              ),
-            ),
           TextButton.icon(
             onPressed: _adding || _deleting ? null : () => _delete(note),
             icon: const Icon(Icons.delete_outline_rounded),

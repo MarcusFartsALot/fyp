@@ -152,6 +152,11 @@ android {
 }
 
 dependencies {
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") {
+            because("Fixes CVE-2026-102554 in the Android runtime")
+        }
+    }
     implementation("com.meta.wearable:mwdat-core:1.0.1")
     implementation("com.meta.wearable:mwdat-camera:1.0.1")
     implementation("com.meta.wearable:mwdat-inputs:1.0.1")
