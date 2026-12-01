@@ -8,7 +8,7 @@ param(
     [ValidateSet('debug', 'profile', 'release')]
     [string]$Mode = 'debug',
     [string]$Device,
-    [string]$ModelDirectory = (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'JM Notes AI')
+    [string]$ModelDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -70,6 +70,15 @@ if ($Action -in @('Start', 'StartBart', 'StartWhisper')) {
                 return
             }
             throw "Port $($localUri.Port) is occupied by a listener that did not respond as J&M Notes. Check the process using that port before starting the AI server"
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($ModelDirectory)) {
+        $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+        $libraryInstall = Join-Path $desktop 'JM Notes AI Library/JM Notes AI'
+        $ModelDirectory = if (Test-Path -LiteralPath (Join-Path $libraryInstall 'start-windows.ps1') -PathType Leaf) {
+            $libraryInstall
+        } else {
+            Join-Path $desktop 'JM Notes AI'
         }
     }
     $launcher = Join-Path $ModelDirectory 'start-windows.ps1'

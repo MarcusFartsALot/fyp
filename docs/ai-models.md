@@ -28,7 +28,7 @@ Run `setup-windows.ps1` from the extracted Windows bundle first. From the FYP fo
 
 Start Qwen for normal image and audio summaries. Start Whisper for new transcriptions and BART for comparison. Keep their terminals open. Sign in to Tailscale on the phone with the same account as the personal host.
 
-The helper uses the **JM Notes AI** folder on your Desktop. Add `-ModelDirectory 'D:\path\to\JM Notes AI'` to a start command if you extracted the bundle elsewhere. You can also run `start-windows.ps1 -Service Qwen` from inside the bundle and substitute `Whisper` or `BART` for the other services.
+On your Windows Desktop, the helper looks for **JM Notes AI Library/JM Notes AI** first, then **JM Notes AI**. Add `-ModelDirectory 'D:\path\to\JM Notes AI'` to a start command if you extracted the bundle elsewhere. You can also run `start-windows.ps1 -Service Qwen` from inside the bundle and substitute `Whisper` or `BART` for the other services.
 
 ```powershell
 .\tools\ai-notes.ps1 -Action Check
@@ -143,4 +143,4 @@ Model files and research artifacts are kept outside the app repository. The Wind
 | `ocr-benchmark` | ML Kit and Paddle OCR comparison samples and scores |
 | `report` | Revised report document and PDF preview |
 
-The old comparison-only Python packages, incomplete Mac transfer staging, and temporary report-review extracts were removed from `.local`. The complete MacBook transfer ZIP remains on the Desktop.
+The old comparison-only Python packages, incomplete Mac transfer staging, and temporary report-review extracts were removed from `.local`. The full Windows and Mac transfer ZIPs can be stored in **JM Notes AI Library** outside the repository.

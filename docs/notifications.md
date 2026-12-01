@@ -48,7 +48,8 @@ The setting is called **Background alerts**, with a bell icon. On the first bell
 Android permission and the app preference are separate gates: the switch is on only when both allow alerts. Blocking alerts in Android settings makes the switch show off on return. Restoring Android permission restores an existing enabled preference; it never overrides a deliberate off choice in the app. Previously saved choices are retained during app updates.
 
 - Each update appears as a separate card with its publication date, title and short preview.
-- Tapping **Read update** expands the full message and marks only that item as read. The bell's red dot disappears when there are no unread updates.
+- Unread updates show a **New** badge. Tap a card to mark that update as read. The bell's red dot disappears when you have read all updates.
+- Messages that take more than two lines show **Expand**. Expanding marks that update as read. **Show less** returns it to the two-line preview.
 - Turning **Background alerts** off blocks Android alerts and clears existing app alerts from the notification tray. Updates remain available in the in-app inbox.
 - Turning the setting on allows future alerts, subject to Android permission and delivery. This switch is saved per device; inbox read status is saved per account.
 

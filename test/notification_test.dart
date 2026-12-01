@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_notes/data/app_notification.dart';
 import 'package:jm_notes/providers/notification_provider.dart';
+import 'package:jm_notes/screens/home/home_shell.dart';
 import 'package:jm_notes/screens/settings/notification_settings_tile.dart';
 import 'package:jm_notes/services/notification_service.dart';
 import 'package:jm_notes/widgets/common/notification_bell.dart';
@@ -14,7 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 const _announcement = AppAnnouncement(
   id: 'announcement-1',
   title: 'App update',
-  body: 'A new version is available.',
+  body: 'New version available.\nOpen to see changes.',
 );
 
 void main() {
@@ -205,12 +206,145 @@ void main() {
       find.byKey(const ValueKey('notification_unread_dot')),
       findsOneWidget,
     );
+    expect(find.text('Expand'), findsNothing);
     expect(find.text('New'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('notification_announcement-1')));
     await tester.pumpAndSettle();
-    expect(find.text('Show less'), findsOneWidget);
+    expect(find.text('Show less'), findsNothing);
     expect(find.text('New'), findsNothing);
     expect(find.byKey(const ValueKey('notification_unread_dot')), findsNothing);
+  });
+
+  testWidgets('a long update expands, marks itself read, and can collapse', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    const longUpdate = AppAnnouncement(
+      id: 'announcement-2',
+      title: 'Library changes',
+      body:
+          'This release improves search results and makes document imports faster.You can now find recently opened documents.\n\n'
+          'See https://example.com/ReleaseNotes for v1.4.2.',
+    );
+    final savedIds = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          notificationServiceProvider('a').overrideWith(
+            (ref) => NotificationService(
+              'a',
+              watchAnnouncements:
+                  () => Stream.value([longUpdate, _announcement]),
+              watchReadIds: () => Stream.value({}),
+              saveReadIds: (ids) async => savedIds.addAll(ids),
+            ),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: NotificationBell(userId: 'a')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    final body = find.text(
+      'This release improves search results and makes document imports faster. You can now find recently opened documents.\n\n'
+      'See https://example.com/ReleaseNotes for v1.4.2.',
+    );
+    final preview = tester.widget<Text>(body);
+    expect(preview.maxLines, 2);
+    expect(find.text('New'), findsNWidgets(2));
+    await tester.tap(find.text('Expand'));
+    await tester.pumpAndSettle();
+    final expandedBody = tester.widget<Text>(body);
+    final collapse = find.text('Show less');
+    expect(expandedBody.maxLines, isNull);
+    expect(expandedBody.style?.fontSize, preview.style?.fontSize);
+    expect(expandedBody.style?.height, 1.55);
+    expect(tester.getTopLeft(collapse).dx, tester.getTopLeft(body).dx);
+    expect(savedIds, [longUpdate.id]);
+    expect(find.text('New'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('notification_unread_dot')),
+      findsOneWidget,
+    );
+    await tester.tap(collapse);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(body).maxLines, 2);
+    expect(find.text('New'), findsOneWidget);
+    expect(savedIds, [longUpdate.id]);
+  });
+
+  testWidgets('the inbox covers the tab bar and scrolls to the last card', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 24);
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final rootNavigator = GlobalKey<NavigatorState>();
+    final updates = List.generate(
+      8,
+      (index) => AppAnnouncement(
+        id: 'card-$index',
+        title: 'Update $index',
+        body: 'Small app update.',
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          notificationServiceProvider('a').overrideWith(
+            (ref) => NotificationService(
+              'a',
+              watchAnnouncements: () => Stream.value(updates),
+              watchReadIds: () => Stream.value({}),
+              saveReadIds: (_) async {},
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          navigatorKey: rootNavigator,
+          home: Scaffold(
+            extendBody: true,
+            bottomNavigationBar: LibraryNavigationBar(
+              selectedIndex: 0,
+              onDestinationSelected: (_) {},
+            ),
+            body: Navigator(
+              onGenerateRoute:
+                  (_) => MaterialPageRoute<void>(
+                    builder:
+                        (_) =>
+                            const Scaffold(body: NotificationBell(userId: 'a')),
+                  ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(NotificationSheet);
+    expect(Navigator.of(tester.element(sheet)), rootNavigator.currentState);
+    expect(find.byType(LibraryNavigationBar).hitTestable(), findsNothing);
+
+    final list = find.descendant(of: sheet, matching: find.byType(ListView));
+    final lastCard = find.byKey(ValueKey('notification_${updates.last.id}'));
+    await tester.scrollUntilVisible(lastCard, 300);
+    await tester.drag(list, const Offset(0, -160));
+    await tester.pumpAndSettle();
+    final bottomSafeEdge =
+        tester.view.physicalSize.height - tester.view.padding.bottom;
+    expect(tester.getBottomRight(lastCard).dy, lessThan(bottomSafeEdge));
+    expect(lastCard.hitTestable(), findsOneWidget);
   });
 
   test(
