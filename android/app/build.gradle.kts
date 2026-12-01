@@ -13,6 +13,8 @@ plugins {
 
 if (file("google-services.json").isFile) {
     apply(plugin = "com.google.gms.google-services")
+} else {
+    logger.warn("JM Notes background alerts are disabled in this build. Add android/app/google-services.json and rebuild to enable them.")
 }
 
 val releaseSigningFile = rootProject.file("key.properties")
