@@ -11,14 +11,18 @@ import '../../data/notebook_ink_style.dart';
 import 'notebook_ink_painter.dart';
 import 'notebook_tool_icon.dart';
 
-Future<T?> showNotebookSheet<T>(BuildContext context, Widget child) =>
-    showJMBottomSheet<T>(
-      useNotebookColors: true,
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => child,
-    );
+Future<T?> showNotebookSheet<T>(
+  BuildContext context,
+  Widget child, {
+  bool useRootNavigator = false,
+}) => showJMBottomSheet<T>(
+  useNotebookColors: true,
+  useRootNavigator: useRootNavigator,
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  builder: (_) => child,
+);
 
 class NotebookMenuOption extends StatelessWidget {
   const NotebookMenuOption({
@@ -52,18 +56,24 @@ class NotebookSettingsSheet extends StatelessWidget {
   const NotebookSettingsSheet({
     super.key,
     required this.title,
-    required this.children,
+    this.children = const [],
+    this.scrollBody,
+    this.footer,
     this.showBackButton = false,
     this.floating = false,
     this.embedded = false,
     this.onBack,
+    this.onClose,
   });
   final String title;
   final List<Widget> children;
+  final Widget? scrollBody;
+  final Widget? footer;
   final bool showBackButton;
   final bool floating;
   final bool embedded;
   final VoidCallback? onBack;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -94,27 +104,48 @@ class NotebookSettingsSheet extends StatelessWidget {
                   ),
                 ),
               ),
-              if (showBackButton)
+              if (showBackButton && onClose == null)
                 const SizedBox(width: 48)
               else
                 IconButton(
                   key: const ValueKey('notebook_sheet_close'),
                   tooltip: 'Close',
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: onClose ?? () => Navigator.pop(context),
                   icon: const Icon(Icons.close),
                 ),
             ],
           ),
         ),
         Flexible(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
+          child:
+              scrollBody ??
+              SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                ),
+              ),
+        ),
+        if (footer != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+            child: FilledButtonTheme(
+              data: FilledButtonThemeData(
+                style: (FilledButtonTheme.of(context).style ??
+                        const ButtonStyle())
+                    .merge(
+                      FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                        backgroundColor: AppColors.primarySoftOf(context),
+                        foregroundColor:
+                            Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+              ),
+              child: SizedBox(width: double.infinity, child: footer),
             ),
           ),
-        ),
       ],
     );
     if (embedded) return content;

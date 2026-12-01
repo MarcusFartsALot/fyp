@@ -6,16 +6,31 @@ import '../data/page_model.dart';
 
 /// The locally-persisted scope used when automatic synchronization is off.
 ///
-/// Page-type and location filters are combined: a page must match one of the
-/// selected types *and* one of the selected locations. Folder rows themselves
-/// are synchronized only when their id is in the selected location scope.
+/// New selections use library item IDs. Older saved type/location filters are
+/// still readable so the picker can translate them to the user's library.
 class ManualSyncSelection {
   const ManualSyncSelection({
     required this.pageTypes,
     this.allFolders = true,
     this.folderIds = const <String>{},
     this.includeHomePages = true,
-  });
+  }) : itemKeys = null,
+       _parentFolderIds = const {};
+
+  ManualSyncSelection.items(
+    Iterable<String> keys, {
+    Iterable<String> parentFolderIds = const [],
+  }) : itemKeys = Set.unmodifiable(keys),
+       _parentFolderIds = Set.unmodifiable(parentFolderIds),
+       pageTypes = allPageTypes,
+       allFolders = false,
+       folderIds = const {},
+       includeHomePages = false;
+
+  final Set<String>? itemKeys;
+  // A selected document may need its parent folder created on the server.
+  // This dependency must never include the document's siblings.
+  final Set<String> _parentFolderIds;
 
   static const allPageTypes = <String>{
     PageType.quicknote,
@@ -23,43 +38,69 @@ class ManualSyncSelection {
     PageType.notebook,
   };
 
-  factory ManualSyncSelection.defaults() => const ManualSyncSelection(
-        pageTypes: allPageTypes,
-      );
+  factory ManualSyncSelection.defaults() =>
+      const ManualSyncSelection(pageTypes: allPageTypes);
 
   final Set<String> pageTypes;
   final bool allFolders;
   final Set<String> folderIds;
   final bool includeHomePages;
 
-  bool includesFolderId(String folderId) =>
-      allFolders || folderIds.contains(folderId);
+  bool includesFolderId(String folderId) {
+    final keys = itemKeys;
+    if (keys != null) {
+      return keys.contains('folder:$folderId') ||
+          _parentFolderIds.contains(folderId);
+    }
+    return allFolders || folderIds.contains(folderId);
+  }
 
   bool includesPage(NotePage page) {
+    final keys = itemKeys;
+    if (keys != null) {
+      return keys.contains('page:${page.id}') ||
+          (page.folderId != null && keys.contains('folder:${page.folderId}'));
+    }
     if (!pageTypes.contains(page.pageType)) return false;
     final folderId = page.folderId;
-    return folderId == null
-        ? includeHomePages
-        : includesFolderId(folderId);
+    return folderId == null ? includeHomePages : includesFolderId(folderId);
   }
 
   bool get hasAnyLocation =>
-      allFolders || includeHomePages || folderIds.isNotEmpty;
+      itemKeys?.isNotEmpty ??
+      (allFolders || includeHomePages || folderIds.isNotEmpty);
 
-  bool get canSynchronize => pageTypes.isNotEmpty && hasAnyLocation;
+  bool get canSynchronize =>
+      itemKeys?.isNotEmpty ?? (pageTypes.isNotEmpty && hasAnyLocation);
 
-  Map<String, dynamic> toJson() => {
-        'page_types': pageTypes.toList(growable: false),
-        'all_folders': allFolders,
-        'folder_ids': folderIds.toList(growable: false),
-        'include_home_pages': includeHomePages,
-      };
+  Map<String, dynamic> toJson() =>
+      itemKeys != null
+          ? {
+            'item_keys': itemKeys!.toList(),
+            'parent_folder_ids': _parentFolderIds.toList(),
+          }
+          : {
+            'page_types': pageTypes.toList(growable: false),
+            'all_folders': allFolders,
+            'folder_ids': folderIds.toList(growable: false),
+            'include_home_pages': includeHomePages,
+          };
 
   factory ManualSyncSelection.fromJson(Map<String, dynamic> json) {
+    final keys = json['item_keys'];
+    if (keys is List) {
+      final parents = json['parent_folder_ids'];
+      return ManualSyncSelection.items(
+        keys.whereType<String>(),
+        parentFolderIds:
+            parents is List ? parents.whereType<String>() : const [],
+      );
+    }
     final rawTypes = json['page_types'];
-    final pageTypes = rawTypes is List
-        ? rawTypes.whereType<String>().where(allPageTypes.contains).toSet()
-        : Set<String>.from(allPageTypes);
+    final pageTypes =
+        rawTypes is List
+            ? rawTypes.whereType<String>().where(allPageTypes.contains).toSet()
+            : Set<String>.from(allPageTypes);
     final rawFolderIds = json['folder_ids'];
     return ManualSyncSelection(
       pageTypes: pageTypes,
@@ -81,7 +122,7 @@ class ManualSyncSelectionService {
   Future<ManualSyncSelection> load(String userId) async {
     _preferences ??= await SharedPreferences.getInstance();
     final encoded = _preferences!.getString(_key(userId));
-    if (encoded == null) return ManualSyncSelection.defaults();
+    if (encoded == null) return ManualSyncSelection.items(const []);
     try {
       final decoded = jsonDecode(encoded);
       if (decoded is Map<String, dynamic>) {
