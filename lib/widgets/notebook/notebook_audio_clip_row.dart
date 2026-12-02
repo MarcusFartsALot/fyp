@@ -3,7 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../data/notebook_audio_recording.dart';
 import '../../theme/app_theme.dart';
-import '../common/source_order_badge.dart';
+import '../common/numbered_selection_row.dart';
 
 String formatAudioClipDate(DateTime value) =>
     DateFormat('MMM d, yyyy').format(value.toLocal());
@@ -27,12 +27,24 @@ class NotebookAudioClipRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme;
+    final date = Text(
+      formatAudioClipDate(clip.createdAt),
+      style: Theme.of(context).textTheme.bodySmall,
+    );
+    if (selecting && selectionPosition != null) {
+      return NumberedSelectionRow(
+        key: ValueKey('notebook_audio_${clip.id}'),
+        title: clip.title,
+        position: selectionPosition!,
+        onTap: onTap,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [date, if (preview != null) preview!],
+        ),
+      );
+    }
     return Semantics(
       checked: selecting ? checked : null,
-      value:
-          (selectionPosition ?? 0) > 0
-              ? 'Selection ${selectionPosition!}'
-              : null,
       child: InkWell(
         key: ValueKey('notebook_audio_${clip.id}'),
         splashFactory: selecting ? NoSplash.splashFactory : null,
@@ -56,41 +68,36 @@ class NotebookAudioClipRow extends StatelessWidget {
                   if (selecting)
                     Padding(
                       padding: const EdgeInsets.only(right: 18),
-                      child:
-                          selectionPosition != null
-                              ? ExcludeSemantics(
-                                child: SourceOrderBadge(selectionPosition!),
-                              )
-                              : AnimatedContainer(
-                                duration:
-                                    MediaQuery.disableAnimationsOf(context)
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 140),
-                                width: 22,
-                                height: 22,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color:
-                                      checked
-                                          ? const Color(0xff368ad7)
-                                          : Colors.transparent,
-                                  border: Border.all(
-                                    width: 2,
-                                    color:
-                                        checked
-                                            ? const Color(0xff368ad7)
-                                            : color.outline,
-                                  ),
-                                ),
-                                child:
-                                    checked
-                                        ? const Icon(
-                                          Icons.check,
-                                          color: Colors.white,
-                                          size: 15,
-                                        )
-                                        : null,
-                              ),
+                      child: AnimatedContainer(
+                        duration:
+                            MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 140),
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color:
+                              checked
+                                  ? const Color(0xff368ad7)
+                                  : Colors.transparent,
+                          border: Border.all(
+                            width: 2,
+                            color:
+                                checked
+                                    ? const Color(0xff368ad7)
+                                    : color.outline,
+                          ),
+                        ),
+                        child:
+                            checked
+                                ? const Icon(
+                                  Icons.check,
+                                  color: Colors.white,
+                                  size: 15,
+                                )
+                                : null,
+                      ),
                     ),
                   Expanded(
                     child: Text(
@@ -104,10 +111,7 @@ class NotebookAudioClipRow extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    formatAudioClipDate(clip.createdAt),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+                  date,
                   if (preview != null) preview!,
                   if (!selecting)
                     const Padding(
@@ -119,7 +123,7 @@ class NotebookAudioClipRow extends StatelessWidget {
             ),
             Divider(
               height: 1,
-              indent: selecting ? (selectionPosition == null ? 40 : 44) : 0,
+              indent: selecting ? 40 : 0,
               color: AppColors.borderOf(context),
             ),
           ],

@@ -103,7 +103,7 @@ void main() {
       await tester.tap(find.text('Automatic Backup'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byTooltip('Done'));
+      await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       expect(find.byType(CloudBackupSheet), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());

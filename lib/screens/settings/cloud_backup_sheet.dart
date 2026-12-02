@@ -1,4 +1,4 @@
-import '../../widgets/common/jm_bottom_sheet.dart';
+import '../../widgets/notebook/notebook_tool_sheets.dart';
 import '../../widgets/common/jm_sheet_navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,11 +10,10 @@ import 'backup_selection_sheet.dart';
 import '../../theme/app_theme.dart';
 
 Future<void> showCloudBackupStatus(BuildContext context) =>
-    showJMBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => const CloudBackupSheet(),
+    showNotebookSheet<void>(
+      context,
+      const CloudBackupSheet(),
+      useRootNavigator: true,
     );
 
 enum BackupScreen { status, settings, manual, automatic }
@@ -23,18 +22,9 @@ class CloudBackupSheet extends StatelessWidget {
   const CloudBackupSheet({super.key});
 
   @override
-  Widget build(BuildContext context) => Container(
-    height: MediaQuery.sizeOf(context).height * .9,
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      color: AppColors.secondaryToolbarOf(context),
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(36)),
-    ),
-    child: JmSheetNavigator(
-      initialBuilder:
-          (_) =>
-              _BackupPage(screen: BackupScreen.status, sheetContext: context),
-    ),
+  Widget build(BuildContext context) => JmSheetNavigator(
+    initialBuilder:
+        (_) => _BackupPage(screen: BackupScreen.status, sheetContext: context),
   );
 }
 
@@ -94,111 +84,51 @@ class _BackupPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.watch(backupControllerProvider);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final background = AppColors.secondaryToolbarOf(context);
-    final tile = dark ? const Color(0xff2b2c2e) : Colors.white;
     final title = switch (screen) {
       BackupScreen.status => 'Cloud & Backup Status',
       BackupScreen.settings => 'Cloud & Backup',
       BackupScreen.manual => 'Backup Data',
       BackupScreen.automatic => 'Auto Backup',
     };
-    return ColoredBox(
-      color: background,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 48,
-                    child:
-                        screen == BackupScreen.status
-                            ? null
-                            : IconButton(
-                              tooltip: 'Back',
-                              icon: const Icon(Icons.chevron_left, size: 30),
-                              onPressed: () => Navigator.pop(context),
-                            ),
+    return NotebookSettingsSheet(
+      title: title,
+      showBackButton: screen != BackupScreen.status,
+      onClose: () => Navigator.pop(sheetContext),
+      children:
+          controller == null
+              ? [const Text('Sign in to back up your documents')]
+              : [
+                ..._contents(context, controller),
+                if (controller.busy) ...[
+                  const SizedBox(height: 24),
+                  LinearProgressIndicator(value: controller.progress),
+                  const SizedBox(height: 12),
+                  Text(controller.status),
+                ],
+                if (!controller.busy && controller.status.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  Text(
+                    controller.status,
+                    style: TextStyle(color: AppColors.secondaryTextOf(context)),
                   ),
-                  Expanded(
+                ],
+                if (controller.error != null) ...[
+                  const SizedBox(height: 20),
+                  Semantics(
+                    liveRegion: true,
                     child: Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
+                      controller.error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: screen == BackupScreen.status ? 'Close' : 'Done',
-                    style: IconButton.styleFrom(
-                      backgroundColor:
-                          screen == BackupScreen.status
-                              ? Colors.transparent
-                              : const Color(0xff00a7ef),
-                      foregroundColor:
-                          screen == BackupScreen.status ? null : Colors.white,
-                    ),
-                    onPressed: () => Navigator.pop(sheetContext),
-                    icon: Icon(
-                      screen == BackupScreen.status ? Icons.close : Icons.check,
-                      size: 30,
-                    ),
-                  ),
                 ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-                children:
-                    controller == null
-                        ? [const Text('Sign in to back up your documents')]
-                        : [
-                          ..._contents(context, controller, tile),
-                          if (controller.busy) ...[
-                            const SizedBox(height: 24),
-                            LinearProgressIndicator(value: controller.progress),
-                            const SizedBox(height: 12),
-                            Text(controller.status),
-                          ],
-                          if (!controller.busy &&
-                              controller.status.isNotEmpty) ...[
-                            const SizedBox(height: 20),
-                            Text(
-                              controller.status,
-                              style: TextStyle(
-                                color: AppColors.secondaryTextOf(context),
-                              ),
-                            ),
-                          ],
-                          if (controller.error != null) ...[
-                            const SizedBox(height: 20),
-                            Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                controller.error!,
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-              ),
-            ),
-          ],
-        ),
-      ),
+              ],
     );
   }
 
-  List<Widget> _contents(BuildContext context, BackupController c, Color tile) {
+  List<Widget> _contents(BuildContext context, BackupController c) {
     final enabled = c.initialized && !c.busy;
     final date = DateTime.tryParse(c.lastBackup ?? '')?.toLocal();
     Widget row(
@@ -207,17 +137,17 @@ class _BackupPage extends ConsumerWidget {
       String? subtitle,
       Widget? trailing,
     }) => ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       title: Text(label),
       subtitle: subtitle == null ? null : Text(subtitle),
       trailing: trailing ?? const Icon(Icons.chevron_right),
       onTap: action,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
     );
     Widget card(List<Widget> children) => Container(
       decoration: BoxDecoration(
-        color: tile,
-        borderRadius: BorderRadius.circular(26),
+        color: AppColors.sheetGroupOf(context),
+        borderRadius: BorderRadius.circular(22),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(children: children),
@@ -274,8 +204,8 @@ class _BackupPage extends ConsumerWidget {
             child: Text(
               'Google Drive',
               style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
                 color: AppColors.secondaryTextOf(context),
               ),
             ),

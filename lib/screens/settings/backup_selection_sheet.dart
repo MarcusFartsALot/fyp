@@ -1,4 +1,5 @@
-import '../../widgets/common/jm_bottom_sheet.dart';
+import '../../widgets/notebook/notebook_tool_sheets.dart';
+import '../../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../../services/backup_controller.dart';
 import '../../services/backup_selection.dart';
@@ -8,11 +9,10 @@ Future<void> showBackupSelection(
   BuildContext context,
   BackupController controller,
 ) async {
-  final selection = await showJMBottomSheet<BackupSelection>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) => BackupSelectionSheet(controller: controller),
+  final selection = await showNotebookSheet<BackupSelection>(
+    context,
+    BackupSelectionSheet(controller: controller),
+    useRootNavigator: true,
   );
   if (selection != null) await controller.configure(items: selection);
 }
@@ -81,20 +81,13 @@ class _BackupSelectionSheetState extends State<BackupSelectionSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: MediaQuery.sizeOf(context).height * .82,
-    child: Column(
+  Widget build(BuildContext context) => NotebookSettingsSheet(
+    title: 'Choose folders & documents',
+    scrollBody: Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        ListTile(
-          title: const Text('Choose folders & documents'),
-          trailing: IconButton(
-            tooltip: 'Close selection',
-            onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.close),
-          ),
-        ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
           child: TextField(
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.search),
@@ -104,7 +97,7 @@ class _BackupSelectionSheetState extends State<BackupSelectionSheet> {
                 (value) => setState(() => query = value.trim().toLowerCase()),
           ),
         ),
-        Expanded(
+        Flexible(
           child: FutureBuilder<BackupTables>(
             future: loading,
             builder: (context, snapshot) {
@@ -145,92 +138,99 @@ class _BackupSelectionSheetState extends State<BackupSelectionSheet> {
                 );
               }
 
-              return ListView(
-                children: [
-                  CheckboxListTile(
-                    title: const Text('All folders and documents'),
-                    subtitle: const Text('Includes new items added later'),
-                    value: selection.all,
-                    onChanged:
-                        (value) => setState(
-                          () =>
-                              selection = BackupSelection(all: value ?? false),
-                        ),
-                  ),
-                  if (folders.isEmpty && pages.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text('Your library is empty'),
-                    ),
-                  for (final folder in folders)
-                    if (matches(folder, 'folder_name') ||
-                        pages.any(
-                          (r) =>
-                              r['folder_id'] == folder['id'] &&
-                              matches(r, 'page_title'),
-                        ))
-                      ExpansionTile(
-                        key: ValueKey(folder['id']),
-                        title: Text(
-                          folder['folder_name'] as String? ?? 'Untitled',
-                        ),
-                        subtitle: Text(
-                          '${pages.where((r) => r['folder_id'] == folder['id']).length} documents',
-                        ),
-                        leading: Checkbox(
-                          tristate: true,
-                          value:
-                              selection.all ||
-                                      selection.folderIds.contains(folder['id'])
-                                  ? true
-                                  : pages.any(
-                                    (r) =>
-                                        r['folder_id'] == folder['id'] &&
-                                        selection.pageIds.contains(r['id']),
-                                  )
-                                  ? null
-                                  : false,
-                          onChanged:
-                              (value) => _toggle(
-                                tables,
-                                folder: folder['id'] as String,
-                                value:
-                                    !(selection.all ||
-                                        selection.folderIds.contains(
-                                          folder['id'],
-                                        )),
-                              ),
-                        ),
-                        children: [
-                          for (final page in pages.where(
-                            (r) => r['folder_id'] == folder['id'],
-                          ))
-                            document(page),
-                        ],
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Material(
+                  color: AppColors.sheetGroupOf(context),
+                  borderRadius: BorderRadius.circular(22),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    children: [
+                      CheckboxListTile(
+                        title: const Text('All folders and documents'),
+                        subtitle: const Text('Includes new items added later'),
+                        value: selection.all,
+                        onChanged:
+                            (value) => setState(
+                              () =>
+                                  selection = BackupSelection(
+                                    all: value ?? false,
+                                  ),
+                            ),
                       ),
-                  for (final page in pages.where(
-                    (r) => r['folder_id'] == null && matches(r, 'page_title'),
-                  ))
-                    document(page),
-                ],
+                      if (folders.isEmpty && pages.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text('Your library is empty'),
+                        ),
+                      for (final folder in folders)
+                        if (matches(folder, 'folder_name') ||
+                            pages.any(
+                              (r) =>
+                                  r['folder_id'] == folder['id'] &&
+                                  matches(r, 'page_title'),
+                            ))
+                          ExpansionTile(
+                            key: ValueKey(folder['id']),
+                            title: Text(
+                              folder['folder_name'] as String? ?? 'Untitled',
+                            ),
+                            subtitle: Text(
+                              '${pages.where((r) => r['folder_id'] == folder['id']).length} documents',
+                            ),
+                            leading: Checkbox(
+                              tristate: true,
+                              value:
+                                  selection.all ||
+                                          selection.folderIds.contains(
+                                            folder['id'],
+                                          )
+                                      ? true
+                                      : pages.any(
+                                        (r) =>
+                                            r['folder_id'] == folder['id'] &&
+                                            selection.pageIds.contains(r['id']),
+                                      )
+                                      ? null
+                                      : false,
+                              onChanged:
+                                  (value) => _toggle(
+                                    tables,
+                                    folder: folder['id'] as String,
+                                    value:
+                                        !(selection.all ||
+                                            selection.folderIds.contains(
+                                              folder['id'],
+                                            )),
+                                  ),
+                            ),
+                            children: [
+                              for (final page in pages.where(
+                                (r) => r['folder_id'] == folder['id'],
+                              ))
+                                document(page),
+                            ],
+                          ),
+                      for (final page in pages.where(
+                        (r) =>
+                            r['folder_id'] == null && matches(r, 'page_title'),
+                      ))
+                        document(page),
+                    ],
+                  ),
+                ),
               );
             },
           ),
         ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: FilledButton(
-              onPressed:
-                  selection.isEmpty
-                      ? null
-                      : () => Navigator.pop(context, selection),
-              child: const Text('Use selection'),
-            ),
-          ),
-        ),
       ],
+    ),
+    footer: FilledButton(
+      onPressed:
+          selection.isEmpty ? null : () => Navigator.pop(context, selection),
+      child: const Text('Use selection'),
     ),
   );
 }

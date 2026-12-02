@@ -1,19 +1,16 @@
 // lib/screens/settings/settings_screen.dart
-import '../../widgets/common/jm_bottom_sheet.dart';
+import '../../widgets/notebook/notebook_tool_sheets.dart';
+import 'manual_sync_sheet.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../data/folder_model.dart';
 import '../../data/models.dart';
-import '../../data/page_model.dart';
 import '../../providers/providers.dart';
 import '../../services/manual_sync_selection.dart';
 import '../../services/sync_coordinator.dart';
 import '../../services/sync_preference_service.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/common/jm_surface_card.dart';
 import 'google_linkage_card.dart';
 import 'appearance_sheets.dart';
 import 'notification_settings_tile.dart';
@@ -41,10 +38,6 @@ class SettingsScreen extends ConsumerWidget {
     final syncEnabled = ref.watch(syncEnabledProvider);
     final syncInProgress = ref.watch(manualSyncInProgressProvider);
     final userId = user?.id;
-    final folders =
-        !syncEnabled && userId != null
-            ? ref.watch(foldersProvider).valueOrNull ?? const <Folder>[]
-            : const <Folder>[];
     final colors = Theme.of(context).colorScheme;
     final fullName =
         profile?.fullName ??
@@ -59,7 +52,12 @@ class SettingsScreen extends ConsumerWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: ListView(
-              padding: EdgeInsets.fromLTRB(20, 20, 20, 24 + MediaQuery.paddingOf(context).bottom),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                20,
+                20,
+                24 + MediaQuery.paddingOf(context).bottom,
+              ),
               children: [
                 Text(
                   'Settings',
@@ -183,7 +181,6 @@ class SettingsScreen extends ConsumerWidget {
                                       context,
                                       ref,
                                       userId,
-                                      folders,
                                     ),
                   ),
                 ],
@@ -278,8 +275,7 @@ class SettingsScreen extends ConsumerWidget {
     if (!enabled) {
       _showMessage(
         context,
-        'Automatic sync is off; Notes will continue saving locally; use '
-        'Sync now to choose page types and folders',
+        'Automatic sync is off. Use Sync now to choose folders and documents.',
       );
       return;
     }
@@ -347,19 +343,22 @@ class SettingsScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     String userId,
-    List<Folder> folders,
   ) async {
     final selectionService = ManualSyncSelectionService.instance;
     final initial = await selectionService.load(userId);
-    if (!context.mounted) return;
-    final selection = await showJMBottomSheet<ManualSyncSelection>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _ManualSyncSheet(initial: initial, folders: folders),
+    if (!context.mounted || ref.read(currentUserProvider)?.id != userId) return;
+    final selection = await showNotebookSheet<ManualSyncSelection>(
+      context,
+      ManualSyncSheet(userId: userId, initial: initial),
+      useRootNavigator: true,
     );
-    if (selection == null || !context.mounted) return;
+    if (selection == null ||
+        !context.mounted ||
+        ref.read(currentUserProvider)?.id != userId) {
+      return;
+    }
     await selectionService.save(userId, selection);
-    if (!context.mounted) return;
+    if (!context.mounted || ref.read(currentUserProvider)?.id != userId) return;
     await _synchronizeNow(context, ref, userId, selection: selection);
   }
 
@@ -369,226 +368,6 @@ class SettingsScreen extends ConsumerWidget {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 }
-
-class _ManualSyncSheet extends StatefulWidget {
-  const _ManualSyncSheet({required this.initial, required this.folders});
-
-  final ManualSyncSelection initial;
-  final List<Folder> folders;
-
-  @override
-  State<_ManualSyncSheet> createState() => _ManualSyncSheetState();
-}
-
-class _ManualSyncSheetState extends State<_ManualSyncSheet> {
-  late Set<String> _pageTypes;
-  late Set<String> _folderIds;
-  late bool _allFolders;
-  late bool _includeHomePages;
-
-  @override
-  void initState() {
-    super.initState();
-    _pageTypes = Set<String>.from(widget.initial.pageTypes);
-    _folderIds = Set<String>.from(widget.initial.folderIds);
-    _allFolders = widget.initial.allFolders;
-    _includeHomePages = widget.initial.includeHomePages;
-  }
-
-  ManualSyncSelection get _selection => ManualSyncSelection(
-    pageTypes: _pageTypes,
-    allFolders: _allFolders,
-    folderIds: _folderIds,
-    includeHomePages: _includeHomePages,
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final selection = _selection;
-    return FractionallySizedBox(
-      heightFactor: 0.88,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 42,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.disabledTextOf(context),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Choose data to sync',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Close',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            Text(
-              'Page type and location choices are combined; Only data that '
-              'matches both selections will be synchronized',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppColors.secondaryTextOf(context),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: ListView(
-                children: [
-                  const _SectionHeader(title: 'Page types'),
-                  _syncCheckbox(
-                    key: const ValueKey('manual_sync_quicknote'),
-                    title: 'Quicknotes',
-                    icon: Icons.bolt_outlined,
-                    value: _pageTypes.contains(PageType.quicknote),
-                    onChanged:
-                        (checked) =>
-                            _togglePageType(PageType.quicknote, checked),
-                  ),
-                  _syncCheckbox(
-                    key: const ValueKey('manual_sync_textdoc'),
-                    title: 'Text documents',
-                    icon: Icons.description_outlined,
-                    value: _pageTypes.contains(PageType.textdoc),
-                    onChanged:
-                        (checked) => _togglePageType(PageType.textdoc, checked),
-                  ),
-                  _syncCheckbox(
-                    key: const ValueKey('manual_sync_notebook'),
-                    title: 'Notebooks',
-                    icon: Icons.menu_book_outlined,
-                    value: _pageTypes.contains(PageType.notebook),
-                    onChanged:
-                        (checked) =>
-                            _togglePageType(PageType.notebook, checked),
-                  ),
-                  const SizedBox(height: 8),
-                  const _SectionHeader(title: 'Locations'),
-                  _syncCheckbox(
-                    key: const ValueKey('manual_sync_home'),
-                    title: 'Home',
-                    subtitle: 'Pages that are not inside a folder',
-                    icon: Icons.home_outlined,
-                    value: _includeHomePages,
-                    onChanged: (checked) {
-                      setState(() => _includeHomePages = checked);
-                    },
-                  ),
-                  _syncCheckbox(
-                    key: const ValueKey('manual_sync_all_folders'),
-                    title: 'All folders',
-                    icon: Icons.folder_copy_outlined,
-                    value: _allFolders,
-                    onChanged: (checked) {
-                      setState(() => _allFolders = checked);
-                    },
-                  ),
-                  for (final folder in widget.folders)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 14),
-                      child: _syncCheckbox(
-                        key: ValueKey('manual_sync_folder_${folder.id}'),
-                        title: folder.folderName,
-                        icon: folder.displayIcon,
-                        value: _allFolders || _folderIds.contains(folder.id),
-                        enabled: !_allFolders,
-                        onChanged: (checked) {
-                          setState(() {
-                            if (checked) {
-                              _folderIds.add(folder.id);
-                            } else {
-                              _folderIds.remove(folder.id);
-                            }
-                          });
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if (!selection.canSynchronize) ...[
-              const SizedBox(height: 8),
-              Text(
-                _pageTypes.isEmpty
-                    ? 'Select at least one page type'
-                    : 'Select Home, All folders, or at least one folder',
-                key: const ValueKey('manual_sync_validation'),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.error,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              key: const ValueKey('manual_sync_submit'),
-              onPressed:
-                  selection.canSynchronize
-                      ? () => Navigator.pop(context, selection)
-                      : null,
-              icon: const Icon(Icons.cloud_sync_outlined),
-              label: const Text('Sync selected data'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _syncCheckbox({
-    required Key key,
-    required String title,
-    required IconData icon,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-    String? subtitle,
-    bool enabled = true,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: JMSurfaceCard(
-        key: key,
-        padding: EdgeInsets.zero,
-        child: CheckboxListTile(
-          value: value,
-          onChanged: enabled ? (checked) => onChanged(checked ?? false) : null,
-          secondary: JMIconBadge(icon: icon, size: 40, iconSize: 20),
-          title: Text(title),
-          subtitle: subtitle == null ? null : Text(subtitle),
-          controlAffinity: ListTileControlAffinity.trailing,
-        ),
-      ),
-    );
-  }
-
-  void _togglePageType(String type, bool selected) {
-    setState(() {
-      if (selected) {
-        _pageTypes.add(type);
-      } else {
-        _pageTypes.remove(type);
-      }
-    });
-  }
-}
-
-// ── Settings Widgets ───────────────────────────────────────────────────────
 
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({required this.title});

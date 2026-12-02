@@ -6,11 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  NotePage page({
-    required String id,
-    required String type,
-    String? folderId,
-  }) =>
+  NotePage page({required String id, required String type, String? folderId}) =>
       NotePage(
         id: id,
         folderId: folderId,
@@ -74,4 +70,46 @@ void main() {
       ManualSyncSelection.allPageTypes,
     );
   });
+
+  test(
+    'named folders include their contents while a named page excludes its siblings',
+    () {
+      final original = ManualSyncSelection.items(
+        ['page:essay', 'folder:lectures', 'folder:empty'],
+        parentFolderIds: ['drafts'],
+      );
+      final scope = ManualSyncSelection.fromJson(original.toJson());
+      expect(scope.itemKeys!.toList(), [
+        'page:essay',
+        'folder:lectures',
+        'folder:empty',
+      ]);
+      expect(scope.canSynchronize, isTrue);
+      expect(scope.includesFolderId('empty'), isTrue);
+      expect(scope.includesFolderId('drafts'), isTrue);
+      expect(
+        scope.includesPage(
+          page(id: 'essay', type: PageType.textdoc, folderId: 'drafts'),
+        ),
+        isTrue,
+      );
+      expect(
+        scope.includesPage(
+          page(id: 'other', type: PageType.textdoc, folderId: 'drafts'),
+        ),
+        isFalse,
+      );
+      expect(
+        scope.includesPage(
+          page(id: 'week-one', type: PageType.notebook, folderId: 'lectures'),
+        ),
+        isTrue,
+      );
+      expect(
+        scope.includesPage(page(id: 'home', type: PageType.quicknote)),
+        isFalse,
+      );
+      expect(ManualSyncSelection.items(const []).canSynchronize, isFalse);
+    },
+  );
 }
