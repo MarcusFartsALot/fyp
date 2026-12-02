@@ -24,6 +24,7 @@ import '../../../providers/ocr_provider.dart';
 import '../../../providers/ai_notes_provider.dart';
 import '../../../data/ai_notes.dart';
 import '../../../data/text_document_model.dart';
+import '../../../data/notebook_audio_recording.dart';
 import '../../../providers/providers.dart';
 import '../../../repositories/textdoc_repository.dart';
 import '../../../search/search_controller.dart';
@@ -1153,7 +1154,10 @@ class _TextDocEditorScreenState extends ConsumerState<TextDocEditorScreen>
             (context) => Theme(
               data: Theme.of(context),
               child: NotebookAudioSheet(
-                notebookId: 'textdoc_${widget.page.id}',
+                notebookId: documentAudioId(
+                  widget.page.id,
+                  isTextDocument: true,
+                ),
                 isTextDocument: true,
                 startRecording: startRecording,
                 connection: connection,

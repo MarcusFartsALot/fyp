@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:jm_notes/data/page_model.dart';
 import 'package:jm_notes/router/library_fade_page.dart';
 import 'package:jm_notes/widgets/pages/document_workspace.dart';
+import 'package:jm_notes/widgets/pages/glasses_recording_host.dart';
 
 NotePage document(String id, String type) => NotePage(
   id: id,
@@ -196,12 +197,25 @@ void main() {
   Future<void> open(WidgetTester tester, String id) async {
     await tester.tap(find.text('Open $id'));
     await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<GlassesRecordingHost>(find.byType(GlassesRecordingHost))
+          .page
+          ?.id,
+      id,
+    );
   }
 
   Future<void> home(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey('editor_back')));
     await tester.pumpAndSettle();
     expect(find.text('Library'), findsOneWidget);
+    expect(
+      tester
+          .widget<GlassesRecordingHost>(find.byType(GlassesRecordingHost))
+          .page,
+      isNull,
+    );
     // A route may exist in the tree while its Navigator transition is stuck
     // transparent. Hit testing verifies that the actual library is visible.
     expect(
@@ -354,6 +368,12 @@ void main() {
     router.go('/doc/Foreign');
     await tester.pumpAndSettle();
     expect(find.text('Could not open this document'), findsOneWidget);
+    expect(
+      tester
+          .widget<GlassesRecordingHost>(find.byType(GlassesRecordingHost))
+          .page,
+      isNull,
+    );
     expect(state.pages, isEmpty);
   });
 

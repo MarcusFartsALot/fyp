@@ -120,7 +120,7 @@ class AiNotesFlow {
       );
     }
 
-    final audioId = isTextDocument ? 'textdoc_$documentId' : documentId;
+    final audioId = documentAudioId(documentId, isTextDocument: isTextDocument);
     Future<void> chooseSources(BuildContext menu, BuildContext host) async {
       var saved = false;
       final screen = AiNotesScreen(

@@ -1,3 +1,7 @@
+/// Storage key shared by the editor, glasses shortcut, and study notes picker.
+String documentAudioId(String pageId, {required bool isTextDocument}) =>
+    isTextDocument ? 'textdoc_$pageId' : pageId;
+
 enum NotebookAudioTranscriptionStatus {
   notStarted,
   transcribing,

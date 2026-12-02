@@ -7,8 +7,15 @@ import 'package:jm_notes/widgets/pages/glasses_recording_host.dart';
 import 'package:jm_notes/widgets/notebook/notebook_audio_sheet.dart';
 import 'package:jm_notes/widgets/pages/glasses_capture_illustration.dart';
 import 'package:jm_notes/widgets/pages/glasses_connection_sheet.dart';
-import 'package:jm_notes/widgets/common/glasses_connection_icon.dart';
 import 'package:jm_notes/theme/app_theme.dart';
+
+NotePage _page(String id, String type) => NotePage(
+  id: id,
+  userId: 'user',
+  pageType: type,
+  createdAt: DateTime.utc(2026),
+  updatedAt: DateTime.utc(2026),
+);
 
 void main() {
   testWidgets(
@@ -16,7 +23,6 @@ void main() {
     (tester) async {
       const channel = MethodChannel('jm_notes/glasses_audio');
       final messenger = tester.binding.defaultBinaryMessenger;
-      final status = ValueNotifier(GlassesButtonStatus.ready);
       var reachable = false;
       messenger.setMockMethodCallHandler(channel, (call) async {
         if (call.method == 'connectionInfo') {
@@ -33,15 +39,13 @@ void main() {
       });
       addTearDown(() {
         messenger.setMockMethodCallHandler(channel, null);
-        status.dispose();
       });
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: GlassesConnectionSheet(
-              status: status,
               register: () async {},
-              retryButton: () {},
+              refreshConnection: () {},
             ),
           ),
         ),
@@ -82,7 +86,6 @@ void main() {
   ) async {
     const channel = MethodChannel('jm_notes/glasses_audio');
     final messenger = tester.binding.defaultBinaryMessenger;
-    final status = ValueNotifier(GlassesButtonStatus.waiting);
     var connected = false;
     var retries = 0;
     var registrations = 0;
@@ -94,17 +97,15 @@ void main() {
     });
     addTearDown(() {
       messenger.setMockMethodCallHandler(channel, null);
-      status.dispose();
     });
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: GlassesConnectionSheet(
-            status: status,
             register: () async {
               registrations++;
             },
-            retryButton: () {
+            refreshConnection: () {
               retries++;
             },
           ),
@@ -127,12 +128,11 @@ void main() {
   });
 
   testWidgets(
-    'Home registers disconnected glasses and inspecting an established link keeps the button armed',
+    'Home registers and shows connected glasses without claiming the capture button',
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       const channel = MethodChannel('jm_notes/glasses_audio');
       final messenger = tester.binding.defaultBinaryMessenger;
-      final hold = Completer<void>();
       var registered = false;
       final calls = <String>[];
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -148,14 +148,13 @@ void main() {
           };
         }
         if (call.method == 'register') registered = true;
-        if (call.method == 'waitForButton') await hold.future;
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       await tester.pumpWidget(
         MaterialApp(
           home: GlassesRecordingHost(
-            userId: 'user',
+            page: null,
             child: Builder(
               builder:
                   (context) =>
@@ -182,8 +181,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Connected'), findsOneWidget);
       expect(
-        find.text('Capture button ready. Hold to record audio.'),
-        findsOneWidget,
+        find.textContaining('Open a notebook, Text Doc, or Quicknote'),
+        findsNothing,
       );
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
@@ -192,16 +191,17 @@ void main() {
       expect(find.text('Connect'), findsNothing);
       expect(find.text('Connected'), findsOneWidget);
       expect(calls.where((method) => method == 'register'), hasLength(1));
-      expect(calls.where((method) => method == 'armButton'), hasLength(1));
+      expect(calls, isNot(contains('armButton')));
+      expect(calls, isNot(contains('waitForButton')));
+      expect(find.byType(NotebookAudioSheet), findsNothing);
       expect(calls, isNot(contains('stop')));
       await tester.pumpWidget(const SizedBox());
-      hold.complete();
       await tester.pump();
     },
   );
 
   testWidgets(
-    'Home automatically reacquires a lost button session on the same connection',
+    'an open editor automatically reacquires a lost button session on the same connection',
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final lost = Completer<void>();
@@ -225,7 +225,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: GlassesRecordingHost(
-            userId: 'user',
+            page: _page('open', PageType.notebook),
             child: Builder(
               builder:
                   (context) =>
@@ -251,53 +251,129 @@ void main() {
     },
   );
 
+  for (final type in [
+    PageType.notebook,
+    PageType.textdoc,
+    PageType.quicknote,
+  ]) {
+    testWidgets(
+      'a hold opens Audio for the selected $type and reuses its connection',
+      (tester) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        const channel = MethodChannel('jm_notes/glasses_audio');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final hold = Completer<void>();
+        final calls = <String>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call.method);
+          if (call.method == 'canListen' || call.method == 'isConnected') {
+            return true;
+          }
+          if (call.method == 'waitForButton') await hold.future;
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        final page = ValueNotifier<NotePage?>(null);
+        addTearDown(page.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ValueListenableBuilder<NotePage?>(
+              valueListenable: page,
+              builder:
+                  (_, active, __) => GlassesRecordingHost(
+                    page: active,
+                    child: const Scaffold(),
+                  ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(calls, isNot(contains('armButton')));
+        page.value = _page('first', PageType.notebook);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(calls, contains('waitForButton'));
+        page.value = _page('selected', type);
+        await tester.pump();
+        expect(find.byType(NotebookAudioSheet), findsNothing);
+        expect(calls, isNot(contains('start')));
+        expect(calls.where((call) => call == 'armButton'), hasLength(1));
+        expect(calls, isNot(contains('stop')));
+        hold.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        final sheet = tester.widget<NotebookAudioSheet>(
+          find.byType(NotebookAudioSheet),
+        );
+        expect(
+          sheet.notebookId,
+          type == PageType.textdoc ? 'textdoc_selected' : 'selected',
+        );
+        expect(sheet.isTextDocument, type == PageType.textdoc);
+        expect(sheet.glassesHoldReceived, isTrue);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 6));
+      },
+    );
+  }
+
   testWidgets(
-    'signed-in launch listens without opening Tools and hands the hold to the audio panel',
+    'leaving an editor releases the button and discards a late hold',
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      final hold = Completer<void>();
-      final calls = <String>[];
       const channel = MethodChannel('jm_notes/glasses_audio');
       final messenger = tester.binding.defaultBinaryMessenger;
+      final firstHold = Completer<void>();
+      final secondHold = Completer<void>();
+      final stopped = Completer<void>();
+      final calls = <String>[];
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add(call.method);
-        if (call.method == 'canListen') return true;
-        if (call.method == 'waitForButton') await hold.future;
+        if (call.method == 'canListen' || call.method == 'isConnected') {
+          return true;
+        }
+        if (call.method == 'stop') await stopped.future;
+        if (call.method == 'waitForButton') {
+          await (firstHold.isCompleted ? secondHold : firstHold).future;
+        }
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final page = ValueNotifier<NotePage?>(_page('old', PageType.quicknote));
+      addTearDown(page.dispose);
       await tester.pumpWidget(
         MaterialApp(
-          home: GlassesRecordingHost(
-            userId: 'user',
-            destinationFor: (owner, activePage) async {
-              expect(owner, 'user');
-              expect(activePage, isNull);
-              return NotePage(
-                id: 'inbox',
-                userId: owner,
-                pageType: PageType.notebook,
-                createdAt: DateTime.utc(2026),
-                updatedAt: DateTime.utc(2026),
-              );
-            },
-            child: const Scaffold(body: Text('Home')),
+          home: ValueListenableBuilder<NotePage?>(
+            valueListenable: page,
+            builder:
+                (_, active, __) =>
+                    GlassesRecordingHost(page: active, child: const Scaffold()),
           ),
         ),
       );
       await tester.pump(const Duration(milliseconds: 20));
-      expect(calls, ['canListen', 'armButton', 'waitForButton']);
-      expect(find.byType(NotebookAudioSheet), findsNothing);
-      hold.complete();
+      expect(calls, contains('waitForButton'));
+      page.value = null;
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      final sheet = tester.widget<NotebookAudioSheet>(
-        find.byType(NotebookAudioSheet),
-      );
-      expect(sheet.notebookId, 'inbox');
-      expect(sheet.glassesHoldReceived, isTrue);
+      expect(calls.where((call) => call == 'stop'), hasLength(1));
+      firstHold.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.byType(NotebookAudioSheet), findsNothing);
+      expect(calls.where((call) => call == 'armButton'), hasLength(1));
+      page.value = _page('new', PageType.textdoc);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(calls.where((call) => call == 'armButton'), hasLength(1));
+      stopped.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(calls.where((call) => call == 'armButton'), hasLength(2));
       await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 6));
+      secondHold.complete();
+      await tester.pump();
     },
   );
 }

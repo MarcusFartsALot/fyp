@@ -5,19 +5,16 @@ import 'package:flutter/material.dart';
 
 import '../../services/audio_input_service.dart';
 import '../../theme/app_theme.dart';
-import '../common/glasses_connection_icon.dart';
 import 'glasses_capture_illustration.dart';
 
 class GlassesConnectionSheet extends StatefulWidget {
   const GlassesConnectionSheet({
     super.key,
-    required this.status,
     required this.register,
-    required this.retryButton,
+    required this.refreshConnection,
   });
-  final ValueListenable<GlassesButtonStatus> status;
   final Future<void> Function() register;
-  final VoidCallback retryButton;
+  final VoidCallback refreshConnection;
 
   @override
   State<GlassesConnectionSheet> createState() => _GlassesConnectionSheetState();
@@ -79,8 +76,7 @@ class _GlassesConnectionSheetState extends State<GlassesConnectionSheet> {
       _connectionFailed = false;
     });
     try {
-      // Recheck before taking ownership of DAT. A ready listener must keep
-      // receiving holds while this sheet is open.
+      // Opening connection settings should not restart an established link.
       final latest = await GlassesAudioService.connectionInfo();
       if (!mounted) return;
       if (latest.needsAndroidAccess ||
@@ -88,7 +84,7 @@ class _GlassesConnectionSheetState extends State<GlassesConnectionSheet> {
           !latest.permitted) {
         await widget.register();
       }
-      if (mounted) widget.retryButton();
+      if (mounted) widget.refreshConnection();
       final info = await GlassesAudioService.connectionInfo();
       if (mounted) {
         setState(() {
@@ -212,33 +208,6 @@ class _GlassesConnectionSheetState extends State<GlassesConnectionSheet> {
                   ),
                 ],
               ],
-              if (info != null &&
-                  info.connected &&
-                  info.registered &&
-                  info.permitted &&
-                  !_registering)
-                ValueListenableBuilder<GlassesButtonStatus>(
-                  valueListenable: widget.status,
-                  builder:
-                      (_, status, __) => Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 8),
-                          Text(
-                            status == GlassesButtonStatus.ready
-                                ? 'Capture button ready. Hold to record audio.'
-                                : 'Waiting for control of the capture button. A hold may still start Meta video.',
-                          ),
-                          if (status == GlassesButtonStatus.retrying ||
-                              status == GlassesButtonStatus.waiting ||
-                              status == GlassesButtonStatus.connected)
-                            TextButton(
-                              onPressed: widget.retryButton,
-                              child: const Text('Retry button connection'),
-                            ),
-                        ],
-                      ),
-                ),
             ],
           ],
         ),

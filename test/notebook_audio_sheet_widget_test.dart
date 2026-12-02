@@ -10,6 +10,7 @@ import 'package:jm_notes/services/audio_transcription_service.dart';
 import 'package:jm_notes/services/notebook_audio_player.dart';
 import 'package:jm_notes/services/notebook_audio_service.dart';
 import 'package:jm_notes/services/notebook_audio_storage.dart';
+import 'package:jm_notes/data/page_model.dart';
 import 'package:jm_notes/services/remote_whisper_service.dart';
 import 'package:jm_notes/services/source_notebook_audio_recorder.dart';
 import 'package:jm_notes/widgets/pages/glasses_camera_widgets.dart';
@@ -349,6 +350,7 @@ void main() {
       );
       addTearDown(() => messenger.setMockMethodCallHandler(route, null));
       final shortPress = Completer<void>();
+      final nextHold = Completer<void>();
       final calls = <String>[];
       final store = _MemoryAudioStore([]);
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -356,7 +358,9 @@ void main() {
         if (call.method == 'canListen' || call.method == 'isConnected') {
           return true;
         }
-        if (call.method == 'waitForButton') await hold.future;
+        if (call.method == 'waitForButton') {
+          await (hold.isCompleted ? nextHold : hold).future;
+        }
         if (call.method == 'waitForStopButton') await shortPress.future;
         return null;
       });
@@ -364,7 +368,13 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: GlassesRecordingHost(
-            userId: 'user',
+            page: NotePage(
+              id: 'notebook',
+              userId: 'user',
+              pageType: PageType.notebook,
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+            ),
             child: Builder(
               builder:
                   (context) => Scaffold(
@@ -443,6 +453,8 @@ void main() {
       expect(store.recordings.single.transcript, 'Workshop notes');
       expect(find.text('Live Recording'), findsNothing);
       await tester.pumpWidget(const SizedBox());
+      nextHold.complete();
+      await tester.pump();
     },
   );
 

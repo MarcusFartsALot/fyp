@@ -5,27 +5,21 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/page_model.dart';
-import '../../local/local_database.dart';
-import '../../repositories/notebook_repository.dart';
+import '../../data/notebook_audio_recording.dart';
 import '../../services/audio_input_service.dart';
 import '../common/jm_bottom_sheet.dart';
 import '../notebook/notebook_audio_sheet.dart';
 
-/// Owns the capture-button session while the signed-in Android app is visible.
+/// Listens for holds only while a supported document is open in the foreground.
 class GlassesRecordingHost extends StatefulWidget {
   const GlassesRecordingHost({
     super.key,
-    required this.userId,
-    this.pageId,
-    this.destinationFor = _recordingDestination,
+    required this.page,
     required this.child,
   });
-  final String userId;
-  final String? pageId;
-  final Future<NotePage> Function(String userId, String? pageId) destinationFor;
+  final NotePage? page;
   final Widget child;
 
   /// Give the camera and manually opened audio panel exclusive use of DAT.
@@ -61,13 +55,12 @@ class GlassesRecordingHost extends StatefulWidget {
                   isScrollControlled: true,
                   builder:
                       (_) => GlassesConnectionSheet(
-                        status: host._buttonStatus,
                         register:
                             () => withDevice(
                               context,
                               GlassesAudioService.register,
                             ),
-                        retryButton: () => host._schedule(),
+                        refreshConnection: () => host._schedule(),
                       ),
                 ),
           ),
@@ -124,6 +117,16 @@ class _GlassesRecordingHostState extends State<GlassesRecordingHost>
   bool _ownsDevice = false;
   bool _visible = true;
   bool _disposed = false;
+  Future<void>? _stopping;
+
+  NotePage? get _recordingPage {
+    final page = widget.page;
+    if (page == null || page.deletedAt != null) return null;
+    return switch (page.pageType) {
+      PageType.notebook || PageType.quicknote || PageType.textdoc => page,
+      _ => null,
+    };
+  }
 
   @override
   void initState() {
@@ -132,6 +135,25 @@ class _GlassesRecordingHostState extends State<GlassesRecordingHost>
     _visible =
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     WidgetsBinding.instance.addPostFrameCallback((_) => _schedule());
+  }
+
+  @override
+  void didUpdateWidget(GlassesRecordingHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.page?.id == widget.page?.id &&
+        oldWidget.page?.pageType == widget.page?.pageType &&
+        oldWidget.page?.deletedAt == widget.page?.deletedAt) {
+      return;
+    }
+    _panel = null;
+    _retrySeconds = 2;
+    if (_recordingPage == null || oldWidget.page == null) {
+      // Ignore a late hold after leaving a document, and check immediately on entry.
+      unawaited(_release().then((_) => _schedule()));
+    } else {
+      // Moving between open tabs can reuse the already-armed button.
+      _schedule();
+    }
   }
 
   @override
@@ -153,10 +175,16 @@ class _GlassesRecordingHostState extends State<GlassesRecordingHost>
     _retry?.cancel();
     if (_ownsDevice) {
       _ownsDevice = false;
+      _stopping = GlassesAudioService.cancelButton().onError<PlatformException>(
+        (_, __) {},
+      );
+    }
+    final stopping = _stopping;
+    if (stopping != null) {
       try {
-        await GlassesAudioService.cancelButton();
-      } on PlatformException {
-        // The device may already have disconnected.
+        await stopping;
+      } finally {
+        if (identical(_stopping, stopping)) _stopping = null;
       }
     }
   }
@@ -182,6 +210,20 @@ class _GlassesRecordingHostState extends State<GlassesRecordingHost>
     var delay = const Duration(seconds: 2);
     var buttonFailure = false;
     try {
+      if (_stopping != null) await _stopping;
+      if (!current()) return;
+      if (_recordingPage == null) {
+        // The library shows the link status without claiming the capture button.
+        final connected = await GlassesAudioService.isConnected();
+        if (current()) {
+          _buttonStatus.value =
+              connected
+                  ? GlassesButtonStatus.connected
+                  : GlassesButtonStatus.waiting;
+        }
+        delay = const Duration(seconds: 4);
+        return;
+      }
       final available = await GlassesAudioService.canListen();
       if (!current()) return;
       if (!available) {
@@ -201,9 +243,16 @@ class _GlassesRecordingHostState extends State<GlassesRecordingHost>
       _buttonStatus.value = GlassesButtonStatus.ready;
       await GlassesAudioService.waitForButton();
       if (!current()) return;
+      final page = _recordingPage;
+      if (page == null) return;
       _buttonStatus.value = GlassesButtonStatus.waiting;
       _retrySeconds = 2;
       delay = const Duration(milliseconds: 300);
+      if (_panel != null && _panel!.startFromHold == null) {
+        // A manual panel may still be mounting when the hold arrives.
+        await WidgetsBinding.instance.endOfFrame;
+        if (!current() || _recordingPage?.id != page.id) return;
+      }
       final startInPanel = _panel?.startFromHold;
       if (startInPanel != null) {
         _ownsDevice = false;
@@ -212,20 +261,29 @@ class _GlassesRecordingHostState extends State<GlassesRecordingHost>
         }
         return;
       }
-      final page = await widget.destinationFor(widget.userId, widget.pageId);
-      if (!mounted || !current() || page.userId != widget.userId) return;
+      if (!mounted ||
+          _panel != null ||
+          ModalRoute.isCurrentOf(context) == false) {
+        return;
+      }
+      final isTextDocument = page.pageType == PageType.textdoc;
       _ownsDevice =
           false; // The recording sheet takes over the active DAT session.
       await showJMBottomSheet<void>(
         context: context,
         useRootNavigator: true,
+        useNotebookColors: !isTextDocument,
         backgroundColor: Colors.transparent,
         isScrollControlled: true,
         enableDrag: false,
         isDismissible: false,
         builder:
             (_) => NotebookAudioSheet(
-              notebookId: page.id,
+              notebookId: documentAudioId(
+                page.id,
+                isTextDocument: isTextDocument,
+              ),
+              isTextDocument: isTextDocument,
               glassesHoldReceived: true,
             ),
       );
@@ -236,12 +294,13 @@ class _GlassesRecordingHostState extends State<GlassesRecordingHost>
         _retrySeconds = (_retrySeconds * 2).clamp(2, 30);
       }
     } finally {
+      final stale = !current();
       if (_ownsDevice) await _release();
       if (buttonFailure && !_disposed && _visible && _leases == 0) {
         _buttonStatus.value = GlassesButtonStatus.retrying;
       }
       _running = false;
-      _schedule(delay);
+      _schedule(stale ? const Duration(milliseconds: 100) : delay);
     }
   }
 
@@ -256,33 +315,4 @@ class _GlassesRecordingHostState extends State<GlassesRecordingHost>
 
   @override
   Widget build(BuildContext context) => widget.child;
-}
-
-Future<NotePage> _recordingDestination(String owner, String? activeId) async {
-  final db = LocalDatabase.instance;
-  if (activeId != null) {
-    final page = await db.getPageById(activeId);
-    if (page != null &&
-        page.userId == owner &&
-        page.deletedAt == null &&
-        page.pageType == PageType.notebook) {
-      return page;
-    }
-  }
-  final prefs = await SharedPreferences.getInstance();
-  final key = 'glasses_recordings_notebook_$owner';
-  final id = prefs.getString(key);
-  final existing = id == null ? null : await db.getPageById(id);
-  if (existing != null &&
-      existing.userId == owner &&
-      existing.deletedAt == null &&
-      existing.pageType == PageType.notebook) {
-    return existing;
-  }
-  final page = await NotebookRepository().createNotebook(
-    userId: owner,
-    title: 'Glasses recordings',
-  );
-  await prefs.setString(key, page.id);
-  return page;
 }

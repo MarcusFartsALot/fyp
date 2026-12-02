@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../data/page_model.dart';
+import 'glasses_recording_host.dart';
 import '../search/search_match_widgets.dart';
 
 const documentNavy = Color(0xFF203260);
@@ -248,7 +249,14 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
         MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : documentTransition;
-    return BackButtonListener(
+    final openPage =
+        _activeId == widget.pageId
+            ? _documents
+                .where((doc) => doc.page.id == _activeId)
+                .firstOrNull
+                ?.page
+            : null;
+    final workspace = BackButtonListener(
       onBackButtonPressed: () async {
         // Back callbacks can run during a route transition. Reuse the route
         // resolved during build rather than adding an inherited dependency then.
@@ -345,6 +353,7 @@ class DocumentWorkspaceState extends State<DocumentWorkspace> {
         ),
       ),
     );
+    return GlassesRecordingHost(page: openPage, child: workspace);
   }
 }
 
