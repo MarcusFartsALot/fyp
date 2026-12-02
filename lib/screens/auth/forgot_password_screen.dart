@@ -58,7 +58,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         const Padding(
           padding: EdgeInsets.only(bottom: 20),
           child: Text(
-            'If an account is associated with this email address, a password reset link has been sent; open it on this device',
+            'If an account is associated with this email address, check your inbox or spam folder. Open the latest reset link on this device.',
           ),
         ),
       AuthForm(

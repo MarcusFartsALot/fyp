@@ -11,7 +11,7 @@ Implements portfolio UC101–UC104 and UC204. Android is the current project tar
 | Sign in with Google (login screen) | Requires an existing linked Google identity before calling Supabase Auth; unknown identities are directed to sign-up. |
 | Sign up with Google (registration screen) | Allows a new Google identity to create a J&M account. Existing Google users are directed to login; existing verified email/password users are directed to login and explicitly link Google in Settings. |
 | Link Google in Settings | Attaches the Google identity to the signed-in user ID; existing profile and note ownership remain unchanged. |
-| Password recovery | Gives the same confirmation for registered and unknown emails; exchanges a PKCE link on the originating device; requires a recovery session and matching new passwords. |
+| Password recovery | Gives the same confirmation for registered and unknown emails. On mobile, exchanges the link on the originating device and uses a separate in-memory recovery session. The user sets and confirms a new password, then returns to sign-in. |
 | Sign out | Clears the local Auth session and native stored credentials, then returns to login without a success/offline notification. Genuine local cleanup failures still display an error. It preserves locally saved notes for their owner. |
 
 Authentication fields stay quiet while users first type or move between fields.
@@ -29,6 +29,23 @@ duplicate. No extra public email-lookup endpoint is used. Empty responses cannot
 advance to verification. The confirmation screen offers only **Resend verification
 email** and **Back to Sign In**, with inbox/spam guidance; password recovery stays
 on the login page. Signup errors clear when the form is edited.
+
+## Email confirmation in the mobile app
+
+Open the latest signup email on the device where you registered and tap the
+confirmation link. Supabase verifies the email and redirects to
+`jmnotes://auth-callback`. J&M Notes validates the result, shows **Email
+confirmed**, and lets the user select **Back to Sign In**. The verification step
+keeps any temporary session separate from the app's login session.
+
+If the link is expired, already used, or opened on a different device, try
+signing in first. If the account still needs verification, select **Resend
+verification email** and use the latest link. Password reset uses its own route.
+
+The flow uses Supabase's default **Confirm sign up** template. Supabase's default
+SMTP sender only delivers to project team email addresses. Configure a custom
+SMTP sender if the app needs to verify email addresses outside the project team.
+[Supabase SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp)
 
 See [Supabase's signup response behavior](https://supabase.com/docs/reference/dart/auth-signup)
 and [Auth's duplicate/invited response handling](https://github.com/supabase/auth/blob/master/internal/api/signup.go).
@@ -86,8 +103,12 @@ Keystore/Keychain protection.
 The Auth listener starts before the custom AppLinks callback handler, preserving
 cold-start recovery events. Flutter's competing Android deep-link handler is
 disabled. Duplicate callbacks are ignored; expired/invalid callbacks have a
-dedicated error screen. Recovery is intentionally not resumed after a full app
-restart without a fresh recovery event; request another reset email if needed.
+dedicated error screen. The callback handler keeps a digest for duplicate
+detection. On mobile, recovery accepts only a Supabase password recovery grant
+and keeps the temporary session separate from the normal login session. The
+app discards it after success or cancellation and attempts to revoke it with
+Supabase. If the app is fully closed after opening the link, request a new reset
+email to start another recovery session.
 
 ## Separate Google login and registration
 
@@ -134,8 +155,9 @@ enabled on 10 September 2026. Remaining deployment checks are listed below:
    lowercase, digits and symbols. Client validation cannot secure direct API calls.
 3. Authentication > URL Configuration: allow exactly `jmnotes://auth-callback`
    and `jmnotes://reset-password`. Keep any supported web callback origins too.
-4. Verify email templates retain Supabase's generated confirmation URL, and
-   configure a suitable SMTP sender for emails to real project users.
+4. Use Supabase's generated confirmation links in the **Confirm sign up** and
+   **Reset password** templates. Configure an SMTP sender for delivery to users
+   outside the project team.
 5. Set email OTP expiration to 3600 seconds if retaining the portfolio's
    60-minute requirement, and review the project's Auth rate limits.
 6. Confirm profiles RLS permits authenticated users to read and insert their own
@@ -194,8 +216,10 @@ secure-storage mocks. An Android debug APK was also built successfully.
 
 Still perform real-device acceptance tests after configuring Supabase:
 
-1. Register an email account; confirm it cannot sign in before verification.
-   Resend verification, open the email on the same device and sign in.
+1. Register an email account and check that sign-in waits for verification.
+   Open the latest email link on the same phone and check that J&M Notes shows
+   **Email confirmed**. Tap **Back to Sign In**, then sign in manually. Repeat
+   with a resent email and an expired link.
 2. From login, choose an unregistered Google account: expect a sign-up instruction
    and no new Auth user. Register it from **Sign up with Google**, sign out, then
    use **Sign in with Google** to return to the same account. Existing Google users
@@ -203,8 +227,8 @@ Still perform real-device acceptance tests after configuring Supabase:
 3. From the email account, link a different Google email, sign out, then sign in
    with Google. Verify the original user ID, profile, folder and note remain.
 4. Request a reset, open it with the app closed and with the app already running,
-   confirm matching passwords, and sign in using the new password. Retry an
-   expired/used link and verify it cannot change a password.
+   confirm matching passwords, tap **Back to Sign In**, and sign in with the new
+   password. Retry an expired or used link and verify it cannot change a password.
 5. Sign out offline, restart the app, and verify protected routes require login.
 6. Install this update over an existing signed-in build to verify native token
    migration on the phone. A full rebuild/reinstall is required for the new

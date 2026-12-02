@@ -67,7 +67,7 @@ Supabase dashboard → `notification` → recipient records and in-app inbox. Th
 | `android/app/google-services.json` | Android Firebase project configuration; not committed. |
 | Supabase Edge Function secrets | Private FCM service account and webhook secret; never bundled into the app. |
 | Android app notification settings | System permission and per-channel blocking. |
-| In-app Background alerts switch | Device preference; effective only when Android also allows alerts. |
+| In-app Background alerts switch | Device preference. The switch responds immediately and shows progress while Firebase sets up delivery. Android permission still applies. |
 | `supabase/migrations/` | Database change history; retain applied migrations even if later migrations replace part of their schema. |
 
 ## Notification maintenance — 18 November 2026
@@ -75,8 +75,7 @@ Supabase dashboard → `notification` → recipient records and in-app inbox. Th
 - Consolidated push permission/channel calls in one service shared by the bell and Settings.
 - Added a one-time, contextual permission invitation on the first bell visit. Existing saved choices are retained.
 - The switch shows effective permission state and refreshes after returning from Android settings.
-- Enabling alerts waits for Firebase subscription success; a failure restores the previous preference. Disabling blocks alerts locally immediately, even offline.
+- The inbox is independent of push delivery. See the [notification guide](notifications.md) for the current switch behavior, permission checks, and Firebase setup.
 - Returning to the app or reopening the inbox reuses healthy notification streams. Failed streams reconnect, and pending read acknowledgments retry.
-- The project-wide analyzer is the static-code cleanup check. Runtime performance outside the changed notification path needs device profiling; no general speed increase is claimed.
 
 Read the feature guide for details before changing storage or integrations. Preserve historical migrations and comparison evidence; remove a file only after checking references and runtime use.

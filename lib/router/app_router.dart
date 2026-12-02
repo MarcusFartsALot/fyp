@@ -13,6 +13,7 @@ import '../screens/auth/signup_screen.dart';
 import '../screens/auth/forgot_password_screen.dart';
 import '../screens/auth/update_password_screen.dart';
 import '../screens/auth/auth_callback_error_screen.dart';
+import '../screens/auth/signup_confirmation_screen.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/search/library_search_screen.dart';
 import '../screens/home/home_shell.dart';
@@ -38,11 +39,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
     initialLocation: '/home',
     redirect: (context, state) {
-      if (auth.callbackError != null &&
-          state.fullPath != '/auth/callback-error') {
-        return '/auth/callback-error';
+      if (auth.callbackError != null) {
+        return state.fullPath == '/auth/callback-error'
+            ? null
+            : '/auth/callback-error';
       }
-      if (state.fullPath == '/auth/callback-error') return null;
       final isLoggedIn = auth.hasSession;
       final isAuthRoute = state.fullPath?.startsWith('/auth') ?? false;
 
@@ -53,6 +54,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         // recovery event. An ordinary logged-in session isn't a reset token.
         return null;
       }
+      final isConfirmationRoute = state.fullPath == '/auth/email-confirmed';
+      if (auth.signupEmailConfirmed && !isLoggedIn) {
+        return isConfirmationRoute ? null : '/auth/email-confirmed';
+      }
+      if (isConfirmationRoute) return isLoggedIn ? '/home' : '/auth/login';
 
       if (!isLoggedIn && !isAuthRoute) {
         return '/auth/login';
@@ -67,6 +73,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/auth/callback-error',
         builder: (_, __) => const AuthCallbackErrorScreen(),
+      ),
+      GoRoute(
+        path: '/auth/email-confirmed',
+        builder: (_, __) => const SignupConfirmationScreen(),
       ),
       GoRoute(
         path: '/auth/login',

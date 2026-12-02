@@ -603,9 +603,6 @@ void main() {
         ),
       );
       expect(String.fromCharCodes(bytes!.take(5)), '%PDF-');
-      await tester.runAsync(
-        () => File('build/textdoc-export.pdf').writeAsBytes(bytes),
-      );
       controller.dispose();
     },
   );

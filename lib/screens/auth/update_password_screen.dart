@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../providers/providers.dart';
 import '../../services/auth_errors.dart';
-import '../../services/auth_validation.dart';
 import '../../widgets/common/auth_form_widgets.dart';
 import '../../widgets/common/jm_button.dart';
 import '../../widgets/common/jm_error_banner.dart';
@@ -42,8 +41,6 @@ class _UpdatePasswordScreenState extends ConsumerState<UpdatePasswordScreen> {
       _password.clear();
       _confirm.clear();
       setState(() => _updated = true);
-      await service.signOut();
-      if (mounted) context.go('/auth/login');
     } catch (error) {
       if (mounted) setState(() => _error = authErrorMessage(error));
     } finally {
@@ -55,14 +52,17 @@ class _UpdatePasswordScreenState extends ConsumerState<UpdatePasswordScreen> {
   Widget build(BuildContext context) {
     final service = ref.watch(authServiceProvider);
     final allowed = service.isRecovering && !_updated;
+    final returnToNotes = _updated && service.hasSession;
     return AuthFormPage(
       title: _updated ? 'Password updated' : 'Create new password',
       subtitle:
           _updated
-              ? 'Your password was updated; sign in with your new password'
+              ? returnToNotes
+                  ? 'You can return to your notes.'
+                  : 'Sign in with your new password.'
               : allowed
-              ? 'Use 8–128 characters with uppercase, lowercase, a number and a special character'
-              : 'This password reset link is invalid or has expired; Request a new link and open it on this device',
+              ? 'Choose a new password for your J&M Notes account.'
+              : 'This password reset link is invalid or has expired. Request a new link and open it on this device.',
       children: [
         JMErrorBanner(
           message: _error,
@@ -76,27 +76,11 @@ class _UpdatePasswordScreenState extends ConsumerState<UpdatePasswordScreen> {
             },
             child: AbsorbPointer(
               absorbing: _busy,
-              child: Column(
-                children: [
-                  AuthPasswordField(
-                    controller: _password,
-                    label: 'New password',
-                    newPassword: true,
-                    validator: AuthValidation.newPassword,
-                  ),
-                  const SizedBox(height: 16),
-                  AuthPasswordField(
-                    controller: _confirm,
-                    label: 'Confirm password',
-                    newPassword: true,
-                    validator:
-                        (value) => AuthValidation.confirmPassword(
-                          value,
-                          _password.text,
-                        ),
-                    onSubmitted: (_) => _submit(),
-                  ),
-                ],
+              child: AuthNewPasswordFields(
+                password: _password,
+                confirmation: _confirm,
+                passwordLabel: 'New password',
+                onSubmitted: _submit,
               ),
             ),
           ),
@@ -111,22 +95,29 @@ class _UpdatePasswordScreenState extends ConsumerState<UpdatePasswordScreen> {
             onPressed: () => context.go('/auth/forgot-password'),
             child: const Text('Request a new reset link'),
           ),
-        TextButton(
-          onPressed:
-              _busy
-                  ? null
-                  : () async {
-                    try {
-                      await service.signOut();
-                      if (context.mounted) context.go('/auth/login');
-                    } catch (error) {
-                      if (mounted) {
-                        setState(() => _error = authErrorMessage(error));
+        if (_updated)
+          JMButton(
+            label: returnToNotes ? 'Back to my notes' : 'Back to Sign In',
+            onPressed:
+                () => context.go(returnToNotes ? '/home' : '/auth/login'),
+          )
+        else
+          TextButton(
+            onPressed:
+                _busy
+                    ? null
+                    : () async {
+                      try {
+                        await service.cancelPasswordRecovery();
+                        if (context.mounted) context.go('/auth/login');
+                      } catch (error) {
+                        if (mounted) {
+                          setState(() => _error = authErrorMessage(error));
+                        }
                       }
-                    }
-                  },
-          child: const Text('Back to Sign In'),
-        ),
+                    },
+            child: const Text('Back to Sign In'),
+          ),
       ],
     );
   }

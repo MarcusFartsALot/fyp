@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/auth_validation.dart';
 import '../../theme/app_theme.dart';
 import 'jm_logo.dart';
 import 'jm_text_field.dart';
@@ -103,6 +104,48 @@ class AuthPasswordField extends StatefulWidget {
   final ValueChanged<String>? onSubmitted;
   @override
   State<AuthPasswordField> createState() => _AuthPasswordFieldState();
+}
+
+class AuthNewPasswordFields extends StatelessWidget {
+  const AuthNewPasswordFields({
+    super.key,
+    required this.password,
+    required this.confirmation,
+    required this.onSubmitted,
+    this.passwordLabel = 'Password',
+  });
+
+  final TextEditingController password;
+  final TextEditingController confirmation;
+  final VoidCallback onSubmitted;
+  final String passwordLabel;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      AuthPasswordField(
+        controller: password,
+        label: passwordLabel,
+        newPassword: true,
+        validator: AuthValidation.newPassword,
+      ),
+      const Padding(
+        padding: EdgeInsets.symmetric(vertical: 10),
+        child: Text(
+          'Use 8–128 characters with uppercase, lowercase, a number and a special character.',
+        ),
+      ),
+      AuthPasswordField(
+        controller: confirmation,
+        label: 'Confirm password',
+        newPassword: true,
+        validator:
+            (value) => AuthValidation.confirmPassword(value, password.text),
+        onSubmitted: (_) => onSubmitted(),
+      ),
+    ],
+  );
 }
 
 class _AuthPasswordFieldState extends State<AuthPasswordField> {

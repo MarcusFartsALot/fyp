@@ -227,6 +227,10 @@ void main() {
     await tapText(tester, 'Create Account');
     expect(auth.signups, 1);
     expect(find.text('Check your email'), findsOneWidget);
+    expect(
+      find.textContaining('Open it on this device to confirm your email'),
+      findsOneWidget,
+    );
     expect(find.text('Authenticated workspace'), findsNothing);
     expect(find.byType(TextFormField), findsNothing);
     expect(find.text('Reset password'), findsNothing);

@@ -33,6 +33,7 @@ class AuthService extends ChangeNotifier {
             state.session?.user.id != _recoveryUserId) {
           _recoveryUserId = null;
         }
+        if (state.session != null) _signupEmailConfirmed = false;
         callbackError = null;
         notifyListeners();
       },
@@ -60,27 +61,95 @@ class AuthService extends ChangeNotifier {
   DateTime? _loginBlockedUntil;
   bool _busy = false;
   String? _recoveryUserId;
+  GoTrueClient? _recoveryClient;
   String? callbackError;
+  bool _signupEmailConfirmed = false;
+  bool get signupEmailConfirmed => _signupEmailConfirmed;
+
+  Future<void> confirmSignup(Future<void> Function() verify) => _run(() async {
+    if (hasSession) return;
+    await verify();
+    if (hasSession) return;
+    callbackError = null;
+    _signupEmailConfirmed = true;
+    notifyListeners();
+  });
+
+  void dismissSignupConfirmation() {
+    _signupEmailConfirmed = false;
+    notifyListeners();
+  }
 
   void clearCallbackError() {
     callbackError = null;
     notifyListeners();
   }
 
-  void reportCallbackError(Object error) {
+  void reportCallbackError(Object error, {bool signup = false}) {
+    _signupEmailConfirmed = false;
     callbackError =
-        error is AuthException
-            ? 'This account link is invalid or has expired; please request a new email link'
+        error is AuthException && error is! AuthRetryableFetchException
+            ? signup
+                ? 'This verification link has expired, has been used, or was opened on a different device. If you already confirmed your email, try signing in. Otherwise, request a new link.'
+                : 'This account link is invalid or has expired; please request a new email link'
             : authErrorMessage(error);
     _recoveryUserId = null;
+    _discardNativeRecovery();
     notifyListeners();
   }
 
   bool get hasSession => auth.currentSession != null;
   bool get isRecovering =>
-      _recoveryUserId != null &&
-      auth.currentUser?.id == _recoveryUserId &&
-      hasSession;
+      _recoveryClient?.currentSession != null ||
+      (_recoveryUserId != null &&
+          auth.currentUser?.id == _recoveryUserId &&
+          hasSession);
+
+  Future<void> openPasswordRecovery(
+    String code,
+    GoTrueClient Function() createClient,
+  ) => _run(() async {
+    final client = createClient();
+    try {
+      final result = await client.exchangeCodeForSession(code);
+      if (result.redirectType != AuthChangeEvent.passwordRecovery.name) {
+        throw const AuthException('Invalid password recovery link');
+      }
+    } catch (_) {
+      await closeLinkClient(client);
+      rethrow;
+    }
+
+    _discardNativeRecovery();
+    _recoveryClient = client;
+    _signupEmailConfirmed = false;
+    callbackError = null;
+    notifyListeners();
+  });
+
+  static Future<void> closeLinkClient(
+    GoTrueClient client, {
+    String? accessToken,
+  }) async {
+    final token = accessToken ?? client.currentSession?.accessToken;
+    try {
+      if (token != null) {
+        await client.admin
+            .signOut(token, scope: SignOutScope.local)
+            .timeout(const Duration(seconds: 3));
+      }
+    } catch (_) {
+      // Temporary sessions are held in memory and discarded even offline.
+    } finally {
+      client.dispose();
+    }
+  }
+
+  void _discardNativeRecovery() {
+    final client = _recoveryClient;
+    _recoveryClient = null;
+    if (client != null) unawaited(closeLinkClient(client));
+  }
 
   static String get confirmationRedirect =>
       kIsWeb
@@ -270,10 +339,34 @@ class AuthService extends ChangeNotifier {
         'Open a valid password reset link before changing your password',
       );
     }
-    await auth.updateUser(UserAttributes(password: password));
-    _recoveryUserId = null;
-    // Keep navigation on the completed reset screen until sign-out finishes.
+    try {
+      await (_recoveryClient ?? auth).updateUser(
+        UserAttributes(password: password),
+      );
+    } on AuthException catch (error) {
+      if (error is AuthSessionMissingException ||
+          const {
+            'session_expired',
+            'session_not_found',
+            'bad_jwt',
+          }.contains(error.code)) {
+        await _finishPasswordRecovery();
+      }
+      rethrow;
+    }
+    await _finishPasswordRecovery();
   });
+
+  Future<void> cancelPasswordRecovery() => _run(_finishPasswordRecovery);
+
+  Future<void> _finishPasswordRecovery() async {
+    if (_recoveryClient != null) {
+      _discardNativeRecovery();
+      notifyListeners();
+    } else if (_recoveryUserId != null) {
+      await _performSignOut();
+    }
+  }
 
   /// The SDK clears local state before contacting the logout endpoint.
   /// False means local logout succeeded but remote revocation was unconfirmed.
@@ -297,6 +390,7 @@ class AuthService extends ChangeNotifier {
       remoteConfirmed = false;
     } finally {
       _recoveryUserId = null;
+      _discardNativeRecovery();
       notifyListeners();
     }
     await _clearLocalSession?.call();
@@ -305,6 +399,7 @@ class AuthService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _recoveryClient?.dispose();
     unawaited(_subscription.cancel());
     super.dispose();
   }

@@ -112,8 +112,6 @@ void main() {
     expect(after.$2.getUint8(rotatedIndex), greaterThan(240));
     expect(after.$2.getUint8(rotatedIndex + 1), lessThan(20));
     after.$1.dispose();
-    await Directory('build').create();
-    await File('build/notebook-export-page-preview.png').writeAsBytes(normal);
   });
 
   test(
@@ -196,7 +194,6 @@ void main() {
         RegExp(r'/Subtype\s*/Image\b').allMatches(raw).length,
         greaterThanOrEqualTo(2),
       );
-      await File('build/notebook-annotated-export.pdf').writeAsBytes(bytes);
     },
   );
   test('cancelling after page rendering prevents PDF assembly', () async {
@@ -235,8 +232,14 @@ void main() {
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
       picture.dispose();
-      final file = File('build/export-photo-fixture.png');
-      await file.parent.create(recursive: true);
+      final fixtureDirectory = await Directory.systemTemp.createTemp(
+        'jm_notes_export_test_',
+      );
+      final file = File.fromUri(fixtureDirectory.uri.resolve('photo.png'));
+      addTearDown(() async {
+        if (await file.exists()) await file.delete();
+        await fixtureDirectory.delete();
+      });
       await file.writeAsBytes(png!.buffer.asUint8List());
       final bytes = await NotebookExportService().renderPage(
         notebook,

@@ -51,7 +51,7 @@ Android permission and the app preference are separate gates: the switch is on o
 - Unread updates show a **New** badge. Tap a card to mark that update as read. The bell's red dot disappears when you have read all updates.
 - Messages that take more than two lines show **Expand**. Expanding marks that update as read. **Show less** returns it to the two-line preview.
 - Turning **Background alerts** off blocks Android alerts and clears existing app alerts from the notification tray. Updates remain available in the in-app inbox.
-- Turning the setting on allows future alerts, subject to Android permission and delivery. This switch is saved per device; inbox read status is saved per account.
+- The switch moves as soon as you tap it. **Turning on alerts…** appears while Firebase sets up delivery. You can turn alerts back off during setup. This switch is saved per device, and inbox read status is saved per account.
 
 Each notification is shared by signed-in users and appears in the bell with just its title and text. The feed shows the latest 100 notifications. Supabase stores each profile's read status, and the app caches read IDs while offline. Regular app users can read notifications and update their own read status. Publishing, editing, and deleting posts are managed through Supabase administrative access.
 

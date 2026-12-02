@@ -111,7 +111,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     subtitle:
         _confirmationEmail == null
             ? 'Your notes, all in one place'
-            : 'Check $_confirmationEmail for your verification link; open it to verify your email, then return to sign in; If you don’t see it, check your spam folder',
+            : 'We sent a verification link to $_confirmationEmail. Open it on this device to confirm your email, then sign in. Check your spam folder if it hasn’t arrived.',
     children: [
       JMErrorBanner(
         message: _error,
@@ -154,26 +154,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   validator: AuthValidation.email,
                 ),
                 const SizedBox(height: 16),
-                AuthPasswordField(
-                  controller: _password,
-                  label: 'Password',
-                  newPassword: true,
-                  validator: AuthValidation.newPassword,
-                ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
-                  child: Text(
-                    'Use 8–128 characters with uppercase, lowercase, a number and a special character',
-                  ),
-                ),
-                AuthPasswordField(
-                  controller: _confirm,
-                  label: 'Confirm password',
-                  newPassword: true,
-                  validator:
-                      (value) =>
-                          AuthValidation.confirmPassword(value, _password.text),
-                  onSubmitted: (_) => _submit(),
+                AuthNewPasswordFields(
+                  password: _password,
+                  confirmation: _confirm,
+                  onSubmitted: _submit,
                 ),
               ],
             ),

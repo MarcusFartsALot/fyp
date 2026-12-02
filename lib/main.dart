@@ -67,7 +67,18 @@ Future<Widget> _initializeApp() async {
   final container = ProviderContainer(
     overrides: [authLocalStorageProvider.overrideWithValue(sessionStorage)],
   );
-  final links = AuthLinkHandler(container.read(authServiceProvider));
+  final links = AuthLinkHandler(
+    container.read(authServiceProvider),
+    createLinkClient:
+        pkceStorage == null
+            ? null
+            : () => GoTrueClient(
+              url: '${AppConfig.supabaseUrl}/auth/v1',
+              headers: {'apikey': AppConfig.supabaseAnonKey},
+              asyncStorage: pkceStorage,
+              autoRefreshToken: false,
+            ),
+  );
   // Subscribe before exchanging any initial URL to preserve recovery events.
 
   await SyncPreferenceService.instance.initializeForUser(

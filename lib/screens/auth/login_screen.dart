@@ -81,7 +81,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         setState(
           () =>
               _message =
-                  'If verification is pending, a new link has been sent; check your inbox and spam folder',
+                  'If verification is pending, a new link has been sent. Check your inbox or spam folder and open the link to confirm your email.',
         );
       }
     } catch (error) {

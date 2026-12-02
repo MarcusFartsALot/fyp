@@ -462,4 +462,63 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  for (final outcome in ['success', 'failure', 'cancel']) {
+    testWidgets(
+      'Background alerts responds before Firebase finishes ($outcome)',
+      (tester) async {
+        const channel = MethodChannel('jm_notes/notifications');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final enrollment = Completer<bool>();
+        final choices = <bool>[];
+        var enabled = false;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            case 'status':
+              return {'configured': true, 'allowed': true, 'enabled': enabled};
+            case 'setEnabled':
+              enabled = (call.arguments as Map)['enabled'] as bool;
+              choices.add(enabled);
+              if (!enabled) return true;
+              if (await enrollment.future) return true;
+              enabled = false;
+              throw PlatformException(code: 'push_subscription');
+            default:
+              fail('Unexpected method: ${call.method}');
+          }
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await tester.pumpWidget(
+          const MaterialApp(home: Scaffold(body: NotificationSettingsTile())),
+        );
+        await tester.pumpAndSettle();
+        final toggle = find.byType(Switch);
+        await tester.tap(toggle);
+        await tester.pump();
+
+        expect(choices, [true]);
+        expect(enrollment.isCompleted, isFalse);
+        expect(tester.widget<Switch>(toggle).value, isTrue);
+        expect(find.text('Turning on alerts…'), findsOneWidget);
+
+        if (outcome == 'cancel') {
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
+          expect(choices, [true, false]);
+          expect(tester.widget<Switch>(toggle).value, isFalse);
+        }
+
+        enrollment.complete(outcome != 'failure');
+        await tester.pumpAndSettle();
+        expect(tester.widget<Switch>(toggle).value, outcome == 'success');
+        expect(find.text('Turning on alerts…'), findsNothing);
+        expect(
+          find.text('Could not turn on background alerts. Try again.'),
+          outcome == 'failure' ? findsOneWidget : findsNothing,
+        );
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
 }

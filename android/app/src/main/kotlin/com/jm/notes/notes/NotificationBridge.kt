@@ -18,6 +18,8 @@ import io.flutter.plugin.common.MethodChannel
 private const val CHANNEL = "app_announcements"
 private const val TOPIC = "app_announcements"
 private const val ENABLED = "enabled"
+// Method-channel calls and task completions run on Android's main thread.
+private var subscriptionRevision = 0L
 
 private fun pushPreferences(context: Context) =
     context.getSharedPreferences("announcement_push", Context.MODE_PRIVATE)
@@ -52,6 +54,7 @@ class NotificationBridge(activity: Activity, messenger: BinaryMessenger) {
                         reply.success(false)
                     } else {
                         val messaging = FirebaseMessaging.getInstance()
+                        val revision = ++subscriptionRevision
                         val previous = preferences.getBoolean(ENABLED, false)
                         preferences.edit().putBoolean(ENABLED, enabled).apply()
                         messaging.isAutoInitEnabled = enabled
@@ -64,7 +67,9 @@ class NotificationBridge(activity: Activity, messenger: BinaryMessenger) {
                         }
                         if (enabled) {
                             subscription.addOnCompleteListener { task ->
-                                if (task.isSuccessful) {
+                                if (revision != subscriptionRevision) {
+                                    reply.success(false)
+                                } else if (task.isSuccessful) {
                                     reply.success(true)
                                 } else {
                                     preferences.edit().putBoolean(ENABLED, previous).apply()
